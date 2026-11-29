@@ -10,7 +10,7 @@
       "url": "https://github.com/ai-automation-tools/houston.git",
       "provider": "github",
       "link_mode": "web",
-      "revision": "e5886e7d24f63a9445e75f554f34bb8c3aa92703"
+      "revision": "72070ea6ad8b0c63d276bc135b42b94326491182"
     }
   },
   "components": [
@@ -46,20 +46,20 @@
       "sources": [
         {
           "path": "src/main/main.js",
-          "line": 304,
-          "end_line": 328,
+          "line": 317,
+          "end_line": 341,
           "label": "shell WebContentsView"
         },
         {
           "path": "src/preload/shell.cjs",
           "line": 22,
-          "end_line": 192,
+          "end_line": 205,
           "label": "window.acc preload"
         },
         {
           "path": "src/renderer/app.js",
-          "line": 139,
-          "end_line": 241,
+          "line": 144,
+          "end_line": 246,
           "label": "confirm bar, approval inbox, run tabs"
         }
       ]
@@ -81,20 +81,20 @@
       "sources": [
         {
           "path": "src/main/main.js",
-          "line": 184,
-          "end_line": 209,
+          "line": 196,
+          "end_line": 221,
           "label": "handle() refuses other senders"
         },
         {
           "path": "src/main/main.js",
-          "line": 801,
-          "end_line": 904,
+          "line": 826,
+          "end_line": 934,
           "label": "IPC channels"
         },
         {
           "path": "src/main/main.js",
-          "line": 141,
-          "end_line": 162,
+          "line": 153,
+          "end_line": 174,
           "label": "Stop All: navbar, hotkey, tray"
         }
       ]
@@ -116,20 +116,20 @@
       "sources": [
         {
           "path": "src/main/tabs.js",
-          "line": 82,
-          "end_line": 100,
+          "line": 86,
+          "end_line": 104,
           "label": "sandboxed view"
         },
         {
           "path": "src/main/tabs.js",
-          "line": 22,
-          "end_line": 39,
+          "line": 24,
+          "end_line": 41,
           "label": "navigation guard"
         },
         {
           "path": "src/main/main.js",
-          "line": 330,
-          "end_line": 347,
+          "line": 353,
+          "end_line": 370,
           "label": "deny-by-default permissions, file: guard"
         }
       ]
@@ -150,14 +150,14 @@
       "sources": [
         {
           "path": "src/main/hub.js",
-          "line": 32,
-          "end_line": 82,
-          "label": "scan, webmarks, favorites"
+          "line": 33,
+          "end_line": 134,
+          "label": "scan, settings, folders, webmarks, favorites"
         },
         {
           "path": "src/main/hub.js",
-          "line": 142,
-          "end_line": 180,
+          "line": 194,
+          "end_line": 232,
           "label": "/api/events subscription"
         },
         {
@@ -213,7 +213,7 @@
         {
           "path": "src/main/store.js",
           "line": 1,
-          "end_line": 60,
+          "end_line": 79,
           "label": "atomic JSON files"
         },
         {
@@ -224,8 +224,8 @@
         },
         {
           "path": "src/main/store.js",
-          "line": 84,
-          "end_line": 92,
+          "line": 110,
+          "end_line": 118,
           "label": "runs.json history"
         }
       ]
@@ -252,8 +252,8 @@
         },
         {
           "path": "src/main/main.js",
-          "line": 689,
-          "end_line": 708,
+          "line": 714,
+          "end_line": 733,
           "label": "chat IPC"
         }
       ]
@@ -303,8 +303,8 @@
       "sources": [
         {
           "path": "src/main/terminal.js",
-          "line": 62,
-          "end_line": 90,
+          "line": 70,
+          "end_line": 98,
           "label": "pty.spawn: a shell or a run"
         },
         {
@@ -350,8 +350,8 @@
         },
         {
           "path": "src/main/main.js",
-          "line": 561,
-          "end_line": 658,
+          "line": 586,
+          "end_line": 683,
           "label": "tools over app sources"
         }
       ]
@@ -372,8 +372,8 @@
       "sources": [
         {
           "path": "src/main/main.js",
-          "line": 649,
-          "end_line": 654,
+          "line": 674,
+          "end_line": 679,
           "label": "MCP address and token in terminal env"
         }
       ]
@@ -401,8 +401,8 @@
         },
         {
           "path": "src/main/main.js",
-          "line": 576,
-          "end_line": 640,
+          "line": 601,
+          "end_line": 665,
           "label": "terminal_run, cron_run, tab_click, tab_fill"
         },
         {
@@ -604,8 +604,8 @@
         },
         {
           "path": "src/renderer/app.js",
-          "line": 171,
-          "end_line": 217,
+          "line": 176,
+          "end_line": 222,
           "label": "approval bar, Deny has focus"
         }
       ]
