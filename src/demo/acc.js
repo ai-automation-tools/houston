@@ -332,9 +332,11 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
     },
   });
 
+  /** The demo's Light | Dark switch (theme.js, a classic script); absent under node:test. */
+  const demoTheme = /** @type {any} */ (globalThis).houstonDemoTheme;
   /** The Settings pane's made-up preferences (prefs below). */
   const prefs = {
-    closeToTray: true, adBlock: true, theme: 'system', startTab: 'restore', startTerminal: true, defaultShell: 'pwsh', tabLabels: 'both', dotsFirst: false, startCards: ['advisories', 'approvals', 'runs', 'highlights'], shells: SHELLS,
+    closeToTray: true, adBlock: true, theme: demoTheme?.get() ?? 'system', startTab: 'restore', startTerminal: true, defaultShell: 'pwsh', tabLabels: 'both', dotsFirst: false, startCards: ['advisories', 'approvals', 'runs', 'highlights'], shells: SHELLS,
     hubUrl: '', hubDefault: 'http://127.0.0.1:4273', hubFromEnv: false, hubNow: 'http://127.0.0.1:4273',
     quickLinks: [{ label: 'Project Hub demo', url: 'https://project-hub.ai-automation-tools.dev' }],
     quickLinksShown: [{ label: 'Project Hub demo', url: 'https://project-hub.ai-automation-tools.dev' }],
@@ -362,7 +364,7 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
         const c = prefChange(key, value, { shells: SHELLS.map((x) => x.id), remoteHub: false });
         Object.assign(prefs, { [c.key]: c.value ?? (c.key === 'hubUrl' || c.key === 'feedIndex' ? '' : c.value) });
         if (c.key === 'quickLinks') prefs.quickLinksShown = /** @type {any} */ (c.value);
-        if (c.key === 'theme') notify('In the app the theme switches the whole window; the demo follows your browser.');
+        if (c.key === 'theme') demoTheme?.set(c.value);
         return { ...prefs, readOnly: harness.settingsRows().filter((x) => !PANE_ROWS.has(x.label)) };
       },
       restart: async () => { notify('Restarting needs the desktop app.'); },

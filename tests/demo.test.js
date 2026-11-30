@@ -11,6 +11,9 @@ const read = (/** @type {string} */ p) => fs.readFileSync(new URL(p, import.meta
 test('demoHtml adds the source bar and loads the mock before app.js', () => {
   const html = demoHtml(read('../src/renderer/index.html'));
   assert.ok(html.indexOf('demo/install.js') < html.indexOf('src="app.js"'));
+  // The saved theme (a classic script) runs once styles.css is in, before the first paint.
+  assert.ok(html.indexOf('href="styles.css"') < html.indexOf('<script src="demo/theme.js"></script>'));
+  assert.ok(html.indexOf('demo/theme.js') < html.indexOf('<body'));
   assert.ok(html.indexOf('class="src-bar"') < html.indexOf('id="app"'));
   // The org's source bar: the repo, as "View source".
   const bar = html.slice(html.indexOf('class="src-bar"'), html.indexOf('</div>', html.indexOf('class="src-bar"')));
@@ -41,7 +44,7 @@ test('the mock answers every call the preload exposes', () => {
 });
 
 test('the demo makes no network calls', () => {
-  for (const f of ['acc.js', 'install.js', 'page.js', 'about.js', 'harness.js']) {
+  for (const f of ['acc.js', 'install.js', 'page.js', 'about.js', 'harness.js', 'theme.js']) {
     assert.doesNotMatch(read(`../src/demo/${f}`), /\bfetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon/, f);
   }
 });

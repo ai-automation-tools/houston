@@ -1,6 +1,7 @@
 // Turns the app's src/renderer/index.html into the demo's index.html: the org source
-// bar at the very top, the demo stylesheet, and demo/install.js (the fake window.acc)
-// loaded before app.js. Module scripts run in document order, so app.js finds it.
+// bar at the very top, the demo stylesheet, demo/theme.js (the saved Light | Dark choice)
+// and demo/install.js (the fake window.acc) loaded before app.js. Module scripts run in
+// document order, so app.js finds it.
 
 export const REPO_URL = 'https://github.com/ai-automation-tools/houston';
 export const HOME_URL = 'https://houston.ai-automation-tools.dev/';
@@ -27,6 +28,8 @@ export function demoHtml(html, build = 'local') {
   /** @type {[string, string][]} */
   const edits = [
     ['<title>Houston</title>', `<title>Houston · demo</title>\n  <meta name="build" content="${build.replace(/[^0-9a-z]/gi, '')}">\n  <link rel="icon" href="demo/icon.svg" type="image/svg+xml">`],
+    // A classic script right after the stylesheet, so the saved theme is on before the first paint.
+    ['<link rel="stylesheet" href="styles.css">', '<link rel="stylesheet" href="styles.css">\n  <script src="demo/theme.js"></script>'],
     ['<script type="module" src="app.js"></script>',
       '<link rel="stylesheet" href="demo/demo.css">\n  <script type="module" src="demo/install.js"></script>\n  <script type="module" src="app.js"></script>'],
     ['<body>', `<body class="demo">\n  ${SOURCE_BAR}`],
