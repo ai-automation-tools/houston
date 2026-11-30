@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import vm from 'node:vm';
 
 const css = fs.readFileSync(new URL('../src/renderer/styles.css', import.meta.url), 'utf8');
 
@@ -47,4 +48,57 @@ test('secondary and hint text reach WCAG AA (4.5:1) on every shell background, i
       }
     }
   }
+});
+
+/**
+ * Runs the demo's src/demo/theme.js (a classic script) against a fake page: one
+ * stylesheet with the light block and a print block, and a fake localStorage.
+ * @param {Record<string, string>} stored
+ */
+function demoTheme(stored) {
+  const light = { media: { mediaText: '(prefers-color-scheme: light)' } };
+  const print = { media: { mediaText: 'print' } };
+  const style = {}; // a style rule, no media
+  const store = { ...stored };
+  const localStorage = {
+    getItem: (/** @type {string} */ k) => (k in store ? store[k] : null),
+    setItem: (/** @type {string} */ k, /** @type {string} */ v) => { store[k] = String(v); },
+    removeItem: (/** @type {string} */ k) => { delete store[k]; },
+  };
+  const blocked = { get cssRules() { throw new Error('SecurityError'); } };
+  /** @type {any} */
+  const ctx = { document: { styleSheets: [blocked, { cssRules: [style, light, print] }] }, localStorage };
+  ctx.globalThis = ctx;
+  vm.runInNewContext(fs.readFileSync(new URL('../src/demo/theme.js', import.meta.url), 'utf8'), ctx);
+  return { api: ctx.houstonDemoTheme, light, print, store };
+}
+
+test('the demo theme is saved as houston.theme and switches the light block on or off', () => {
+  // Nothing saved: the page follows the browser.
+  let t = demoTheme({});
+  assert.equal(t.api.KEY, 'houston.theme');
+  assert.equal(t.api.get(), 'system');
+  assert.equal(t.light.media.mediaText, '(prefers-color-scheme: light)');
+
+  // A saved choice is on before anything else runs, and other media blocks are left alone.
+  t = demoTheme({ 'houston.theme': 'dark' });
+  assert.equal(t.api.get(), 'dark');
+  assert.equal(t.light.media.mediaText, 'not all');
+  assert.equal(t.print.media.mediaText, 'print');
+
+  t.api.set('light');
+  assert.equal(t.store['houston.theme'], 'light');
+  assert.equal(t.light.media.mediaText, 'all');
+  t.api.set('system');
+  assert.deepEqual(t.store, {});
+  assert.equal(t.light.media.mediaText, '(prefers-color-scheme: light)');
+
+  // A hand-edited or junk value reads as system and is never stored.
+  for (const junk of ['Light', 'blue', '', '{"x":1}']) {
+    t = demoTheme({ 'houston.theme': junk });
+    assert.equal(t.api.get(), 'system', junk);
+    assert.equal(t.light.media.mediaText, '(prefers-color-scheme: light)', junk);
+  }
+  t.api.set('<script>');
+  assert.deepEqual(t.store, {});
 });

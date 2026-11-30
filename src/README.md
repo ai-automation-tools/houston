@@ -70,11 +70,12 @@ The shell UI from `renderer/` running in an ordinary browser. `npm run demo` (`s
 
 | File | What it does |
 |:---|:---|
-| [**acc.js**](demo/acc.js) | `demoApi()`: every call `preload/shell.cjs` exposes, answered from made-up files, bookmarks, Cronsole tasks and MCP calls. Tabs keep a history but have no browser behind them; terminals echo what you type and answer `npm test`, `git status`, `ls` and `help` with canned output; one `terminal_run` ask shows the confirm bar after six seconds; the chat streams one canned reply. No network, no storage. |
+| [**acc.js**](demo/acc.js) | `demoApi()`: every call `preload/shell.cjs` exposes, answered from made-up files, bookmarks, Cronsole tasks and MCP calls. Tabs keep a history but have no browser behind them; terminals echo what you type and answer `npm test`, `git status`, `ls` and `help` with canned output; one `terminal_run` ask shows the confirm bar after six seconds; the chat streams one canned reply. No network; Settings' theme goes to `theme.js`, the one thing stored. |
 | [**install.js**](demo/install.js) | Loaded before `app.js`: puts `demoApi()` on `window.acc`, draws the stand-in page where a tab would be, shows toasts, and turns Ctrl+K into the palette shortcut the app menu gives the real app. |
 | [**about.js**](demo/about.js) | The welcome page the demo opens on: what the harness is and what to try. Static HTML, no scripts; links go to the homepage. |
 | [**harness.js**](demo/harness.js) | The demo's stand-in for the Core: made-up identities, grants and sessions, contained terminal tabs with a few answers (an ask host waits on a card, an ungranted one is refused, `type .env` is redacted in the transcript), the approval inbox, the audit log behind the Logs tab, transcripts, the Settings page, the Integrations tab's made-up servers and Stop All, all through the window's own rules in `shared/`. |
-| [**page.js**](demo/page.js) | `demoHtml()`: the app's `index.html` with the org source bar at the top, the demo stylesheet and `install.js` added; fails if `index.html` moved an anchor it relies on. |
+| [**theme.js**](demo/theme.js) | The demo's Light \| Dark switch: a classic script loaded right after `styles.css`, so it runs before the first paint. Turns the `prefers-color-scheme: light` block always on, off, or back to the browser's choice, and keeps the choice as `houston.theme` in localStorage, the only thing the demo stores. |
+| [**page.js**](demo/page.js) | `demoHtml()`: the app's `index.html` with the org source bar at the top, the demo stylesheet, `theme.js` and `install.js` added; fails if `index.html` moved an anchor it relies on. |
 | [**demo.css**](demo/demo.css) | The fixed source bar (the shell is shortened by its height), the stand-in page and toasts. |
 
 ## 🔁 shared/ — pure helpers, unit-tested
