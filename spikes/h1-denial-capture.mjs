@@ -23,7 +23,9 @@ for (const d of [WS, TMP, OUTSIDE]) fs.mkdirSync(d, { recursive: true });
 fs.writeFileSync(path.join(OUTSIDE, 'secret.txt'), 'not for the container\n');
 
 const home = os.homedir();
-const anon = (s) => String(s).replaceAll(home, '%USERPROFILE%').replaceAll(ROOT, '<root>');
+// The report names paths JSON-escaped and registry keys by the user's SID; neither goes in a result file.
+const swaps = [[home, '%USERPROFILE%'], [ROOT, '<root>']].flatMap(([p, to]) => [[p, to], [JSON.stringify(p).slice(1, -1), to]]);
+const anon = (s) => swaps.reduce((t, [p, to]) => t.replaceAll(p, to), String(s)).replace(/S-1-5-21-[\d-]+/g, '<user SID>');
 let elevated = false;
 try { execSync('net session', { stdio: 'ignore' }); elevated = true; } catch { /* not elevated */ }
 log(`elevated: ${elevated}`);
@@ -40,6 +42,8 @@ let r;
 try { r = await run(request); } catch (e) { r = { exitCode: -1, stdout: '', stderr: `${e.code ?? ''} ${e.message}` }; }
 log(`exit ${r.exitCode}: ${anon((r.stdout + r.stderr).trim()).split('\n').join(' | ')}`);
 if (r.outputMetadata) log(`metadata: ${anon(JSON.stringify(r.outputMetadata))}`);
-if (fs.existsSync(report)) log(`report:\n${anon(fs.readFileSync(report, 'utf8')).slice(0, 4000)}`);
+// MXC 1.1.0 writes the report beside outputPath under a name of its own and says where in outputMetadata.
+const written = r.outputMetadata?.captureDenials?.outputPath ?? report;
+if (fs.existsSync(written)) log(`report:\n${anon(fs.readFileSync(written, 'utf8')).slice(0, 4000)}`);
 else log('report: none written');
 if (outAt > 0) fs.writeFileSync(process.argv[outAt + 1], lines.join('\n') + '\n');

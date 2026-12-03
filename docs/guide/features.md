@@ -172,7 +172,7 @@ At the bottom of the pane, **Open every control as a page** opens `acc://setting
 
 | Scope | What it means | Examples |
 |:---|:---|:---|
-| Global | One per install; nothing overrides it | Hard denies, Stop All, the audit log, transcript limits, the approval timeout |
+| Global | One per install; nothing overrides it | Hard denies, the diagnostic data Execution Containers send Microsoft (no switch), Stop All, the audit log, transcript limits, the approval timeout |
 | Profile | Belongs to a profile; there's one until profiles arrive | Agent identities and grants, MCP servers, secrets (how many, never a value), Project Hub, workspaces, quick links, news sources, chat |
 | Workspace | Saved with the active workspace | Its folder, tabs, terminals and conversations |
 | Session | Lives as long as one agent session | Allow once and allow for this session; running sessions |

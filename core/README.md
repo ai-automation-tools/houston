@@ -201,7 +201,7 @@ The permission must match the action exactly: `file.read` needs a `read` grant, 
 
 ## 📦 Launch defaults
 
-[`launch.js`](launch.js) builds the container request every session starts from. `launchRequest(spec)` takes the command, workspace, temp folder, the operator's profile folder and the program folders, and returns a request for the Execution Containers SDK, or throws `LaunchError`. It starts nothing; the runner (next) does.
+[`launch.js`](launch.js) builds the container request every session starts from. `launchRequest(spec)` takes the command, workspace, temp folder, the operator's profile folder and the program folders, and returns a request for the Execution Containers SDK, or throws `LaunchError`. It starts nothing; the runner (next) does. When the SDK refuses a request it throws an `MxcError` (since 1.1.0 parsed from its executor's JSON on stderr); `launchFailure(e)` turns it into one line with its code, and the Windows status and fix when there are any, for the runner's and the gateway's refusals.
 
 Each default comes from a [spike result](../docs/decisions/spikes/2026-11-12-h0-spike-results.md#what-this-changes):
 

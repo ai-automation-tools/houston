@@ -17,7 +17,7 @@ import { startEgressProxy } from './egress.js';
 import { RELAY, relay } from './runtimes.js';
 import { spawnHostPty } from './hostpty.js';
 import { systemEnv } from './launch.js';
-import { LaunchError, launchRequest } from './launch.js';
+import { LaunchError, launchFailure, launchRequest } from './launch.js';
 import { PathError, canonicalPath, pathKey, resolvePath } from './paths.js';
 import { decide, globalDenies, policyVersion } from './policy.js';
 
@@ -347,8 +347,9 @@ export function createRunner({
         term = await mxc.spawnWithPty(req, size ? { size } : undefined);
       }
     } catch (e) {
-      await finish(`failed to start: ${/** @type {Error} */ (e).message}`, null);
-      throw new RunnerError(`${unconfined ? 'the process' : 'the container'} did not start: ${/** @type {Error} */ (e).message}`);
+      const why = launchFailure(e);
+      await finish(`failed to start: ${why}`, null);
+      throw new RunnerError(`${unconfined ? 'the process' : 'the container'} did not start: ${why}`);
     }
 
     // The SDK hands out the terminal's streams only until wait() starts draining them.
