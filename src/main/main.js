@@ -41,7 +41,7 @@ import { addWorkspace, drivePath, removeWorkspace, saveWorkspace, workspaceSumma
 import { chatRow, coreRow, cronsoleRow, hubRow, mcpRow, shellRows } from '../shared/connections.js';
 import { core } from './core.js';
 import { coreSettings, createAgents, identitiesPage, integrations, transcriptPage } from './agents.js';
-import { feed, startPage } from './feed.js';
+import { feed, homeInfo } from './feed.js';
 import { controls, settingsBody } from '../shared/scopes.js';
 import { PANE_ROWS, prefChange, terminalStart } from '../shared/prefs.js';
 import { DEFAULT_HUB_URL } from '../shared/settings.js';
@@ -390,7 +390,6 @@ async function createWindow() {
     settings: { title: 'Settings', render: () => settingsPage() },
     health: { title: 'Health', render: async () => docPage({ title: 'Health', trail: 'Houston › Health', body: healthBody(await healthSnapshot(), escapeHtml) }) },
     identities: { title: 'Identity Center', render: () => identitiesPage() },
-    start: { title: 'Start', render: () => startPage(store.layout().startCards) },
   });
   // Hub rescans on its own; reload the tree and drop the doc index when it says so.
   stopEvents = subscribeHubEvents(() => {
@@ -499,7 +498,8 @@ async function createWindow() {
   };
   /** @param {import('../shared/workspaces.js').Workspace} w */
   const openTabs = (w) => {
-    const created = w.tabs.map((url) => tabs.create(url, { activate: false }));
+    // acc://start/ was the start page until Home replaced it (2026-12-03): a saved one isn't reopened.
+    const created = w.tabs.filter((url) => !/^acc:\/\/start\//i.test(url)).map((url) => tabs.create(url, { activate: false }));
     const i = savedActiveIndex(w.activeTab, created.length);
     if (i >= 0) tabs.activate(created[i].id);
   };
@@ -861,6 +861,8 @@ async function createWindow() {
 
   // The News tab: each source settings.json lists, fetched or read here, never named by the renderer.
   handle('feed:list', () => feed.list());
+  // Home: overnight runs, advisories and highlights; read-only, like the Feed tab.
+  handle('home:info', () => homeInfo());
   handle('feed:bookmark', (id) => feed.bookmark(id));
   handle('feed:discover', (id) => feed.discover(id));
   handle('news:list', async () => {
@@ -891,14 +893,14 @@ async function createWindow() {
   // The shell asks once its tab listeners are wired. The smoke run neither restores
   // nor saves, so it can't disturb the real profile's tabs.
   let restored = Boolean(process.env.ACC_SMOKE_DIR);
+  // Answers how many tabs it opened: with none, the shell shows Home.
   handle('tabs:restore', () => {
-    if (restored) return;
+    if (restored) return 0;
     restored = true;
-    // Settings › Startup: the start page instead of the last session's tabs.
-    if (store.layout().startTab === 'start') { tabs.create('acc://start/'); return; }
+    // Settings › Start and new tab: Home instead of the last session's tabs.
+    if (store.layout().startTab === 'start') return 0;
     openTabs(current());
-    // Nothing to restore: the start page (H6).
-    if (!current().tabs.length) tabs.create('acc://start/');
+    return tabs.list().length;
   });
   handle('tabs:openExternal', (url) => {
     const u = String(url);
@@ -1020,7 +1022,7 @@ async function createWindow() {
     const raw = store.rawSettings();
     const s = store.settings();
     return {
-      closeToTray: l.closeToTray, adBlock: l.adBlock, theme: l.theme, startTab: l.startTab, startTerminal: l.startTerminal, tabLabels: l.tabLabels, menuBar: l.menuBar, dotsFirst: l.dotsFirst, startCards: l.startCards,
+      closeToTray: l.closeToTray, adBlock: l.adBlock, theme: l.theme, startTab: l.startTab, startTerminal: l.startTerminal, tabLabels: l.tabLabels, menuBar: l.menuBar, dotsFirst: l.dotsFirst, homeSections: l.homeSections,
       defaultShell: terminals.list().some((t) => t.id === l.defaultShell) ? l.defaultShell : terminals.list()[0]?.id ?? '',
       shells: terminals.list(),
       terminalFolder: l.terminalFolder, terminalFolders: await sidebarFolders(), home: os.homedir(),

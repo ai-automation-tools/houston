@@ -8,7 +8,8 @@ Statuses: **open** · **fixed** (shipped in a batch below) · **decision** (wait
 
 | Batch | Findings | Shipped |
 |:---|:---|:---|
-| 1 | #1, #2, #3, #4, #6, #7 | PR from `mike_desktop`, 2026-12-03 |
+| 1 | #1, #2, #3, #4, #6, #7 | PR #110, 2026-12-03 |
+| 2 | #5, #8 | PR from `mike_desktop`, 2026-12-03 |
 
 ## Findings
 
@@ -18,9 +19,10 @@ Statuses: **open** · **fixed** (shipped in a batch below) · **decision** (wait
 | 2 | Stop All | Ctrl+Shift+Backspace didn't stop anything from a terminal, where agent sessions run. Same cause as #1. | fixed |
 | 3 | Menu | The View menu "isn't there": the menu bar is hidden until Alt is pressed (`autoHideMenuBar`). | fixed (a setting) |
 | 4 | Docs | The guide's Terminals section never mentioned Ctrl+` or Ctrl+Shift+`. | fixed |
-| 5 | Terminals | Ctrl+K, Ctrl+B, Ctrl+T and Ctrl+W still go to the shell from a terminal, not to Houston. | decision |
+| 5 | Terminals | Ctrl+K, Ctrl+B, Ctrl+T and Ctrl+W still go to the shell from a terminal, not to Houston. | fixed (Ctrl+K and Ctrl+T) |
 | 6 | Terminals | A new terminal started in the home folder. Mike wants the sidebar's primary folder by default, with a setting to pick another. | fixed (a feature) |
 | 7 | Settings | A dropdown with a long choice grew wider than the pane and put a horizontal scrollbar under Settings. | fixed |
+| 8 | Start and new tab | The start page looked like a document and couldn't be clicked; a new tab had almost nothing on it. Mike's call: one Home page for both. | fixed (a feature) |
 
 ### 1, 2. App shortcuts swallowed by a focused terminal
 
@@ -43,7 +45,7 @@ Statuses: **open** · **fixed** (shipped in a batch below) · **decision** (wait
 
 ### 5. Ctrl+letter shortcuts from a terminal
 
-Kept with the shell on purpose: PSReadLine, Git Bash's readline, vim and agent CLIs use them. As a result, the palette (Ctrl+K) can't be opened from a terminal by keyboard. Making Ctrl+K an app key is a one-line change in `APP_KEYS` if Mike prefers it.
+Kept with the shell on purpose: PSReadLine, Git Bash's readline, vim and agent CLIs use them. As a result, the palette (Ctrl+K) can't be opened from a terminal by keyboard. Ctrl+T has the same problem: with the startup terminal focused, Ctrl+T doesn't open Home (seen while testing #8). **Mike's call:** Ctrl+K and Ctrl+T go to Houston from a terminal too (`APP_KEYS` in `src/shared/menu.js`, tested in `tests/shells.test.js`), and the other Ctrl+letter keys stay with the shell. Readline loses kill-line (Ctrl+K) and transpose (Ctrl+T) inside Houston's terminals. Verified live with a terminal focused: Ctrl+T opened Home, Ctrl+K opened the palette, and Ctrl+B still reached PowerShell as `^B`. (Synthetic key presses need a scan code: without one Chromium leaves `e.code` empty, and the key goes to the shell.)
 
 ### 6. Where a new terminal starts
 
@@ -57,6 +59,14 @@ Kept with the shell on purpose: PSReadLine, Git Bash's readline, vim and agent C
 ### 7. Settings dropdowns wider than the pane
 
 `.pref select` had `width: auto` with no cap, so a long option label (a deep folder path in #6) widened the select past the pane. It's now capped with `max-width: 100%` and `text-overflow: ellipsis` (`src/renderer/styles.css`). Checked live with the longest folder selected.
+
+### 8. Home: one page for start and new tab
+
+- **Was:** `acc://start/` was a script-free document page with four cards: two repeated the same "No feed yet" note, runs showed raw timestamps, and nothing could be acted on. A new tab was the logo, one line of text, and Settings, Project Hub and Web Store buttons.
+- **Now:** **Home**, built in the window (`src/renderer/home.js`), not as a document page, so it can be live and clickable. It's a tab in the strip like Settings. A new tab and an empty window show it, a page opened from it replaces it, and its × goes back to the tab it covered. It has a greeting, a search button for the palette, **Needs you** (only when something waits), links, and cards for Continue, Workspaces, Agents, Scheduled runs, Feed and News. **Settings › Start and new tab** turns each section on or off (`homeSections`). Mike picked Workspaces, Agents, Feed and News; Needs you, Continue, Scheduled runs and Links were added as necessary.
+- **Found on the way:** a new tab's `tab:activated` reaches the shell before its `tab:created` (electron-chrome-extensions selects a tab as it's added), so the shell drops Home on whichever comes first.
+- **Verified:** tests in `tests/home.test.js` and `tests/prefs.test.js`. Live, on a throwaway profile: Home at start, with the setting set to Home. A link on Home replaced it. Ctrl+T from a page brought Home back. Switching tabs kept Home in the strip. Closing the last tab showed Home. Typing an address from Home replaced it. ⚙ opened Settings, and Esc went back to Home. Home's × returned to the tab it covered. `npm run smoke`'s checks were rewritten for Home but not run (Stop All, as before).
+- **Files:** `src/shared/home.js`, `src/renderer/home.js`, `src/renderer/app.js`, `src/renderer/index.html`, `src/renderer/styles.css`, `src/renderer/prefs.js`, `src/renderer/sidebar.js`, `src/main/feed.js`, `src/main/main.js`, `src/main/smoke.js`, `src/preload/shell.cjs`, `src/shared/feed.js`, `src/shared/prefs.js`, `src/shared/url.js`, `src/demo/acc.js`, `tests/home.test.js`, `tests/feed.test.js`, `tests/prefs.test.js`, `tests/README.md`, `src/README.md`, `docs/guide/features.md`, `docs/guide/setup.md`, `docs/product/harness-requirements.md`, `docs/CHANGELOG.md`.
 
 ## Not app bugs (found on the way)
 
@@ -78,4 +88,4 @@ Kept with the shell on purpose: PSReadLine, Git Bash's readline, vim and agent C
 | Command palette | | |
 | Chat pane | | |
 | Settings, Health, Connections | | |
-| Start page, new tab | | |
+| Start page, new tab | yes | #8, now Home |

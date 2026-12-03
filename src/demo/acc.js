@@ -8,7 +8,8 @@ import { docIdFromUrl, isDocUrl } from '../shared/docs.js';
 import { pushRecent } from '../shared/recent.js';
 import { toggleFavorite } from '../shared/favorites.js';
 import { mergeNews, parseNews } from '../shared/news.js';
-import { feedView, parseFeed, toggleBookmark } from '../shared/feed.js';
+import { advisoriesFor, feedView, parseFeed, toggleBookmark } from '../shared/feed.js';
+import { HOME_SECTIONS, homeHighlights, homeSince } from '../shared/home.js';
 import { trayItem } from '../shared/chat.js';
 import { chatRow, coreRow, cronsoleRow, hubRow, mcpRow, shellRows } from '../shared/connections.js';
 import { demoHarness } from './harness.js';
@@ -332,11 +333,26 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
     },
   });
 
+  /** The Feed tab's and Home's made-up feed. */
+  const DEMO_FEED = parseFeed(JSON.stringify({
+    generated: new Date(Date.now() - 2 * HOUR).toISOString(),
+    categories: [
+      { id: 'mcp', name: 'MCP servers', definition: 'New or newly popular MCP servers, with the command to run one.' },
+      { id: 'advisories', name: 'Advisories', definition: 'Security advisories for agent CLIs, MCP servers and model runtimes.' },
+    ],
+    items: [
+      { id: 'mcp-fetch', category: 'mcp', title: 'A fetch server with an allowlist', url: 'https://example.com/mcp-fetch', date: new Date(Date.now() - 5 * HOUR).toISOString(), highlight: true,
+        mcp: { name: 'fetch-allow', command: 'npx -y @example/mcp-fetch', transport: 'container' } },
+      { id: 'adv-codex', category: 'advisories', title: 'Codex: a sandbox escape fixed in the next release', url: 'https://example.com/codex-advisory',
+        date: new Date(Date.now() - 9 * HOUR).toISOString(), advisory: { tool: 'codex', severity: 'high', summary: 'Update the CLI.' } },
+    ],
+  }));
+
   /** The demo's Light | Dark switch (theme.js, a classic script); absent under node:test. */
   const demoTheme = /** @type {any} */ (globalThis).houstonDemoTheme;
   /** The Settings pane's made-up preferences (prefs below). */
   const prefs = {
-    closeToTray: true, adBlock: true, theme: demoTheme?.get() ?? 'system', startTab: 'restore', startTerminal: true, defaultShell: 'pwsh', tabLabels: 'both', menuBar: 'alt', dotsFirst: false, startCards: ['advisories', 'approvals', 'runs', 'highlights'], shells: SHELLS,
+    closeToTray: true, adBlock: true, theme: demoTheme?.get() ?? 'system', startTab: 'restore', startTerminal: true, defaultShell: 'pwsh', tabLabels: 'both', menuBar: 'alt', dotsFirst: false, homeSections: HOME_SECTIONS.map(([id]) => id), shells: SHELLS,
     terminalFolder: '', terminalFolders: [{ name: 'Projects', dir: 'D:/work/projects' }, { name: 'Notes', dir: 'D:/work/notes' }], home: 'C:\\Users\\dev',
     hubUrl: '', hubDefault: 'http://127.0.0.1:4273', hubFromEnv: false, hubNow: 'http://127.0.0.1:4273',
     quickLinks: [{ label: 'Project Hub demo', url: 'https://project-hub.ai-automation-tools.dev' }],
@@ -354,7 +370,7 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
       versions: { electron: 'demo', chrome: 'demo', node: 'demo' },
       shell: SHELLS[0].label,
       shells: SHELLS,
-      layout: { sidebarWidth: 300, terminalHeight: 240, terminalOpen: true, chatWidth: 340, chatOpen: true, bookmarkSource: 'chrome', tabs: [] },
+      layout: { sidebarWidth: 300, terminalHeight: 240, terminalOpen: true, chatWidth: 340, chatOpen: true, bookmarkSource: 'chrome', tabs: [], homeSections: HOME_SECTIONS.map(([id]) => id) },
       browsePartition: 'persist:browse',
     }),
     saveLayout: async () => {},
@@ -404,19 +420,7 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
 
     // Made-up headlines from a made-up feed and a Markdown digest; nothing is fetched.
     feed: (() => {
-      const f = parseFeed(JSON.stringify({
-        generated: new Date(Date.now() - 2 * HOUR).toISOString(),
-        categories: [
-          { id: 'mcp', name: 'MCP servers', definition: 'New or newly popular MCP servers, with the command to run one.' },
-          { id: 'advisories', name: 'Advisories', definition: 'Security advisories for agent CLIs, MCP servers and model runtimes.' },
-        ],
-        items: [
-          { id: 'mcp-fetch', category: 'mcp', title: 'A fetch server with an allowlist', url: 'https://example.com/mcp-fetch', date: new Date(Date.now() - 5 * HOUR).toISOString(), highlight: true,
-            mcp: { name: 'fetch-allow', command: 'npx -y @example/mcp-fetch', transport: 'container' } },
-          { id: 'adv-codex', category: 'advisories', title: 'Codex: a sandbox escape fixed in the next release', url: 'https://example.com/codex-advisory',
-            date: new Date(Date.now() - 9 * HOUR).toISOString(), advisory: { tool: 'codex', severity: 'high', summary: 'Update the CLI.' } },
-        ],
-      }));
+      const f = DEMO_FEED;
       /** @type {string[]} */
       let marks = [];
       return {
@@ -425,6 +429,22 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
         discover: async (/** @type {string} */ id) => f.items.find((i) => i.id === id)?.mcp?.name ?? '',
       };
     })(),
+
+    // Home: two made-up scheduled runs since 6 pm yesterday, one failed, and the made-up feed.
+    home: {
+      info: async () => {
+        const since = homeSince(new Date());
+        const at = (/** @type {number} */ h) => new Date(Date.parse(since) + h * HOUR).toISOString();
+        return {
+          since, core: null, feedError: null, feedUnset: false,
+          runs: [
+            { session: 'demo-run-2', identity: 'local:repo-sync', grant: 'repo-sync', startedAt: at(4), status: 'error', end: '1' },
+            { session: 'demo-run-1', identity: 'local:nightly-notes', grant: 'nightly-notes', startedAt: at(1), status: 'ok', end: null },
+          ],
+          advisories: advisoriesFor(DEMO_FEED, ['codex']), highlights: homeHighlights(DEMO_FEED),
+        };
+      },
+    },
 
     news: {
       list: async () => ({
@@ -465,7 +485,7 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
       onFound: listen('tab:found'),
       openExternal: async (/** @type {string} */ url) => notify(`In the app this opens ${url} in your default browser.`),
       // The app reopens last session's tabs here; the demo opens its welcome page.
-      restore: async () => { if (!tabs.size) create(WELCOME_URL); },
+      restore: async () => { if (!tabs.size) create(WELCOME_URL); return tabs.size; },
       setBounds: () => {},
       setHidden: (/** @type {boolean} */ h) => { hidden = Boolean(h); show(); },
       onCreated: listen('tab:created'),
