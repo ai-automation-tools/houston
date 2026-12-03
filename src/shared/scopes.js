@@ -58,6 +58,7 @@ export function controls(s) {
   return [
     // Global: one per install.
     { label: 'Hard denies', scope: 'global', value: 'your user profile and its credential folders, the Core\'s own data, other private trees', where: 'Fixed in the Core (core/policy.js, launch defaults); no grant overrides them' },
+    { label: 'Container diagnostic data', scope: 'global', value: 'Execution Containers send Microsoft four Required diagnostic events for each container, whatever the consent choice; Houston itself sends nothing', where: 'Microsoft Execution Containers (@microsoft/mxc-sdk 1.1.0 and later) on supported Windows builds; Houston has no switch for it (ADR-004)' },
     { label: 'Stop All', scope: 'global', value: 'Ctrl+Shift+Backspace, the ⏹ button on the address bar, the tray menu', where: 'Fixed; it ends every agent session the Core runs' },
     { label: 'Audit log', scope: 'global', value: fromCore((c) => `${c.dir}\\audit`), where: 'Written by the Core only, hash-chained; read it in the Logs tab' },
     { label: 'Log limits', scope: 'global', value: fromCore((c) => `${size(c.limits.sessionTranscriptBytes)} a transcript, ${size(c.limits.logBytes ?? c.limits.transcriptBytes)} for transcripts and the audit log together; oldest transcripts deleted first, then the oldest audit segments`), where: 'Core defaults (core/transcripts.js, core/logs.js); delete or export with npm run ctl -- transcript.delete, audit.prune, log.export' },

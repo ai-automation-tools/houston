@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LaunchError, launchRequest } from '../../core/launch.js';
+import { LaunchError, launchFailure, launchRequest } from '../../core/launch.js';
 import { globalDenies } from '../../core/policy.js';
 
 const HOME = 'C:\\Users\\dev';
@@ -87,4 +87,21 @@ test('launchRequest: a CLI config folder under the profile may be granted; the b
   assert.ok(r.filesystem.readwritePaths.includes('C:\\Users\\dev\\.codex'));
   assert.equal(r.environment.CODEX_HOME, 'C:\\Users\\dev\\.codex');
   assert.ok(r.filesystem.deniedPaths.includes('C:\\Users'));
+});
+
+test('launchFailure: an MxcError keeps its code, Windows status and fix; anything else its message', () => {
+  // The shape MXC 1.1.0's SDK throws from its executor's JSON error.
+  const mxc = Object.assign(new Error('the process container could not be created'), {
+    code: 'backend_error', nativeCode: '0x80070490', operation: 'IsoSessionOps.RunProcessWithOptionsAsync', remediation: 'Update Windows to a supported build.',
+  });
+  assert.equal(launchFailure(mxc), 'backend_error: the process container could not be created (0x80070490); fix: Update Windows to a supported build.');
+  // Seen on this machine: the code alone, already named in no message, and no status or fix.
+  assert.equal(launchFailure(Object.assign(new Error("Containment 'nosuch' is not available"), { code: 'unsupported_containment' })), "unsupported_containment: Containment 'nosuch' is not available");
+  assert.equal(launchFailure(Object.assign(new Error('backend_unavailable'), { code: 'backend_unavailable' })), 'backend_unavailable');
+  assert.equal(launchFailure(new Error('spawn failed')), 'spawn failed');
+  // Hand-made or odd throws: no field that isn't a string is shown, and nothing throws.
+  assert.equal(launchFailure(Object.assign(new Error('x'), { code: 42, nativeCode: { a: 1 }, remediation: '  ' })), 'x');
+  assert.equal(launchFailure('plain string'), 'plain string');
+  assert.equal(launchFailure(null), 'null');
+  assert.equal(launchFailure(undefined), 'undefined');
 });
