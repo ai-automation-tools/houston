@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { absPath, defaultAction, faviconEntry, faviconUrls, fileMenu, flatten, flattenBookmarks, isContainer, rootFolders, search, terminalDir } from '../src/shared/tree.js';
+import { absPath, defaultAction, faviconEntry, faviconUrls, fileMenu, flatten, flattenBookmarks, isContainer, nodeAt, rootFolders, search, terminalDir } from '../src/shared/tree.js';
 
 const scan = { base: 'D:/work', home: 'C:/Users/dev' };
 
@@ -126,4 +126,16 @@ test('rootFolders lists the sidebar top-level folders, a path-less group standin
     { name: 'User CLIs', dir: 'C:/Users/dev' },
   ]);
   assert.deepEqual(rootFolders({ ...scan, tree: [] }), []);
+});
+
+test('nodeAt finds the Files folder at a picked path, whatever its slashes and case, and only a folder', () => {
+  const tree = [
+    { id: '@projects', name: 'Projects', kind: 'projects', children: [{ id: 'Projects/app', name: 'app', kind: 'repo', children: [{ id: 'Projects/app/README.md', name: 'README.md', kind: 'md' }] }] },
+    { id: '~', name: 'User CLIs', kind: 'userroot', children: [] },
+  ];
+  assert.equal(nodeAt('D:\\work\\Projects\\app', { ...scan, tree })?.id, 'Projects/app');
+  assert.equal(nodeAt('d:/WORK/projects/app/', { ...scan, tree })?.id, 'Projects/app');
+  assert.equal(nodeAt('C:\\Users\\dev', { ...scan, tree })?.id, '~');
+  assert.equal(nodeAt('D:\\work\\Projects\\app\\README.md', { ...scan, tree }), null);
+  assert.equal(nodeAt('E:\\elsewhere', { ...scan, tree }), null);
 });

@@ -145,6 +145,8 @@ contextBridge.exposeInMainWorld('acc', {
     info: invoke('workspace:info'),
     switch: invoke('workspace:switch'),
     add: invoke('workspace:add'),
+    /** Windows' folder dialog for Add a workspace: the picked folder, or null. */
+    pick: invoke('workspace:pick'),
     remove: invoke('workspace:remove'),
     onChanged: listen('workspace:changed'),
   },

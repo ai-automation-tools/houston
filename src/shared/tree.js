@@ -120,6 +120,20 @@ export function rootFolders(scan) {
 }
 
 /**
+ * The Files tree's folder at a path on disk, or null: a folder picked outside the tree (Add a
+ * workspace on Home or in the 🧭 menu) gets the Hub id that scopes Files to it, as Open as
+ * workspace does. Slashes and case don't matter, as on Windows.
+ * @param {string} folder
+ * @param {{ base: string, home: string, tree: HubNode[] }} scan
+ * @returns {HubNode | null}
+ */
+export function nodeAt(folder, scan) {
+  const norm = (/** @type {string} */ p) => p.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase();
+  const want = norm(folder);
+  return flatten(scan.tree || []).find(({ node }) => isContainer(node) && norm(absPath(node.id, scan) ?? '') === want)?.node ?? null;
+}
+
+/**
  * The folder a terminal should start in for this node: the node itself when it's a
  * container, otherwise its parent.
  * @param {HubNode} node

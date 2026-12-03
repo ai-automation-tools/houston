@@ -619,6 +619,7 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
       info: async () => DEMO_SPACE,
       switch: async () => DEMO_SPACE,
       add: async () => { notify('Workspaces open real folders; that needs the desktop app.'); return DEMO_SPACE; },
+      pick: async () => { notify('Workspaces open real folders; that needs the desktop app.'); return null; },
       remove: async () => DEMO_SPACE,
       onChanged: listen('workspace'),
     },

@@ -11,7 +11,7 @@ import { PROJECT_HUB_REPO } from './shared/settings.js';
 import { pushEntry } from './shared/mcplog.js';
 import { logDay, logRow, transcriptUrl } from './shared/logs.js';
 import { IDENTITIES_URL, identityAnchor } from './shared/identities.js';
-import { HUB_FAVORITES, absPath, defaultAction, faviconEntry, faviconUrls, fileMenu, flatten, flattenBookmarks, isContainer, orderDots, searchAll, terminalDir } from './shared/tree.js';
+import { HUB_FAVORITES, absPath, nodeAt, defaultAction, faviconEntry, faviconUrls, fileMenu, flatten, flattenBookmarks, isContainer, orderDots, searchAll, terminalDir } from './shared/tree.js';
 
 const ICONS = {
   projects: '🗂️', root: '📦', section: '📁', cli: '🤖', folder: '📁', repo: '📘', group: '🗃️', draft: '🧪',
@@ -376,6 +376,21 @@ export class Sidebar {
   async addWorkspace(node, path) {
     try {
       await this.api.workspace.add({ folder: path.replaceAll('/', '\\'), name: node.name, hubId: node.id });
+    } catch (err) {
+      toast(errText(err));
+    }
+  }
+
+  /**
+   * Add a workspace from Windows' folder dialog (Home, the 🧭 menu). A folder in the Files tree
+   * gets its Hub id, so Files is scoped to it as with Open as workspace; adding switches to it.
+   */
+  async pickWorkspace() {
+    try {
+      const folder = await this.api.workspace.pick();
+      if (!folder) return;
+      const node = this.scan ? nodeAt(folder, this.scan) : null;
+      await this.api.workspace.add({ folder, name: node?.name || baseName(folder), hubId: node?.id || '' });
     } catch (err) {
       toast(errText(err));
     }

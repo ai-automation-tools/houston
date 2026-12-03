@@ -9,7 +9,8 @@ Statuses: **open** · **fixed** (shipped in a batch below) · **decision** (wait
 | Batch | Findings | Shipped |
 |:---|:---|:---|
 | 1 | #1, #2, #3, #4, #6, #7 | PR #110, 2026-12-03 |
-| 2 | #5, #8 | PR from `mike_desktop`, 2026-12-03 |
+| 2 | #5, #8 | PR #111, 2026-12-03 |
+| 3 | #9, #11, #12 | not yet committed |
 
 ## Findings
 
@@ -23,6 +24,10 @@ Statuses: **open** · **fixed** (shipped in a batch below) · **decision** (wait
 | 6 | Terminals | A new terminal started in the home folder. Mike wants the sidebar's primary folder by default, with a setting to pick another. | fixed (a feature) |
 | 7 | Settings | A dropdown with a long choice grew wider than the pane and put a horizontal scrollbar under Settings. | fixed |
 | 8 | Start and new tab | The start page looked like a document and couldn't be clicked; a new tab had almost nothing on it. Mike's call: one Home page for both. | fixed (a feature) |
+| 9 | Home | On Home's Workspaces card, the current workspace's row and **Add one** did nothing visible. | fixed |
+| 10 | Recent | The same folder can show twice in Recent (and Home's Continue), once as `D:\work\notes` and once as `D:/work/notes`: terminal entries aren't matched across slash styles. | open |
+| 11 | Workspaces | The only list of workspaces outside Home is the 🧭 button at the top of the sidebar, which reads as a title, not a menu. | fixed |
+| 12 | Workspaces | The 🧭 menu was Windows' plain native menu, with a long `npm run ctl` line for making a profile. Mike's call: a richer menu, without the npm line. | fixed |
 
 ### 1, 2. App shortcuts swallowed by a focused terminal
 
@@ -67,6 +72,31 @@ Kept with the shell on purpose: PSReadLine, Git Bash's readline, vim and agent C
 - **Found on the way:** a new tab's `tab:activated` reaches the shell before its `tab:created` (electron-chrome-extensions selects a tab as it's added), so the shell drops Home on whichever comes first.
 - **Verified:** tests in `tests/home.test.js` and `tests/prefs.test.js`. Live, on a throwaway profile: Home at start, with the setting set to Home. A link on Home replaced it. Ctrl+T from a page brought Home back. Switching tabs kept Home in the strip. Closing the last tab showed Home. Typing an address from Home replaced it. ⚙ opened Settings, and Esc went back to Home. Home's × returned to the tab it covered. `npm run smoke`'s checks were rewritten for Home but not run (Stop All, as before).
 - **Files:** `src/shared/home.js`, `src/renderer/home.js`, `src/renderer/app.js`, `src/renderer/index.html`, `src/renderer/styles.css`, `src/renderer/prefs.js`, `src/renderer/sidebar.js`, `src/main/feed.js`, `src/main/main.js`, `src/main/smoke.js`, `src/preload/shell.cjs`, `src/shared/feed.js`, `src/shared/prefs.js`, `src/shared/url.js`, `src/demo/acc.js`, `tests/home.test.js`, `tests/feed.test.js`, `tests/prefs.test.js`, `tests/README.md`, `src/README.md`, `docs/guide/features.md`, `docs/guide/setup.md`, `docs/product/harness-requirements.md`, `docs/CHANGELOG.md`.
+
+### 9. Home's Workspaces card did nothing
+
+- **Repro:** on Home, click the current workspace (Houston), or **Add one ›**.
+- **Cause:** the current workspace's row has nothing to switch to, so it had no click, but every row highlighted on hover. **Add one** only selected the Files tab, which was already showing.
+- **Fix:** **Add a workspace ›** (and **Add a workspace…** in the 🧭 menu) opens Windows' folder dialog in the sidebar's first folder (`workspace:pick` in `src/main/main.js`). The folder picked goes through `workspace:add` as before, which checks it and switches to it. `nodeAt()` in `src/shared/tree.js` finds it in the Files tree, so Files is scoped to it as with Open as workspace. Only rows that do something highlight. The Agents card reloads on a switch, because sessions start in the workspace's folder.
+- **Verified:** a test in `tests/tree.test.js`. Live, on a throwaway profile: Add a workspace opened the dialog, and picking Documents added it and switched to it. Files was scoped to Documents, a terminal opened there, and the Agents card showed **Start**. Clicking Houston on Home switched back, and the Agents card showed "open a workspace to start one".
+
+### 11. The workspace menu didn't look like one
+
+The 🧭 button (the current workspace's name, top left) opens the workspace menu, but nothing showed it was a button. It now has a ⌄ after the name (`button.brand::after` in `src/renderer/styles.css`), and its tooltip says it switches, adds and removes. The command palette (Ctrl+K) also lists every workspace as **Workspace: name**. Checked live.
+
+### 12. A richer workspace menu
+
+- **Was:** Windows' native popup menu, with ✓ marks, a "Remove …" line and an `npm run ctl -- profile.create …` line for making a profile.
+- **Now:** a popover anchored under the button (`#space-menu` in `src/renderer/index.html`, built in `src/renderer/app.js`, styled like Home's cards):
+  - Each workspace shows its folder ("All of Project Hub" for Default) and has a **current** pill.
+  - **＋ Add a workspace…** opens the folder dialog.
+  - **×** on hover removes a workspace; the first click arms it as a red **Remove**.
+  - Profiles appear only when there's more than one.
+  - A footer says Ctrl+K lists workspaces too.
+  - Up and Down move between the buttons; Esc or a click outside closes it.
+  - The browser pane is hidden while it's open, as with the palette.
+  - The npm line is gone; the guide keeps how to make a profile.
+- **Verified:** tests for `profileRows()`. Live, on the throwaway profile: the menu opened under the button; clicking Documents switched to it; the first click on **×** armed it without removing; Esc closed the menu.
 
 ## Not app bugs (found on the way)
 

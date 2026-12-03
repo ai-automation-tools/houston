@@ -2,7 +2,7 @@
 // strip, terminal panel) as a WebContentsView, with a WebContentsView per browser tab
 // stacked over the shell's content area.
 
-import { app, BaseWindow, Menu, Tray, WebContentsView, ipcMain, nativeTheme, net, protocol, session, shell } from 'electron';
+import { app, BaseWindow, Menu, Tray, WebContentsView, dialog, ipcMain, nativeTheme, net, protocol, session, shell } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -547,6 +547,13 @@ async function createWindow() {
     spaces = added.state;
     persistSpaces();
     return switchTo(added.id);
+  });
+  // Add a workspace (Home, the 🧭 menu): Windows' own folder dialog, opened in the sidebar's first
+  // folder. Only the folder the user picks comes back; workspace:add checks it again.
+  handle('workspace:pick', async () => {
+    const start = (await sidebarFolders())[0]?.dir;
+    const r = await dialog.showOpenDialog(/** @type {any} */ (win), { title: 'Open a folder as a workspace', properties: ['openDirectory'], ...(start ? { defaultPath: start } : {}) });
+    return r.canceled ? null : r.filePaths[0] ?? null;
   });
   handle('workspace:remove', (id) => {
     const target = String(id);

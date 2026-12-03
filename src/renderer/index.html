@@ -13,7 +13,8 @@
   <div id="app">
     <aside id="sidebar" aria-label="Sidebar">
       <header class="side-head">
-        <button id="workspace" class="brand" aria-haspopup="menu" title="Workspace: switch, or remove this one. Right-click a folder in Files to add one">🧭 Houston</button>
+        <button id="workspace" class="brand" popovertarget="space-menu" aria-haspopup="true" title="Workspaces: switch, add or remove one">🧭 Houston</button>
+        <div id="space-menu" class="space-menu" popover aria-label="Workspaces and profiles"></div>
         <span id="hub-status" class="dot" title="Project Hub: checking… Click for Connections." role="button" tabindex="0" aria-label="Connections"></span>
       </header>
       <div class="search-wrap">
