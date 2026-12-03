@@ -34,7 +34,9 @@ import { docPage, escapeHtml, runLogPage } from '../shared/docs.js';
 import { cleanOutput } from '../shared/output.js';
 import { Activity, activityRows } from '../shared/activity.js';
 import { menuItems } from '../shared/menu.js';
-import { HUB_FAVORITES, rootFolders } from '../shared/tree.js';
+import { rootFolders } from '../shared/tree.js';
+import { COLLECTION_PREFIX, isBrowserSource } from '../shared/bookmarks.js';
+import { bookmarkOp, bookmarks } from './bookmarks.js';
 import { isPermissionAllowed } from '../shared/permissions.js';
 import { mergeNews, parseNews } from '../shared/news.js';
 import { addWorkspace, drivePath, removeWorkspace, saveWorkspace, workspaceSummary } from '../shared/workspaces.js';
@@ -281,6 +283,9 @@ function buildMenu(extensions = [{ label: 'Loading…', enabled: false }]) {
         item('Add a Workspace…', undefined, 'add-workspace'),
         { type: 'separator' },
         item('Save Page As…', 'CmdOrCtrl+S', 'save-page'),
+        { type: 'separator' },
+        item('Bookmark This Page…', 'CmdOrCtrl+D', 'bookmark-page'),
+        item('Bookmark Manager', 'CmdOrCtrl+Shift+O', 'bookmark-manager'),
         { type: 'separator' },
         item('Settings', 'CmdOrCtrl+,', 'settings'),
         { type: 'separator' },
@@ -651,9 +656,13 @@ async function createWindow() {
     listTabs: () => tabs.list(),
     readTab: (id) => tabs.text(id),
     scan: () => hub.scan(),
-    bookmarks: () => {
+    // The sidebar's source: a Houston collection, or a browser's bookmarks through Hub.
+    bookmarks: async () => {
       const source = store.layout().bookmarkSource;
-      return source === HUB_FAVORITES ? hub.favorites() : hub.webmarks(source || undefined);
+      if (isBrowserSource(source) && store.layout().browserBookmarks) return hub.webmarks(source);
+      const s = await bookmarks();
+      const c = s.collections.find((x) => COLLECTION_PREFIX + x.id === source) ?? s.collections[0];
+      return { roots: c.items };
     },
     recent: () => store.recent(),
     listTerminals: () => terminals.listSessions(),
@@ -905,8 +914,9 @@ async function createWindow() {
     return s;
   });
   handle('hub:webmarks', (source) => hub.webmarks(typeof source === 'string' ? source : undefined));
-  handle('hub:favorites', () => hub.favorites());
-  handle('hub:favorite', (url, name) => hub.favorite(String(url || ''), String(name || url || '')));
+  // Houston's own bookmarks: the window names an operation and ids; applyOp() checks it.
+  handle('bookmarks:get', () => bookmarks());
+  handle('bookmarks:do', (op) => bookmarkOp(op));
   handle('hub:open', (id, how, label) => openInHub(String(id), how === 'reveal' ? 'reveal' : how === 'default' ? 'default' : 'code', String(label || id)));
 
   // The News tab: each source settings.json lists, fetched or read here, never named by the renderer.
@@ -939,7 +949,12 @@ async function createWindow() {
   handle('tabs:find', (text, forward, newSession) => tabs.find(String(text).slice(0, 1000), { forward: forward !== false, findNext: Boolean(newSession) }));
   handle('tabs:stopFind', () => tabs.stopFind());
   on('tabs:bounds', (rect) => tabs.setBounds(rect));
-  on('tabs:hidden', (hidden) => tabs.setHidden(Boolean(hidden)));
+  // Whatever covers the page takes the keyboard too: a hidden view keeps focus otherwise
+  // (Ctrl+D on a page, then typing in the ☆ form, typed into the page).
+  on('tabs:hidden', (hidden) => {
+    tabs.setHidden(Boolean(hidden));
+    if (hidden) shellView?.webContents.focus();
+  });
   // The shell asks once its tab listeners are wired. The smoke run neither restores
   // nor saves, so it can't disturb the real profile's tabs.
   let restored = Boolean(process.env.ACC_SMOKE_DIR);
@@ -1072,7 +1087,7 @@ async function createWindow() {
     const raw = store.rawSettings();
     const s = store.settings();
     return {
-      closeToTray: l.closeToTray, adBlock: l.adBlock, theme: l.theme, startTab: l.startTab, startTerminal: l.startTerminal, tabLabels: l.tabLabels, menuBar: l.menuBar, dotsFirst: l.dotsFirst, homeSections: l.homeSections,
+      closeToTray: l.closeToTray, adBlock: l.adBlock, theme: l.theme, startTab: l.startTab, startTerminal: l.startTerminal, tabLabels: l.tabLabels, menuBar: l.menuBar, dotsFirst: l.dotsFirst, browserBookmarks: l.browserBookmarks, homeSections: l.homeSections,
       termRightClick: l.termRightClick, termCopyOnSelect: l.termCopyOnSelect, termConfirmPaste: l.termConfirmPaste, termFontSize: l.termFontSize, termCursor: l.termCursor, termCursorBlink: l.termCursorBlink, termScrollback: l.termScrollback,
       defaultShell: terminals.list().some((t) => t.id === l.defaultShell) ? l.defaultShell : terminals.list()[0]?.id ?? '',
       shells: terminals.list(),

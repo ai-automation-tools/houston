@@ -35,7 +35,7 @@ npm start
 
 Houston runs Project Hub's scanner itself when the profile has its own Hub config: `%APPDATA%\ai-command-center\projecthub\config\hub.config.json` for the default profile. The file is a Hub `hub.config.json`; a Hub's `projects\<name>\hub.config.json` files go in `projecthub\projects\` beside the `config` folder.
 
-- The Files tree, Project Hub's row on Connections and the tree's live reloads then come from Houston, with no Hub server. Bookmarks, favorites, documents, **Open in VS Code** and **Settings › Project Hub** still go to the separate Hub until the next step of Milestone E.
+- The Files tree, Project Hub's row on Connections and the tree's live reloads then come from Houston, with no Hub server. Browser bookmarks, the first run's copy of Hub's favorites, documents, **Open in VS Code** and **Settings › Project Hub** still go to the separate Hub until the next step of Milestone E.
 - The first scan of a large library takes about a minute. Houston saves each scan beside the config, so after a restart the tree shows at once while a new scan runs.
 - **Settings › Sources** will import an existing Hub's config for you; until then, copy the files by hand.
 
@@ -84,7 +84,8 @@ Everything lives under `%APPDATA%\ai-command-center`.
 | File or folder | Holds |
 |:---|:---|
 | `workspaces.json` | Workspaces, their tabs and terminal folders |
-| `layout.json` | Splitter sizes, terminal and chat pane open or not, bookmark source, ad blocking on or off |
+| `layout.json` | Splitter sizes, terminal and chat pane open or not, bookmark source and whether browser bookmarks show, ad blocking on or off |
+| `bookmarks.json` | Houston's bookmarks: its collections, their folders and links |
 | `recent.json` | The Recent list |
 | `runs.json` | The last 50 `terminal_run` runs: command, folder, result, changed files and output |
 | `chats\<workspace>\` | That workspace's chat conversations: `index.json` and one file each |

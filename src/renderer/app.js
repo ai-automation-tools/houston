@@ -11,7 +11,8 @@ import { stepSelection, suggestAddresses } from './shared/suggest.js';
 import { docUrl, isDocUrl } from './shared/docs.js';
 import { cycleTab, pickTab, tabMenu } from './shared/session.js';
 import { isCronsoleUrl } from './shared/cronsole.js';
-import { isFavorite } from './shared/favorites.js';
+import { findUrl, places } from './shared/bookmarks.js';
+import { createBookmarkManager, createMarks, errText as markError } from './bookmarks.js';
 import { describeAsk, secondsLeft } from './shared/approvals.js';
 import { createPrefs } from './prefs.js';
 import { createHome } from './home.js';
@@ -40,8 +41,9 @@ const mainEl = $('main');
 const content = $('content');
 const address = /** @type {HTMLInputElement} */ ($('address'));
 const star = /** @type {HTMLButtonElement} */ ($('star'));
-/** Hub's favorites, for the address-bar star; refreshed on load and after each toggle. */
-let favorites = /** @type {any[]} */ ([]);
+/** Houston's bookmarks: one copy, shared by the sidebar, the ☆ and the manager page. */
+const marks = createMarks(api, toast);
+marks.on(() => syncStar());
 
 // ---- layout ----------------------------------------------------------------
 
@@ -361,9 +363,7 @@ function updateTab(t) {
 api.tabs.onActivated((/** @type {number} */ id) => {
   if (id !== activeTab && !findForm.hidden && !findInTerminal) closeFind();
   activeTab = id;
-  prefsPane.hide();
-  settingsTab.classList.remove('active');
-  settingsTab.setAttribute('aria-selected', 'false');
+  hidePanes();
   if (home.showing() && !tabEls.has(id)) dropHome();
   home.hide();
   homeTab.classList.remove('active');
@@ -396,32 +396,129 @@ function syncNavbar() {
   syncStar();
 }
 
-/** The address-bar ☆: only a web page can be starred, and it shows filled when it is. */
+/** The address-bar ☆: only a web page can be bookmarked, and it shows filled when it is. */
 function syncStar() {
   const s = activeTab !== null ? tabState.get(activeTab) : null;
   const url = s?.url;
   const starrable = Boolean(url) && /^https?:/i.test(url);
   star.hidden = !starrable;
   if (!starrable) return;
-  const on = isFavorite(favorites, url);
+  const store = marks.get();
+  const on = Boolean(store && findUrl(store, url).length);
   star.textContent = on ? '★' : '☆';
   star.classList.toggle('starred', on);
   star.setAttribute('aria-pressed', String(on));
-  star.title = on ? 'Remove from Project Hub favorites' : 'Add to Project Hub favorites';
+  star.title = on ? 'Edit this bookmark (Ctrl+D)' : 'Bookmark this page (Ctrl+D)';
 }
 
-star.addEventListener('click', async () => {
+// ☆ bookmarks the page at once, where the last one went, and opens a small form to rename it,
+// pick another folder or remove it, as Chrome does; ★ opens the same form for the bookmark.
+const starMenu = $('star-menu');
+/** The bookmark the form is about. @type {{ id: string, name: string, collection: string, folder: string } | null} */
+let starHit = null;
+
+/** @param {{ collection: string, folder: string }} [place] where a new bookmark goes; where the last one went otherwise */
+async function bookmarkPage(place) {
   const s = activeTab !== null ? tabState.get(activeTab) : null;
   const url = s?.url;
-  if (!url || !/^https?:/i.test(url)) return;
-  try {
-    const out = await api.hub.favorite(url, s?.title || url);
-    favorites = out.roots || [];
-    toast(out.starred ? `Added to Hub favorites: ${url}` : `Removed from Hub favorites: ${url}`);
-    syncStar();
-  } catch (err) {
-    toast(err instanceof Error ? err.message : String(err));
+  if (!url || !/^https?:/i.test(url)) { if (place) toast('Open a web page in a tab first, then bookmark it'); return; }
+  const store = marks.get() ?? (await marks.load());
+  let hit = findUrl(store, url)[0];
+  const added = !hit;
+  if (!hit) {
+    const at = place ?? store.last;
+    const out = await marks.do({ op: 'add', collection: at.collection, folder: at.folder, name: s?.title || url, url });
+    hit = out ? findUrl(out.store, url).find((h) => h.id === out.id) : undefined;
+    if (!hit) return;
   }
+  starHit = hit;
+  renderStarMenu(added);
+  starMenu.showPopover();
+}
+
+/** @param {boolean} added */
+function renderStarMenu(added) {
+  const hit = /** @type {NonNullable<typeof starHit>} */ (starHit);
+  const store = /** @type {NonNullable<ReturnType<typeof marks.get>>} */ (marks.get());
+  const form = document.createElement('form');
+  form.className = 'star-form';
+  const head = mk('div', 'star-head', added ? 'Bookmark added' : 'Edit bookmark');
+  const name = /** @type {HTMLInputElement} */ (mk('input', 'star-name', ''));
+  name.value = hit.name;
+  name.setAttribute('aria-label', 'Name');
+  const where = document.createElement('select');
+  where.setAttribute('aria-label', 'Folder');
+  for (const p of places(store)) {
+    const label = p.depth === 0 ? p.label : `${'\u00a0\u00a0'.repeat(p.depth)}📁 ${p.label}`;
+    where.append(new Option(label, `${p.collection}/${p.folder}`, false, p.collection === hit.collection && p.folder === hit.folder));
+  }
+  const nameRow = mk('label', 'star-row', 'Name');
+  nameRow.append(name);
+  const whereRow = mk('label', 'star-row', 'Folder');
+  whereRow.append(where);
+  const remove = /** @type {HTMLButtonElement} */ (mk('button', '', 'Remove'));
+  remove.type = 'button';
+  remove.addEventListener('click', async () => {
+    starMenu.hidePopover();
+    const url = activeTab !== null ? tabState.get(activeTab)?.url : '';
+    const all = findUrl(store, url || '');
+    // Each copy of the page, with where it was, so Undo puts them back.
+    const items = all.map((h) => {
+      const at = places(store).find((p) => p.collection === h.collection && p.folder === h.folder);
+      return at ? { id: h.id, collection: h.collection, folder: h.folder, next: nextId(store, h.id), node: { id: h.id, name: h.name, url: /** @type {string} */ (url) } } : null;
+    }).filter((x) => x !== null);
+    marks.remove(/** @type {any} */ (items));
+  });
+  const more = /** @type {HTMLButtonElement} */ (mk('button', '', 'More…'));
+  more.type = 'button';
+  more.title = 'Open the bookmark manager at this folder';
+  more.addEventListener('click', async () => { await save(); starMenu.hidePopover(); bookmarkManager.open({ collection: hit.collection, folder: hit.folder }); });
+  const done = /** @type {HTMLButtonElement} */ (mk('button', 'primary', 'Done'));
+  done.type = 'submit';
+  const save = async () => {
+    const [collection, folder] = where.value.split('/');
+    if (name.value.trim() && name.value.trim() !== hit.name) await marks.do({ op: 'rename', id: hit.id, name: name.value });
+    if (collection !== hit.collection || folder !== hit.folder) await marks.do({ op: 'move', ids: [hit.id], collection, folder });
+  };
+  form.addEventListener('submit', async (e) => { e.preventDefault(); await save(); starMenu.hidePopover(); });
+  const buttons = mk('div', 'star-buttons', '');
+  buttons.append(remove, more, done);
+  form.append(head, nameRow, whereRow, buttons);
+  starMenu.replaceChildren(form);
+}
+
+/** The id after this one in its list, '' when it's last; for Undo. @param {any} store @param {string} id */
+function nextId(store, id) {
+  /** @param {any[]} list @returns {string | null} */
+  const walk = (list) => {
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === id) return list[i + 1]?.id ?? '';
+      if (list[i].children) { const r = walk(list[i].children); if (r !== null) return r; }
+    }
+    return null;
+  };
+  for (const c of store.collections) { const r = walk(c.items); if (r !== null) return r; }
+  return '';
+}
+
+star.addEventListener('click', () => { bookmarkPage().catch((err) => toast(markError(err))); });
+/**
+ * A menu or form of the shell's covers the page, or stops covering it: the page is a view
+ * drawn above the window, so it's hidden meanwhile, unless a pane still covers it after.
+ * @param {boolean} on
+ */
+function coverPage(on) {
+  if (on) api.tabs.setHidden(true);
+  else if (activeTab !== null && !bookmarkManager.showing() && !prefsPane.showing()) api.tabs.setHidden(false);
+}
+
+starMenu.addEventListener('toggle', (/** @type {any} */ e) => {
+  if (e.newState === 'open') {
+    coverPage(true);
+    const name = /** @type {HTMLInputElement | null} */ (starMenu.querySelector('.star-name'));
+    name?.focus();
+    name?.select();
+  } else coverPage(false);
 });
 
 $('address-form').addEventListener('submit', (e) => {
@@ -462,9 +559,7 @@ homeTab.addEventListener('click', (e) => {
 
 /** @param {boolean} [focusAddress] a new tab puts the cursor in the address bar, as a browser does */
 function showHome(focusAddress = false) {
-  prefsPane.hide();
-  settingsTab.classList.remove('active');
-  settingsTab.setAttribute('aria-selected', 'false');
+  hidePanes();
   if (activeTab !== null) homeFrom = activeTab;
   activeTab = null;
   for (const el of tabEls.values()) { el.classList.remove('active'); el.setAttribute('aria-selected', 'false'); }
@@ -560,13 +655,14 @@ api.downloads.onEvent((/** @type {{ state: string, name: string, file?: string, 
 // ---- sidebar -----------------------------------------------------------------
 
 const sidebar = new Sidebar({
-  api, layout, openUrl, openTerminal: (cwd) => openTerminal(cwd), viewDoc, openCronsole, openSettings: (section) => prefsPane.open(section), openHome: () => showHome(),
+  api, layout, openUrl, marks, openManager: (place) => bookmarkManager.open(place),
+  bookmarkPage: (place) => { bookmarkPage(place).catch((err) => toast(markError(err))); }, coverPage, openTerminal: (cwd) => openTerminal(cwd), viewDoc, openCronsole, openSettings: (section) => prefsPane.open(section), openHome: () => showHome(),
   // An agent session's tab: main opened it (term:opened) or it was already open.
   focusTerminal: (id) => { setTerminalOpen(true); terminals.activate(id); },
 });
 
 // ---- address-bar suggestions -------------------------------------------------
-// Pages from Recent, Hub's favorites and the sidebar's bookmark source that match
+// Pages from Recent, Houston's bookmarks and the browser bookmarks the sidebar shows that match
 // what's typed (shared/suggest.js). The arrows move the highlight, Enter opens it,
 // Escape closes the list; with nothing highlighted Enter goes to the typed text.
 
@@ -600,7 +696,8 @@ function markSuggest() {
 }
 
 function renderSuggest() {
-  const bookmarks = [...flattenBookmarks(Array.isArray(favorites) ? favorites : []), ...sidebar.bookmarkIndex];
+  const mine = marks.get()?.collections.flatMap((c) => flattenBookmarks(/** @type {any} */ (c.items))) ?? [];
+  const bookmarks = [...mine, ...(sidebar.collection() ? [] : sidebar.bookmarkIndex)];
   suggestions = suggestAddresses({ recent: sidebar.recent, bookmarks }, address.value);
   suggestSel = -1;
   if (!suggestions.length) { closeSuggest(); return; }
@@ -785,6 +882,8 @@ const ACTIONS = [
   ['Settings: every control and its scope', 'Ctrl+,', 'settings'],
   ['Health: every check, and the diagnostics bundle', 'Help menu', 'health'],
   ['Add a workspace…', 'pick a folder', 'add-workspace'],
+  ['Bookmark this page', 'Ctrl+D', 'bookmark-page'],
+  ['Bookmark manager', 'Ctrl+Shift+O', 'bookmark-manager'],
   ['Search everything', 'Ctrl+Shift+F', 'focus-search'],
   ['Open Cronsole', 'pinned tab', 'open-cronsole'],
   ['Connections', 'Hub, Cronsole, shells, chat, MCP', 'connections'],
@@ -836,31 +935,56 @@ settingsTab.addEventListener('click', (e) => {
   if (/** @type {HTMLElement} */ (e.target).closest('.close')) prefsPane.close();
   else prefsPane.open();
 });
+// The bookmark manager is a tab the same way.
+const bmTab = document.createElement('div');
+bmTab.className = 'tab settings-tab';
+bmTab.setAttribute('role', 'tab');
+bmTab.innerHTML = '<span aria-hidden="true">🔖</span><span class="title">Bookmarks</span><button class="close" aria-label="Close the bookmark manager">×</button>';
+bmTab.addEventListener('click', (e) => {
+  if (/** @type {HTMLElement} */ (e.target).closest('.close')) bookmarkManager.close();
+  else bookmarkManager.open();
+});
+
+/** Settings and the bookmark manager both step aside: a tab or Home is showing. */
+function hidePanes() {
+  prefsPane.hide();
+  bookmarkManager.hide();
+  for (const t of [settingsTab, bmTab]) { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); }
+}
+
+/**
+ * A pane (Settings, the bookmark manager) covers the content area: its tab is the marked one.
+ * @param {HTMLElement} tab @param {{ hide: () => void }} other the pane it takes over from
+ */
+function paneOpened(tab, other) {
+  other.hide();
+  api.tabs.setHidden(true);
+  if (!tab.isConnected) $('tab-list').append(tab);
+  for (const el of [...tabEls.values(), homeTab, settingsTab, bmTab]) { el.classList.remove('active'); el.setAttribute('aria-selected', 'false'); }
+  home.hide();
+  tab.classList.add('active');
+  tab.setAttribute('aria-selected', 'true');
+  tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (document.activeElement !== address) address.value = '';
+}
+
+/** Back to the tab the pane covered; activating it marks it and shows its view. Or to Home. @param {HTMLElement} tab */
+function paneClosed(tab) {
+  tab.remove();
+  if (activeTab !== null) api.tabs.activate(activeTab);
+  else showHome();
+}
+
 const prefsPane = createPrefs({
   api,
   openUrl,
   openHome: () => showHome(),
-  onOpen: () => {
-    api.tabs.setHidden(true);
-    if (!settingsTab.isConnected) $('tab-list').append(settingsTab);
-    for (const el of tabEls.values()) { el.classList.remove('active'); el.setAttribute('aria-selected', 'false'); }
-    home.hide();
-    homeTab.classList.remove('active');
-    homeTab.setAttribute('aria-selected', 'false');
-    settingsTab.classList.add('active');
-    settingsTab.setAttribute('aria-selected', 'true');
-    settingsTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    if (document.activeElement !== address) address.value = '';
-  },
-  // Back to the tab Settings covered; activating it marks it and shows its view. Or to Home.
-  onClose: () => {
-    settingsTab.remove();
-    if (activeTab !== null) api.tabs.activate(activeTab);
-    else showHome();
-  },
+  onOpen: () => paneOpened(settingsTab, bookmarkManager),
+  onClose: () => paneClosed(settingsTab),
   onSaved: (/** @type {any} */ p) => {
     if (p.tabLabels !== sideTabs.dataset.labels) { sideTabs.dataset.labels = p.tabLabels; sidebar.fitTabs(); }
     if (p.dotsFirst !== sidebar.dotsFirst) { sidebar.dotsFirst = p.dotsFirst; sidebar.renderFiles(); }
+    if (p.browserBookmarks !== sidebar.showBrowsers) sidebar.setShowBrowsers(p.browserBookmarks);
     if (p.quickLinksShown) home.setLinks(p.quickLinksShown);
     if (p.homeSections) home.setSections(p.homeSections);
     if (p.termFontSize) terminals.setPrefs(p);
@@ -872,6 +996,16 @@ const prefsPane = createPrefs({
     document.documentElement.style.setProperty('--chat-w', `${layout.chatWidth}px`);
     api.saveLayout({ sidebarWidth: layout.sidebarWidth, terminalHeight: layout.terminalHeight, chatWidth: layout.chatWidth });
   },
+});
+
+const bookmarkManager = createBookmarkManager({
+  api,
+  marks,
+  openUrl,
+  browsers: () => sidebar.showBrowsers,
+  favicon: (url) => sidebar.favicon(url),
+  onOpen: () => paneOpened(bmTab, prefsPane),
+  onClose: () => paneClosed(bmTab),
 });
 
 
@@ -918,6 +1052,8 @@ function runAction(action) {
   if (action === 'palette') palette.open();
   if (action === 'connections') connections.open();
   if (action === 'settings') prefsPane.open();
+  if (action === 'bookmark-page') bookmarkPage().catch((err) => toast(markError(err)));
+  if (action === 'bookmark-manager') bookmarkManager.open();
   if (action === 'health') openUrl(HEALTH_URL);
   if (action === 'open-cronsole') openCronsole();
   if (action.startsWith('panel-')) {
@@ -972,6 +1108,6 @@ reportBounds();
 // No tabs brought back (none saved, or Settings says start with Home): Home.
 api.tabs.restore().then((/** @type {number} */ n) => { if (!n && !tabEls.size) showHome(); });
 showSpace(space);
-api.hub.favorites().then((f) => { favorites = f.roots || []; syncStar(); }).catch(() => {});
+marks.load().catch(() => {});
 sidebar.load();
 startChat(api);

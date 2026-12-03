@@ -118,6 +118,16 @@ export const store = {
   },
 
   /** The Feed's bookmarked item ids (H6). @returns {string[]} */
+  /** bookmarks.json as saved, or null before the first save (src/main/bookmarks.js checks it). */
+  rawBookmarks() {
+    return readJson('bookmarks.json', null);
+  },
+
+  /** @param {import('../shared/bookmarks.js').Store} s */
+  saveBookmarks(s) {
+    writeJson('bookmarks.json', s);
+  },
+
   feedBookmarks() {
     const d = readJson('feed-bookmarks.json', []);
     return Array.isArray(d) ? d.filter((x) => typeof x === 'string').slice(0, 1000) : [];

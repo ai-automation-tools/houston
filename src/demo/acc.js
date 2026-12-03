@@ -6,7 +6,7 @@
 import { toUrl } from '../shared/url.js';
 import { docIdFromUrl, isDocUrl } from '../shared/docs.js';
 import { pushRecent } from '../shared/recent.js';
-import { toggleFavorite } from '../shared/favorites.js';
+import { applyOp, storeFrom } from '../shared/bookmarks.js';
 import { mergeNews, parseNews } from '../shared/news.js';
 import { advisoriesFor, feedView, parseFeed, toggleBookmark } from '../shared/feed.js';
 import { HOME_SECTIONS, homeHighlights, homeSince } from '../shared/home.js';
@@ -186,8 +186,8 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
   /** @param {any} item */
   const addRecent = (item) => { recent = /** @type {any} */ (pushRecent(/** @type {any} */ (recent), item, now())); emit('recent', recent); };
 
-  /** Hub favorites, mutable so the address-bar star toggles them like the real app. */
-  let favs = JSON.parse(JSON.stringify(FAVORITES));
+  /** Houston's bookmarks, in memory only, changed by the same checks as the app's. */
+  let marks = storeFrom(FAVORITES, 'Bookmarks');
 
   const log = calls(now());
   /** @param {string} tool @param {unknown} args @param {boolean} [ok] */
@@ -352,7 +352,7 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
   const demoTheme = /** @type {any} */ (globalThis).houstonDemoTheme;
   /** The Settings pane's made-up preferences (prefs below). */
   const prefs = {
-    closeToTray: true, adBlock: true, theme: demoTheme?.get() ?? 'system', startTab: 'restore', startTerminal: true, defaultShell: 'pwsh', tabLabels: 'both', menuBar: 'alt', dotsFirst: false, homeSections: HOME_SECTIONS.map(([id]) => id), ...TERM_DEFAULTS, shells: SHELLS,
+    closeToTray: true, adBlock: true, theme: demoTheme?.get() ?? 'system', startTab: 'restore', startTerminal: true, defaultShell: 'pwsh', tabLabels: 'both', menuBar: 'alt', dotsFirst: false, browserBookmarks: true, homeSections: HOME_SECTIONS.map(([id]) => id), ...TERM_DEFAULTS, shells: SHELLS,
     terminalFolder: '', terminalFolders: [{ name: 'Projects', dir: 'D:/work/projects' }, { name: 'Notes', dir: 'D:/work/notes' }], home: 'C:\\Users\\dev',
     hubUrl: '', hubDefault: 'http://127.0.0.1:4273', hubFromEnv: false, hubNow: 'http://127.0.0.1:4273',
     quickLinks: [{ label: 'Project Hub demo', url: 'https://project-hub.ai-automation-tools.dev' }],
@@ -404,16 +404,19 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
       },
     },
 
+    bookmarks: {
+      get: async () => structuredClone(marks),
+      do: async (/** @type {unknown} */ op) => {
+        const out = applyOp(marks, op);
+        marks = out.store;
+        return structuredClone(out);
+      },
+    },
+
     hub: {
       health: async () => ({ ok: true, state: 'ready' }),
       scan: async () => ({ base: BASE, home: HOME, tree: TREE }),
       webmarks: async () => ({ sources: [{ id: 'chrome', label: 'Chrome · Default' }], source: 'chrome', roots: BOOKMARKS }),
-      favorites: async () => ({ roots: favs }),
-      favorite: async (/** @type {string} */ url, /** @type {string} */ name) => {
-        const out = toggleFavorite(favs, { url, name });
-        favs = /** @type {any} */ (out.roots);
-        return out;
-      },
       open: async () => { throw new Error('VS Code and Explorer open from the desktop app, not the demo.'); },
       onChanged: listen('hub:changed'),
     },

@@ -5,9 +5,9 @@ import { TERM_DEFAULTS, layoutPrefs, prefChange, termOptions, terminalStart } fr
 const ctx = { shells: ['pwsh', 'cmd'], remoteHub: false };
 
 test('layoutPrefs falls back to the defaults for missing or hand-broken values', () => {
-  assert.deepEqual(layoutPrefs({}), { theme: 'system', startTab: 'restore', startTerminal: true, defaultShell: '', tabLabels: 'both', menuBar: 'alt', terminalFolder: '', dotsFirst: false, homeSections: ['attention', 'links', 'recent', 'workspaces', 'agents', 'runs', 'feed', 'news'], ...TERM_DEFAULTS });
-  assert.deepEqual(layoutPrefs({ theme: 'dark', startTab: 'start', startTerminal: false, defaultShell: 'cmd', tabLabels: 'both', menuBar: 'alt', terminalFolder: '', dotsFirst: true, homeSections: ['runs', 'junk', 'attention'] }), { theme: 'dark', startTab: 'start', startTerminal: false, defaultShell: 'cmd', tabLabels: 'both', menuBar: 'alt', terminalFolder: '', dotsFirst: true, homeSections: ['attention', 'runs'], ...TERM_DEFAULTS });
-  assert.deepEqual(layoutPrefs({ theme: 'neon', startTab: 'x', startTerminal: 'no', defaultShell: 3, tabLabels: 'big', menuBar: 'hidden', dotsFirst: 'yes' }), { theme: 'system', startTab: 'restore', startTerminal: true, defaultShell: '', tabLabels: 'both', menuBar: 'alt', terminalFolder: '', dotsFirst: false, homeSections: ['attention', 'links', 'recent', 'workspaces', 'agents', 'runs', 'feed', 'news'], ...TERM_DEFAULTS });
+  assert.deepEqual(layoutPrefs({}), { theme: 'system', startTab: 'restore', startTerminal: true, defaultShell: '', tabLabels: 'both', menuBar: 'alt', terminalFolder: '', dotsFirst: false, browserBookmarks: true, homeSections: ['attention', 'links', 'recent', 'workspaces', 'agents', 'runs', 'feed', 'news'], ...TERM_DEFAULTS });
+  assert.deepEqual(layoutPrefs({ theme: 'dark', startTab: 'start', startTerminal: false, defaultShell: 'cmd', tabLabels: 'both', menuBar: 'alt', terminalFolder: '', dotsFirst: true, homeSections: ['runs', 'junk', 'attention'] }), { theme: 'dark', startTab: 'start', startTerminal: false, defaultShell: 'cmd', tabLabels: 'both', menuBar: 'alt', terminalFolder: '', dotsFirst: true, browserBookmarks: true, homeSections: ['attention', 'runs'], ...TERM_DEFAULTS });
+  assert.deepEqual(layoutPrefs({ theme: 'neon', startTab: 'x', startTerminal: 'no', defaultShell: 3, tabLabels: 'big', menuBar: 'hidden', dotsFirst: 'yes' }), { theme: 'system', startTab: 'restore', startTerminal: true, defaultShell: '', tabLabels: 'both', menuBar: 'alt', terminalFolder: '', dotsFirst: false, browserBookmarks: true, homeSections: ['attention', 'links', 'recent', 'workspaces', 'agents', 'runs', 'feed', 'news'], ...TERM_DEFAULTS });
 });
 
 test('prefChange sends each window choice to layout.json, checked', () => {
@@ -21,6 +21,9 @@ test('prefChange sends each window choice to layout.json, checked', () => {
   assert.deepEqual(layoutPrefs({ menuBar: 'never' }).menuBar, 'never');
   assert.deepEqual(prefChange('dotsFirst', true, ctx), { file: 'layout', key: 'dotsFirst', value: true });
   assert.throws(() => prefChange('dotsFirst', 'yes', ctx), /on or off/);
+  assert.deepEqual(prefChange('browserBookmarks', false, ctx), { file: 'layout', key: 'browserBookmarks', value: false });
+  assert.throws(() => prefChange('browserBookmarks', 'off', ctx), /on or off/);
+  assert.equal(layoutPrefs({ browserBookmarks: false }).browserBookmarks, false, 'only an explicit off turns them off');
   assert.deepEqual(prefChange('homeSections', ['news', 'attention'], ctx), { file: 'layout', key: 'homeSections', value: ['attention', 'news'] });
   assert.deepEqual(prefChange('homeSections', [], ctx), { file: 'layout', key: 'homeSections', value: [] });
   for (const bad of ['runs', ['runs', 'runs'], ['highlights'], null]) assert.throws(() => prefChange('homeSections', bad, ctx), /Home's sections/);

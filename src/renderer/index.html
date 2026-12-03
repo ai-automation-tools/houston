@@ -38,8 +38,11 @@
       <section id="panel-files" class="panel" role="tabpanel"></section>
       <section id="panel-bookmarks" class="panel" role="tabpanel" hidden>
         <div class="panel-tools">
-          <select id="bookmark-source" aria-label="Bookmark source"></select>
+          <button id="bookmark-source" class="bm-pick" popovertarget="bm-sources" aria-haspopup="true" aria-label="Bookmark collection"></button>
+          <button id="bookmark-more" class="icon-btn" popovertarget="bm-actions" title="Folders, collections and the bookmark manager" aria-label="Bookmark options" aria-haspopup="true">⋯</button>
         </div>
+        <div id="bm-sources" class="space-menu bm-menu" popover aria-label="Bookmark collections"></div>
+        <div id="bm-actions" class="space-menu bm-menu" popover aria-label="Bookmark options"></div>
         <div id="bookmark-tree"></div>
       </section>
       <section id="panel-recent" class="panel" role="tabpanel" hidden></section>
@@ -136,7 +139,8 @@
           <input id="address" type="text" placeholder="Search or enter address  (Alt+D)" autocomplete="off" spellcheck="false" aria-label="Address" role="combobox" aria-controls="address-suggest" aria-expanded="false" aria-autocomplete="list">
           <div id="address-suggest" role="listbox" aria-label="Suggestions from Recent and bookmarks" hidden></div>
         </form>
-        <button id="star" class="icon-btn" title="Add to Project Hub favorites" aria-label="Add to Project Hub favorites" aria-pressed="false" hidden>☆</button>
+        <button id="star" class="icon-btn" title="Bookmark this page (Ctrl+D)" aria-label="Bookmark this page" aria-pressed="false" aria-haspopup="dialog" hidden>☆</button>
+        <div id="star-menu" class="star-menu" popover aria-label="Bookmark"></div>
         <form id="find-form" role="search" aria-label="Find in page" hidden>
           <input id="find-input" type="text" placeholder="Find in page" autocomplete="off" spellcheck="false" aria-label="Find in page">
           <span id="find-count" aria-live="polite"></span>
@@ -168,6 +172,17 @@
               <a href="#prefs-security">Agents and security</a>
             </nav>
             <div id="prefs-main" class="prefs-main"></div>
+          </div>
+        </section>
+        <section id="bmgr" class="prefs bmgr" aria-labelledby="bmgr-title" hidden>
+          <header class="prefs-head">
+            <h1 id="bmgr-title">Bookmarks</h1>
+            <input id="bmgr-search" class="bmgr-search" type="search" placeholder="Search every collection" aria-label="Search bookmarks" spellcheck="false" autocomplete="off">
+            <button id="bmgr-close" class="icon-btn" title="Close (Esc)" aria-label="Close the bookmark manager">✕</button>
+          </header>
+          <div class="prefs-body">
+            <nav id="bmgr-nav" class="prefs-nav bmgr-nav" aria-label="Collections and folders"></nav>
+            <div id="bmgr-main" class="prefs-main bmgr-main"></div>
           </div>
         </section>
         <div id="home" class="home" role="tabpanel" aria-label="Home" hidden></div>

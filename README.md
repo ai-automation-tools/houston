@@ -57,7 +57,7 @@ An agent (Claude Code, or Claude in the sidebar) can drive it, and runs nothing 
 | **🧭 Workspaces** | A folder with its own tabs, terminals and chat |
 | **⚡ Command palette** | Ctrl+K: actions, tabs, terminals, workspaces and files in one box |
 | **📁 Files** | Every project from [Project Hub](https://github.com/ai-automation-tools/project-hub), opened in a tab |
-| **🔖 Bookmarks · 🕘 Recent · 🔍 Search** | Your browser's bookmarks, what you opened, one search over all of it |
+| **🔖 Bookmarks · 🕘 Recent · 🔍 Search** | Your own bookmark collections with folders and drag and drop, your browser's bookmarks, what you opened, one search over all of it |
 | **📰 News** | Headlines from the RSS, Atom or Markdown sources you list in `settings.json` |
 | [**🤖 MCP server**](docs/mcp-server.md) | Sixteen tools so Claude Code can see and act in the window, a tab you attach included, and what it asked to run and how that went |
 | **💬 Chat** | Claude in a pane on the right, with the same tools; named, searchable conversations per workspace |

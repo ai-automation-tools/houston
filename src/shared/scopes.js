@@ -72,7 +72,7 @@ export function controls(s) {
     { label: 'Secrets (vault)', scope: 'profile', value: fromCore((c) => (typeof c.secrets === 'number' ? `${count(c.secrets, 'secret')} stored; values are never shown` : 'needs a newer Core')), where: 'npm run ctl -- secret.set name=<name> (the value from stdin); only an MCP server with a secret: use grant receives one' },
     { label: 'Project Hub', scope: 'profile', value: `${s.hubUrl}${s.hubToken === 'sent' ? ', with its access token' : s.hubToken === 'withheld' ? ', access token withheld (plain http to another machine)' : ''}`, where: 'Settings › Sources (settings.json hubUrl), or ACC_HUB_URL in .env; its access token is ACC_HUB_TOKEN in .env' },
     { label: 'Workspaces', scope: 'profile', value: count(s.workspaces, 'workspace'), where: 'The 🧭 Houston menu; add one by right-clicking a folder in Files' },
-    { label: 'Bookmarks source', scope: 'profile', value: s.bookmarkSource || 'the first browser found', where: 'The picker at the top of the Bookmarks tab' },
+    { label: 'Bookmarks source', scope: 'profile', value: s.bookmarkSource || 'your first collection', where: 'The picker at the top of the Bookmarks tab' },
     { label: 'Quick links', scope: 'profile', value: count(s.quickLinks, 'link'), where: 'Settings › Browser (settings.json quickLinks)' },
     { label: 'News sources', scope: 'profile', value: count(s.newsSources, 'source'), where: 'Settings › Sources (settings.json newsSources)' },
     { label: 'Feed index', scope: 'profile', value: s.feedIndex || 'none', where: 'Settings › Sources (settings.json feedIndex): the index.json a scheduled job writes (Feed tab, start page)' },
