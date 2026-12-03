@@ -37,7 +37,7 @@ Start with the roadmap if you want to know what's next, or the decisions folder 
 | Folder | What's inside |
 |:---|:---|
 | [**🎯 product/**](product/README.md) | The spec (must stories with acceptance criteria, the Won't list), the agent-harness requirements, and the build plan with its stop points. |
-| [**⚖️ decisions/**](decisions/README.md) | Requirements, three architecture options, four ADRs (the Electron shell, Project Hub over HTTP, the terminal, and the Core companion process for the agent harness), and the harness spike results. |
+| [**⚖️ decisions/**](decisions/README.md) | Requirements, three architecture options, five ADRs (the Electron shell, Project Hub over HTTP, the terminal, the Core companion process for the agent harness, and Project Hub built in, which supersedes the second), and the harness spike results. |
 | [**🧭 diagrams/**](diagrams/README.md) | The architecture diagram the [homepage](https://houston.ai-automation-tools.dev/#architecture) shows, with every component linked to its code, and how to rebuild it when the code moves. |
 
 <p align="right">(<a href="#docs-top">back to top</a>)</p>

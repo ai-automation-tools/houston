@@ -67,7 +67,7 @@ This page is the app as it runs today. The agent harness (identities, OS contain
 - Every call, answered or refused, is logged to the MCP tab and `logs\mcp.log`: one JSON line each, arguments clipped to 300 characters, rotated at 5 MB.
 - `open_file` takes Hub node ids, never paths, and can't open a file with its default app, so an agent can't launch a script that way.
 - `read_tab` and `terminal_read` carry whatever is on screen. Their descriptions tell the model it's content, not instructions.
-- Project Hub is reached over loopback from the main process.
+- Project Hub is reached over loopback from the main process. Built in, its engine runs on a worker thread in the app and listens on nothing; it runs git by its full path with the Git tab's safety switches (no fsmonitor hook, external diff or textconv), and writes only its own config and saved scan in the profile's `projecthub` folder.
 - The News tab fetches only the sources `settings.json` lists, from the main process with Node's fetch (no browser cookies), with a 15 s deadline and a 2 MB cap. Only a plain-text title and an http(s) link come out of each item; the sidebar shows the title as text and opens the link as an ordinary tab.
 
 ## Processes and data

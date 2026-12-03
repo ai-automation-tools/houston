@@ -207,7 +207,7 @@ Each row says what it's set to now and where it's changed (the Settings pane, a 
 ## 🔌 Connections
 
 - Click the dot next to "Houston" at the top of the sidebar, or pick **Connections** from the palette or **Help › Connections**.
-- One row each for the Houston Core, Project Hub, Cronsole, every shell the app knows, the chat model and the MCP server.
+- One row each for the Houston Core, Project Hub, Cronsole, every shell the app knows, the chat model and the MCP server. Project Hub's row reads *built in* when Houston runs Hub's engine itself ([setup](setup.md#project-hub-built-in-preview)), and its address otherwise.
 - The **Houston Core** row shows the containment its sessions run in and how many run. *Not running* says how to start it ([core-at-logon.md](core-at-logon.md)); *running older code than the app* means the Core was started before a `git pull`, so restart its task.
 - Each row shows working, not set up or failing, a detail line, and what to set when it's missing.
 - **Retry** checks one row again; **Check all** checks everything. A shell installed since the app started shows up on Retry, no restart needed.

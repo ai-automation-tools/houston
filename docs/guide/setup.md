@@ -15,7 +15,7 @@
 - Windows 11
 - [Node.js](https://nodejs.org) 24
 - [PowerShell 7](https://github.com/PowerShell/PowerShell)
-- A running [Project Hub](https://github.com/ai-automation-tools/project-hub). Its README is a two-minute setup: point it at your project folders and start it. It listens on `http://127.0.0.1:4273`.
+- A running [Project Hub](https://github.com/ai-automation-tools/project-hub), for now. Its README is a two-minute setup: point it at your project folders and start it. It listens on `http://127.0.0.1:4273`. Houston is taking Hub's engine in ([ADR-005](../decisions/adr-005-project-hub-built-in.md)); see [Project Hub built in](#project-hub-built-in-preview) for running without the separate Hub.
 
 ## Install and run
 
@@ -30,6 +30,14 @@ npm start
 - `npm install` on npm 11 asks before running install scripts. `node-pty` is already approved in `package.json`.
 - If Electron's binary didn't download, run `node node_modules/electron/install.js`.
 - Without Project Hub the app still runs. The browser, terminals and extensions work; Files and Bookmarks say Hub isn't reachable and offer Retry.
+
+### Project Hub built in (preview)
+
+Houston runs Project Hub's scanner itself when the profile has its own Hub config: `%APPDATA%\ai-command-center\projecthub\config\hub.config.json` for the default profile. The file is a Hub `hub.config.json`; a Hub's `projects\<name>\hub.config.json` files go in `projecthub\projects\` beside the `config` folder.
+
+- The Files tree, Project Hub's row on Connections and the tree's live reloads then come from Houston, with no Hub server. Bookmarks, favorites, documents, **Open in VS Code** and **Settings › Project Hub** still go to the separate Hub until the next step of Milestone E.
+- The first scan of a large library takes about a minute. Houston saves each scan beside the config, so after a restart the tree shows at once while a new scan runs.
+- **Settings › Sources** will import an existing Hub's config for you; until then, copy the files by hand.
 
 ## Start without a terminal
 
