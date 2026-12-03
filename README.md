@@ -74,7 +74,7 @@ The full tour is in [features.md](docs/guide/features.md).
 
 ## 🚀 Quick start
 
-Needs Windows 11, Node.js 24, PowerShell 7 and a running [Project Hub](https://github.com/ai-automation-tools/project-hub).
+Needs Windows 11, Node.js 24, PowerShell 7 and a running [Project Hub](https://github.com/ai-automation-tools/project-hub), or Hub's config in Houston's profile for the built-in engine ([setup](docs/guide/setup.md#project-hub-built-in-preview)).
 
 ```powershell
 git clone https://github.com/ai-automation-tools/houston

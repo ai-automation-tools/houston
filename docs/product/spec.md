@@ -40,7 +40,7 @@ This page covers the workbench. The agent harness added on 2026-11-12 has its ow
 
 - Fork Chromium or BrowserOS.
 - A hosted backend, accounts, sync or telemetry.
-- Rebuild Project Hub, Cronsole or an editor.
+- Rebuild Cronsole or an editor. (Project Hub's engine is part of Houston since [ADR-005](../decisions/adr-005-project-hub-built-in.md): taken over, not rebuilt.)
 - Patch Chrome extensions to make them run.
 - macOS or Linux builds in this version.
 
@@ -51,7 +51,7 @@ This page covers the workbench. The agent harness added on 2026-11-12 has its ow
 | Platform | Windows 11, PowerShell 7 |
 | Network | No listening ports except the MCP server on loopback |
 | Untrusted content | Tabs sandboxed with no preload from this app but the extension-API ones, which act only on `chrome-extension://` pages, and (with ad blocking on) Ghostery's cosmetic-filter preload, which asks main for the CSS that hides ad slots; IPC refuses any sender but the shell; page permission requests (camera, microphone, location, notifications and the rest) denied by default |
-| Cold start | Window and terminal usable within a few seconds; the Hub tree may take about 12 s on a cold Hub |
+| Cold start | Window and terminal usable within a few seconds; the Hub tree may take about 12 s on a cold Hub; with Hub built in, the last saved tree shows at once and a new scan replaces it (about a minute on a large library) |
 
 ---
 
