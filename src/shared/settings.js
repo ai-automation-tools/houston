@@ -4,8 +4,35 @@
 
 export const DEFAULT_HUB_URL = 'http://127.0.0.1:4273';
 export const PROJECT_HUB_REPO = 'https://github.com/ai-automation-tools/project-hub';
-const MAX_LINKS = 12;
-const MAX_LABEL = 40;
+export const MAX_LINKS = 12;
+export const MAX_LABEL = 40;
+
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * Whether a tab shows Project Hub's own page: the Hub address's scheme and port, and its
+ * host or, for a Hub on this machine, any loopback name for it.
+ * @param {string} url
+ * @param {string} hubUrl
+ */
+export function isHubPage(url, hubUrl) {
+  try {
+    const page = new URL(url);
+    const hub = new URL(hubUrl);
+    if (page.protocol !== hub.protocol || page.port !== hub.port) return false;
+    return page.hostname === hub.hostname || (LOOPBACK.has(page.hostname) && LOOPBACK.has(hub.hostname));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Hub's page inside Houston: its sidebar (Explorer, Bookmarks, Recent, favorites) repeats
+ * Houston's own, so it's hidden and the page takes the whole tab. Hub's phone-width drawer
+ * dims the page while open; that goes too. The full page, sidebar and Settings included,
+ * is a ↗ away in the default browser.
+ */
+export const HUB_PAGE_CSS = '#sidebar, #sidedrag { display: none !important; } main { margin-left: 0 !important; } main::after { content: none !important; }';
 
 /** @typedef {{ hubUrl: string, quickLinks: { label: string, url: string }[], newsSources: { label: string, url: string }[], feedIndex: string | null }} Settings */
 
@@ -14,7 +41,7 @@ const MAX_LABEL = 40;
  * `.md` file (only settings.json can name one; the renderer never does). Null otherwise.
  * @param {unknown} value
  */
-function newsSource(value) {
+export function newsSource(value) {
   if (typeof value !== 'string') return null;
   const v = value.trim();
   if (/^[a-z]:[\\/][^\0]*\.md$/i.test(v) && !/(^|[\\/])\.\.([\\/]|$)/.test(v)) return v;
@@ -31,7 +58,7 @@ function newsSource(value) {
  * An http(s) URL with no trailing slash, or null.
  * @param {unknown} value
  */
-function httpUrl(value) {
+export function httpUrl(value) {
   if (typeof value !== 'string' || !value.trim()) return null;
   try {
     const u = new URL(value.trim());
@@ -49,7 +76,7 @@ function httpUrl(value) {
  * @param {unknown} value
  * @param {boolean} remoteOk
  */
-function hubAddress(value, remoteOk) {
+export function hubAddress(value, remoteOk) {
   const url = httpUrl(value);
   if (!url) return null;
   return remoteOk || /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(new URL(url).origin) ? url : null;
@@ -72,6 +99,15 @@ export function hubAuth(hubUrl, token) {
     safe = u.protocol === 'https:' || /^(127\.0\.0\.1|localhost|\[::1\])$/i.test(u.hostname);
   } catch { /* not a URL: withheld */ }
   return safe ? { state: 'sent', headers: { authorization: `Bearer ${t}` } } : { state: 'withheld', headers: {} };
+}
+
+/**
+ * The Feed's index.json (H6): a local file a scheduled job writes; an absolute path to a .json, no `..`. Null otherwise.
+ * @param {unknown} value
+ */
+export function feedPath(value) {
+  const f = typeof value === 'string' ? value.trim() : '';
+  return /^[a-z]:[\\/][^\0]*\.json$/i.test(f) && !/(^|[\\/])\.\.([\\/]|$)/.test(f) ? f : null;
 }
 
 /**
@@ -99,9 +135,7 @@ export function settingsFrom(raw, env = {}) {
     if (url && label) newsSources.push({ label, url });
     if (newsSources.length === MAX_LINKS) break;
   }
-  // The Feed's index.json (H6): a local file a scheduled job writes; an absolute path to a .json, no ..
-  const f = typeof d.feedIndex === 'string' ? d.feedIndex.trim() : '';
-  const feedIndex = /^[a-z]:[\\/][^\0]*\.json$/i.test(f) && !/(^|[\\/])\.\.([\\/]|$)/.test(f) ? f : null;
+  const feedIndex = feedPath(d.feedIndex);
   return {
     hubUrl,
     newsSources,

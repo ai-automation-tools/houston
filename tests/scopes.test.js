@@ -26,6 +26,9 @@ test('every control has a known scope, a value and where it is changed; each sco
   assert.equal(row(rows, 'Stop All').scope, 'global');
   assert.equal(row(rows, 'Audit log').scope, 'global');
   assert.equal(row(rows, 'Hard denies').scope, 'global');
+  // MXC 1.1.0's Required diagnostic events: shown, with no switch, since Houston can't turn them off.
+  assert.equal(row(rows, 'Container diagnostic data').scope, 'global');
+  assert.match(row(rows, 'Container diagnostic data').where, /no switch/);
   assert.equal(row(rows, 'Agent identities and grants').scope, 'profile');
   assert.equal(row(rows, 'Tabs, terminals and conversations').scope, 'workspace');
   assert.equal(row(rows, 'Allow once, allow for this session').scope, 'session');

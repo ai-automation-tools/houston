@@ -6,12 +6,19 @@ Decisions only the owner can make, asked by the roadmap routine. Fill in an `- A
 
 ## Answered
 
+### Security sweep: `sandbox: false`, the empty-referrer check and `file:` navigation
+
+- Asked: 2026-11-10 by the weekly security sweep (carried as design items); options laid out 2026-11-27
+- Context: (1) the shell view runs unsandboxed so its preload can load the extensions toolbar; (2) app pages (`acc://run`, `git`, `dev`, `runlog`, `transcript`, `settings`) accept a request with no referrer, which a web page can send on purpose; (3) a local file's page could reach `file://<host>/…`, which makes Windows sign in to that host over SMB and send the NTLM hash.
+- Answer: option A for all three (Mike, 2026-11-27). (1) Keep `sandbox: false` and document it (ADR-004, `AGENTS.md`). (2) Accept the empty referrer and add `Cross-Origin-Resource-Policy: same-origin` to every app page, so a web page's request is answered but never delivered to it. (3) Allow only drive-letter `file:` paths, and refuse a `file:` URL with a host for every request in the browse session, navigation or not.
+
 ### Provider adapters: which second provider, and may the app start a CLI agent itself?
 
 - Asked: 2026-10-26 by ai-command-center-roadmap
 - Context: Milestone D's "Provider adapters" puts the model API and CLI agents behind one contract (health, capabilities, invoke, cancel, events), Claude first. With Claude's Messages API as the only provider, the contract is an interface with one implementation, and the chat already works through `src/shared/chat.js`. The CLI half means Houston launching `claude`, `codex` or `opencode` itself, a new kind of process start: today the only things the app runs are fixed shells (`src/shared/shells.js`), the managed run's fixed script, Cronsole's server and the Dev tab's package manager, each pinned in AGENTS.md. Options: (a) build the contract with the API adapter only, and add CLI adapters later; (b) name the second provider (a CLI agent run headless in a workspace folder, or another model API) and write an ADR for how the app may start it (fixed executable from PATH's absolute entries, fixed arguments, prompt passed how, which tools it gets); (c) drop it: CLI agents already run in Houston's terminals and reach the app over MCP. Recommendation: (c) for now, or (b) if you want the chat pane to drive a CLI agent.
 - Partly answered 2026-11-12 by [ADR-004](decisions/adr-004-core-companion-process.md): the Core starts agent CLIs and Houston asks it to. The second-provider half is still open.
 - Answer: (c) Drop the second provider for now. ADR-004 already covers the Core starting agent CLIs. (Mike, 2026-11-16)
+- Applied: 2026-11-29 by houston-roadmap (the roadmap row is struck through as dropped)
 
 ### Harness: which fallback if process containers fail on Windows 11 Home?
 

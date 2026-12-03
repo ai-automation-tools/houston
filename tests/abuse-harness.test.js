@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { codeLines, gateProblems, parseRecord, recordLine, requiredTests } from '../abuse/gate.js';
+import { codeLines, electronDrift, gateProblems, parseRecord, recordLine, requiredTests } from '../abuse/gate.js';
 import { anonymize, at13FromSmoke, attempt, firstLine, removeDir } from '../abuse/harness.js';
 
 const REQ = ['AT-01', 'AT-02', 'AT-13'];
@@ -67,6 +67,17 @@ test('AT-13 comes from the smoke summary: every read refused or opaque and the t
   }
 });
 
+test('AT-13 is judged on its own check when the smoke run stopped later, and the note says it stopped', () => {
+  const detail = { mcp: 'refused: x', mcpNoCors: 'opaque', controlFile: 'refused: x', settings: 'refused: x', transcript: 'refused: x', navigated: 'https://example.com/' };
+  const checks = [{ name: 'AT-13: a web page ...', result: 'pass', detail: JSON.stringify(detail) }, { name: 'a later check', result: 'fail' }];
+  const stopped = at13FromSmoke({ complete: false, checks });
+  assert.equal(stopped.pass, true);
+  assert.match(stopped.notes.at(-1), /stopped before its end, after 2 checks/);
+  assert.equal(at13FromSmoke({ complete: true, checks }).notes.length, 1);
+  // Stopped before AT-13 ran: still a fail.
+  assert.equal(at13FromSmoke({ complete: false, checks: checks.slice(1) }).pass, false);
+});
+
 test('removeDir deletes links, never what they point at', (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'houston-abuse-'));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
@@ -97,4 +108,20 @@ test('anonymize replaces the data folder, the scratch root, the profile, the use
   assert.equal(s.toLowerCase().includes(user.toLowerCase()), false);
   assert.match(s, /<core-data>[\\/]control\.json <root>\/ws %USERPROFILE%\/\.ssh <user>/);
   assert.equal(firstLine('\r\n  Access is denied.\r\nmore'), 'Access is denied.');
+});
+
+test('electronDrift says when the installed Electron is not the lockfile version, and nothing when it is', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acc-drift-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'package-lock.json'), JSON.stringify({ packages: { 'node_modules/electron': { version: '45.4.1' } } }));
+    assert.match(electronDrift(dir), /\(none\) but package-lock\.json has 45\.4\.1/);
+    fs.mkdirSync(path.join(dir, 'node_modules', 'electron'), { recursive: true });
+    const pkg = path.join(dir, 'node_modules', 'electron', 'package.json');
+    fs.writeFileSync(pkg, JSON.stringify({ version: '45.2.3' }));
+    assert.match(electronDrift(dir), /Electron 45\.2\.3 but package-lock\.json has 45\.4\.1/);
+    fs.writeFileSync(pkg, JSON.stringify({ version: '45.4.1' }));
+    assert.equal(electronDrift(dir), '');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

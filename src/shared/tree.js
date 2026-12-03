@@ -16,6 +16,34 @@ export function isContainer(node) {
 }
 
 /**
+ * A folder's rows with dot-folders and dot-files (`.claude`, `.github`, `.env`) first or
+ * last among the folders and among the files, as Project Hub's own Explorer offers; the
+ * order is otherwise kept. A new list; the scan's is left alone.
+ * @template {{ name: string, children?: unknown[], kind?: string }} T
+ * @param {T[]} list
+ * @param {boolean} first
+ * @returns {T[]}
+ */
+export function orderDots(list, first) {
+  const out = [...list];
+  for (const dir of [true, false]) {
+    /** @type {number[]} */
+    const at = [];
+    /** @type {T[]} */
+    const dot = [];
+    /** @type {T[]} */
+    const rest = [];
+    list.forEach((n, i) => {
+      if (isContainer(n) !== dir) return;
+      at.push(i);
+      (String(n.name).startsWith('.') ? dot : rest).push(n);
+    });
+    (first ? [...dot, ...rest] : [...rest, ...dot]).forEach((n, k) => { out[at[k]] = n; });
+  }
+  return out;
+}
+
+/**
  * Turn a Hub node id into an absolute Windows-style path with forward slashes.
  * Ids are relative to the scan's `base`, except `~/...`, which is the home folder,
  * and `@...`, which is a virtual grouping with no path at all.
@@ -45,7 +73,7 @@ export function defaultAction(node) {
   return 'view';
 }
 
-/** @typedef {'view' | 'browse' | 'code' | 'reveal' | 'terminal' | 'workspace' | 'copy-path' | 'copy-id'} FileAction */
+/** @typedef {'view' | 'view-tab' | 'browse' | 'code' | 'reveal' | 'terminal' | 'workspace' | 'copy-path' | 'copy-id'} FileAction */
 
 /**
  * The right-click menu for a Files row, as `{ id, label }` items and '-' separators.
@@ -57,8 +85,9 @@ export function fileMenu(node) {
   if (!node.id || node.id.startsWith('@')) return [];
   const folder = isContainer(node);
   return [
-    { id: 'view', label: folder ? 'View folder here' : 'View here' },
-    ...(folder ? [] : [{ id: /** @type {const} */ ('browse'), label: isHtml(node) ? 'Open page in a tab' : 'Open raw file in a tab' }]),
+    { id: 'view', label: folder ? 'View folder here' : 'Preview here' },
+    { id: 'view-tab', label: folder ? 'View folder in a new tab' : 'Preview in a new tab' },
+    ...(folder ? [] : [{ id: /** @type {const} */ ('browse'), label: isHtml(node) ? 'Open page in a new tab' : 'Open raw file in a new tab' }]),
     { id: 'code', label: 'Open in VS Code' },
     { id: 'reveal', label: 'Reveal in Explorer' },
     { id: 'terminal', label: folder ? 'Terminal here' : 'Terminal in this folder' },

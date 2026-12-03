@@ -9,11 +9,11 @@ import { createConnections } from './connections.js';
 import { defaultAction, flattenBookmarks, search } from './shared/tree.js';
 import { stepSelection, suggestAddresses } from './shared/suggest.js';
 import { docUrl, isDocUrl } from './shared/docs.js';
-import { cycleTab, pickTab } from './shared/session.js';
+import { cycleTab, pickTab, tabMenu } from './shared/session.js';
 import { isCronsoleUrl } from './shared/cronsole.js';
 import { isFavorite } from './shared/favorites.js';
 import { describeAsk, secondsLeft } from './shared/approvals.js';
-import { SETTINGS_URL } from './shared/scopes.js';
+import { createPrefs } from './prefs.js';
 import { HEALTH_URL } from './shared/health.js';
 import { profileMenu } from './shared/profiles.js';
 
@@ -29,6 +29,11 @@ let space = await api.workspace.info();
 // The active profile's name, on the 🧭 button when it isn't the default (H5). Read once: switching restarts the app.
 const profileName = await api.profile.info().then((/** @type {any} */ p) => p.name, () => '');
 const layout = info.layout;
+// Settings › Startup: start with the terminal panel closed, for this launch, without saving it as closed.
+if (layout.startTerminal === false) layout.terminalOpen = false;
+// Settings › General › Sidebar tabs: icons, names or both (styles.css reads the attribute).
+const sideTabs = /** @type {HTMLElement} */ (document.querySelector('.side-tabs'));
+sideTabs.dataset.labels = layout.tabLabels ?? 'both';
 const appEl = $('app');
 const mainEl = $('main');
 const content = $('content');
@@ -299,6 +304,17 @@ api.tabs.onCreated((/** @type {any} */ t) => {
     else api.tabs.activate(t.id);
   });
   el.addEventListener('auxclick', (e) => { if (e.button === 1 && !el.classList.contains('pinned')) api.tabs.close(t.id); });
+  el.addEventListener('contextmenu', async (e) => {
+    e.preventDefault();
+    const url = tabState.get(t.id)?.url || '';
+    const menu = tabMenu(tabOrder(), t.id, (id) => Boolean(tabEls.get(id)?.classList.contains('pinned')), Boolean(url));
+    const picked = await api.menu(menu.items);
+    if (picked === 'reload') { await api.tabs.activate(t.id); api.tabs.command('reload'); }
+    if (picked === 'duplicate') openUrl(url);
+    if (picked === 'copy') navigator.clipboard.writeText(url).then(() => toast(`Copied ${url}`), () => toast("Couldn't copy to the clipboard"));
+    if (picked === 'close') api.tabs.close(t.id);
+    for (const id of picked === 'others' ? menu.others : picked === 'right' ? menu.right : []) api.tabs.close(id);
+  });
   $('tab-list').append(el);
   tabEls.set(t.id, el);
   updateTab(t);
@@ -342,6 +358,9 @@ function updateTab(t) {
 api.tabs.onActivated((/** @type {number} */ id) => {
   if (id !== activeTab && !findForm.hidden && !findInTerminal) closeFind();
   activeTab = id;
+  prefsPane.hide();
+  settingsTab.classList.remove('active');
+  settingsTab.setAttribute('aria-selected', 'false');
   for (const [tid, el] of tabEls) {
     el.classList.toggle('active', tid === id);
     el.setAttribute('aria-selected', String(tid === id));
@@ -407,7 +426,7 @@ $('address-form').addEventListener('submit', (e) => {
   const text = (pickedSuggestion() || address.value).trim();
   closeSuggest();
   if (!text) return;
-  if (activeTab === null) api.tabs.create(text);
+  if (activeTab === null || prefsPane.showing()) api.tabs.create(text);
   else api.tabs.navigate(text);
   address.blur();
 });
@@ -422,6 +441,8 @@ $('open-external').addEventListener('click', () => {
 });
 
 function newTab() {
+  prefsPane.hide();
+  settingsTab.classList.remove('active');
   address.value = '';
   address.focus();
   activeTab = null;
@@ -433,20 +454,30 @@ address.addEventListener('blur', () => {
   closeSuggest();
   // Leaving the address bar without navigating returns to the tab that was showing.
   setTimeout(() => {
-    if (activeTab === null && tabEls.size && document.activeElement !== address) {
+    // Not when the new tab's Settings button opened Settings: that is where the click went.
+    if (activeTab === null && tabEls.size && document.activeElement !== address && !prefsPane.showing()) {
       api.tabs.activate([...tabEls.keys()].pop());
       $('empty').hidden = true;
     }
   }, 150);
 });
 
-// From settings.json (src/shared/settings.js); Project Hub and the Web Store by default.
-for (const { label, url } of info.quickLinks) {
-  const b = document.createElement('button');
-  b.textContent = label;
-  b.title = url;
-  b.addEventListener('click', () => openUrl(url));
-  $('quick-links').append(b);
+// A new tab's buttons: Settings, then settings.json's links (src/shared/settings.js; Project Hub
+// and the Web Store by default), redrawn when Settings › Start and new tab saves them.
+/** @param {{ label: string, url: string }[]} links */
+function renderQuickLinks(links) {
+  const settings = document.createElement('button');
+  settings.textContent = '⚙ Settings';
+  settings.title = 'Settings (Ctrl+,)';
+  settings.addEventListener('click', () => prefsPane.open('start'));
+  const rest = links.map(({ label, url }) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.title = url;
+    b.addEventListener('click', () => openUrl(url));
+    return b;
+  });
+  $('quick-links').replaceChildren(settings, ...rest);
 }
 
 // ---- find in page --------------------------------------------------------------
@@ -506,10 +537,19 @@ api.tabs.onFound((/** @type {number} */ id, /** @type {{ active: number, total: 
   if (id === activeTab && !findForm.hidden && !findInTerminal) $('find-count').textContent = r.total ? `${r.active}/${r.total}` : '0/0';
 });
 
+// Downloads and saved pages (main/downloads.js): a note when one starts and how it ended.
+api.downloads.onEvent((/** @type {{ state: string, name: string, file?: string, error?: string }} */ d) => {
+  if (d.state === 'started') toast(`Downloading ${d.name}…`);
+  else if (d.state === 'completed' && d.file) {
+    const file = d.file;
+    toast(`Downloaded ${d.name}`, { label: 'Show in folder', run: () => api.downloads.show(file).catch((/** @type {unknown} */ err) => toast(errText(err))) });
+  } else toast(`${d.name}: ${d.state === 'cancelled' ? 'download cancelled' : `download failed${d.error ? ` (${d.error})` : ''}`}`);
+});
+
 // ---- sidebar -----------------------------------------------------------------
 
 const sidebar = new Sidebar({
-  api, layout, openUrl, openTerminal: (cwd) => openTerminal(cwd), viewDoc, openCronsole,
+  api, layout, openUrl, openTerminal: (cwd) => openTerminal(cwd), viewDoc, openCronsole, openSettings: (section) => prefsPane.open(section),
   // An agent session's tab: main opened it (term:opened) or it was already open.
   focusTerminal: (id) => { setTerminalOpen(true); terminals.activate(id); },
 });
@@ -644,6 +684,7 @@ const ACTIONS = [
   ['Focus address bar', 'Alt+D', 'focus-address'],
   ['Reload page', 'F5', 'reload'],
   ['Find in page', 'Ctrl+F', 'find'],
+  ['Save page as…', 'Ctrl+S', 'save-page'],
   ['Zoom in', 'Ctrl+=', 'zoom-in'],
   ['Zoom out', 'Ctrl+-', 'zoom-out'],
   ['Reset zoom', 'Ctrl+0', 'zoom-reset'],
@@ -657,7 +698,8 @@ const ACTIONS = [
   ['Search everything', 'Ctrl+Shift+F', 'focus-search'],
   ['Open Cronsole', 'pinned tab', 'open-cronsole'],
   ['Connections', 'Hub, Cronsole, shells, chat, MCP', 'connections'],
-  ...['Files', 'Bookmarks', 'Recent', 'MCP', 'Cron', 'Git', 'Dev'].map((p) => [`Show ${p}`, 'sidebar', `panel-${p.toLowerCase()}`]),
+  // From the sidebar's own tab buttons, so a new tab gets its action too.
+  ...[...document.querySelectorAll('.side-tabs [data-panel]')].map((b) => [`Show ${b.getAttribute('aria-label')}`, 'sidebar', `panel-${/** @type {HTMLElement} */ (b).dataset.panel}`]),
 ];
 
 const palette = createPalette({
@@ -693,6 +735,50 @@ const palette = createPalette({
   onClose: () => { if (activeTab !== null) api.tabs.setHidden(false); },
 });
 
+// Settings is a tab in the strip while it's open: it covers the content area, a browser tab
+// taking over hides it (onActivated, newTab), and its × or Esc closes it.
+const settingsTab = document.createElement('div');
+settingsTab.className = 'tab settings-tab';
+settingsTab.setAttribute('role', 'tab');
+settingsTab.innerHTML = '<span class="title">Settings</span><button class="close" aria-label="Close settings">×</button>';
+settingsTab.prepend(/** @type {Node} */ (document.querySelector('#settings-open svg')?.cloneNode(true)));
+settingsTab.addEventListener('click', (e) => {
+  if (/** @type {HTMLElement} */ (e.target).closest('.close')) prefsPane.close();
+  else prefsPane.open();
+});
+const prefsPane = createPrefs({
+  api,
+  openUrl,
+  onOpen: () => {
+    api.tabs.setHidden(true);
+    if (!settingsTab.isConnected) $('tab-list').append(settingsTab);
+    for (const el of tabEls.values()) { el.classList.remove('active'); el.setAttribute('aria-selected', 'false'); }
+    settingsTab.classList.add('active');
+    settingsTab.setAttribute('aria-selected', 'true');
+    settingsTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (document.activeElement !== address) address.value = '';
+  },
+  // Back to the tab Settings covered, if there is one; activating it marks it and shows its view.
+  onClose: () => {
+    settingsTab.remove();
+    if (activeTab !== null) api.tabs.activate(activeTab);
+  },
+  onSaved: (/** @type {any} */ p) => {
+    if (p.tabLabels !== sideTabs.dataset.labels) { sideTabs.dataset.labels = p.tabLabels; sidebar.fitTabs(); }
+    if (p.dotsFirst !== sidebar.dotsFirst) { sidebar.dotsFirst = p.dotsFirst; sidebar.renderFiles(); }
+    if (p.quickLinksShown) renderQuickLinks(p.quickLinksShown);
+  },
+  resetLayout: () => {
+    Object.assign(layout, { sidebarWidth: 300, terminalHeight: 280, chatWidth: 380 });
+    document.documentElement.style.setProperty('--sidebar-w', `${layout.sidebarWidth}px`);
+    document.documentElement.style.setProperty('--term-h', `${layout.terminalHeight}px`);
+    document.documentElement.style.setProperty('--chat-w', `${layout.chatWidth}px`);
+    api.saveLayout({ sidebarWidth: layout.sidebarWidth, terminalHeight: layout.terminalHeight, chatWidth: layout.chatWidth });
+  },
+});
+
+renderQuickLinks(info.quickLinks);
+
 const connections = createConnections({
   api,
   onOpen: () => api.tabs.setHidden(true),
@@ -717,7 +803,7 @@ function errText(err) {
 function runAction(action) {
   if (action === 'palette') palette.open();
   if (action === 'connections') connections.open();
-  if (action === 'settings') openUrl(SETTINGS_URL);
+  if (action === 'settings') prefsPane.open();
   if (action === 'health') openUrl(HEALTH_URL);
   if (action === 'open-cronsole') openCronsole();
   if (action.startsWith('panel-')) {
@@ -745,6 +831,7 @@ function runAction(action) {
   }
   if (action === 'toggle-chat') setChatOpen(appEl.classList.contains('no-chat'));
   if (action === 'reload') api.tabs.command('reload');
+  if (action === 'save-page') api.tabs.command('save-page');
   if (action === 'find') openFind();
   if (action === 'devtools') api.tabs.command('devtools');
   if (action === 'reopen-tab') api.tabs.command('reopen');

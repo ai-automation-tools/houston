@@ -13,27 +13,33 @@
 ## 🪟 Window and tray
 
 - Closing the window hides Houston to the system tray; terminals, dev servers and the MCP server keep running. Click the tray icon to bring it back.
+- The sidebar's tabs are a row of buttons, each an icon and its name. **Settings › General › Sidebar tabs** shows icons only (hover one for its name) or names only instead. When the sidebar is too narrow for all of them, the rest sit behind **»** at the end of the row, which lists them; the tab you're on always stays in view, and **»** shows a **!** when a tab behind it has a count. **Settings** is at the bottom left of the sidebar.
+- In a small window (as small as 800×480, which fits a 1080p screen at 200% scaling) the sidebar and chat each take at most about a third of the width, and the terminal at most 40% of the height. With the chat open the address bar drops Forward, ↗, 💬 and the extension icons, which are all on a page's right-click menu, the menu bar or the chat pane itself; **Stop All** always stays.
 - Right-click the tray icon for **Show Houston**, **Close to tray** and **Quit Houston**. Untick **Close to tray** there, or under **File** (Alt shows the menu), and ✕ quits instead. **File → Quit** always quits.
 
 ## 🌐 Browser
 
 - Tabs, back, forward, reload, a context menu, and ↗ to open the page in your default browser.
+- Right-click a tab for Reload, Duplicate, Copy address, Close, Close other tabs and Close tabs to the right (the pinned Cronsole tab is left open).
+- Right-click a page for back, forward, reload, Save page as… and Print… (web pages only), and the link and extension items. The address bar, the search box, the chat box and Settings' fields have Cut, Copy, Paste and Select all.
 - The address bar takes a URL, a `D:\` path, `localhost:3000`, or anything else as a search.
 - As you type, it lists matching pages from Recent and your bookmarks (Project Hub's favorites and the Bookmarks tab's source). ↑ and ↓ pick one, Enter opens it, Escape closes the list; with none picked, Enter goes to what you typed.
 - Links open as tabs. A sign-in pop-up such as "Sign in with Google" gets its own small window, so it can hand the login back.
 - ☆ in the address bar adds the page to Project Hub's favorites; click again to remove it.
 - Chrome Web Store installs work in a tab. **Extensions** in the menu bar (Alt shows it) lists them, with Options, Web Store page and Remove.
+- **Downloads** go to your Downloads folder, under a new name if one is taken (`report (1).pdf`), so nothing is overwritten. A note in the corner says when one starts and how it ended, with **Show in folder** once it's done, and it's listed in Recent (⬇), where a click shows it in Explorer. Houston never opens or runs a downloaded file, and Windows still knows it came from the internet.
+- **Save page as…** (Ctrl+S, the File menu or a web page's right-click menu) saves the page with a folder of its images and styles where you pick, and lists it in Recent the same way.
 - Ads and trackers are blocked by default: EasyList and EasyPrivacy through [Ghostery's adblocker](https://github.com/ghostery/adblocker) (MPL-2.0). **Extensions → Block ads and trackers** turns it off.
 
 > [!WARNING]
-> Extensions half-work. electron-chrome-extensions covers only part of the `chrome.*` API: offscreen documents, `action.setIcon` with image data and `declarativeNetRequest` are missing. LastPass and Rakuten work. Web Store ad blockers such as uBlock Origin Lite block nothing, which is why the app has its own. Details in [ADR-001](../decisions/adr-001-electron-shell.md#update-2026-10-27-the-user-agent).
+> Extensions half-work. electron-chrome-extensions covers only part of the `chrome.*` API: offscreen documents, `action.setIcon` with image data and `declarativeNetRequest` are missing; an extension that sets its toolbar icon from image data (Rakuten, AdBlock) shows the icon from its manifest instead. LastPass and Rakuten work. Web Store ad blockers such as uBlock Origin Lite block nothing, which is why the app has its own. Details in [ADR-001](../decisions/adr-001-electron-shell.md#update-2026-10-27-the-user-agent).
 
 ## 💻 Terminals
 
 - PowerShell 7 in tabs along the bottom. The ⌄ next to ＋ opens Windows PowerShell, Command Prompt or Git Bash instead.
 - "Terminal here" on any sidebar folder opens one there.
 - Web addresses in the output (`http(s)://…`, `localhost:3000`) open as a tab on click.
-- Ctrl+C copies a selection and Ctrl+V pastes. Right-click copies a selection, or pastes when nothing is selected.
+- Ctrl+C copies a selection and Ctrl+V pastes. Right-click copies a selection. With nothing selected it opens a menu instead of pasting: **Paste** shows the clipboard's first line and how many lines it has (each one runs as a command), and pastes only when you click it. **Select all** and **Clear** are there too.
 - Ctrl+L and Ctrl+R stay with PowerShell while the terminal has focus.
 
 ## 🧭 Workspaces
@@ -57,39 +63,42 @@ A profile keeps one workstream apart from another: its own agent identities, MCP
 
 ## ⚡ Command palette
 
-- **Ctrl+K** opens one box over the open tabs and terminals, the workspaces, and every menu action with its shortcut.
+- **Ctrl+K** opens one box over the open tabs and terminals, the workspaces, and every menu action with its shortcut, with a **Show …** action for each sidebar tab (Show Agents, Show Logs and so on).
 - Once you type, files from the workspace's Files tree join the list.
 - Every word you type has to match. ↑↓ pick, Enter goes, Esc or a click outside closes.
 
 ## 📁 Files
 
 - Every workspace from Project Hub. A rescan by Hub shows up on its own.
-- A click reads the file in a tab under the app's own sidebar: Markdown rendered by Hub, other text as code, images inline, folders as a listing. Clicking through files reuses that tab; Ctrl+click opens another.
+- A click reads the file in a tab under the app's own sidebar: Markdown rendered by Hub, other text as code, images inline, folders as a listing. Clicking through files reuses that tab; Ctrl+click, or **Preview in a new tab** on the right-click menu, opens another. **Open raw file in a new tab** shows the file itself in a browser tab instead.
 - An HTML file opens as the page itself.
-- Hover or right-click a row for Terminal here, View here, VS Code, Reveal in Explorer, Copy path, Copy Hub id and Open as workspace.
+- Project Hub's own page (its address in a tab, or the **Project Hub** quick link) opens without Hub's sidebar, since its Explorer, Bookmarks and Recent repeat Houston's: the page fills the tab, and Houston's sidebar is the one you navigate with. Hub's folders and scan depth are in Houston's **Settings › Project Hub**, and dot-folder order, Clear Recent and panel sizes under **Settings › Files**. Hub's remaining settings (its colour scheme, folder icons, browser-favorites sync and backup) are on its own page: **↗** opens it in your default browser whole.
+- Hover or right-click a row for Terminal here, Preview here or in a new tab, the raw file in a new tab, VS Code, Reveal in Explorer, Copy path, Copy Hub id and Open as workspace.
 
 ## 🔖 Bookmarks, 🕘 Recent and 🔍 Search
 
-- **Bookmarks:** your Chrome, Edge or Brave bookmarks (Hub reads them from disk), or Hub's own favorites.
-- **Recent:** pages, files and terminals you've opened.
+- **Bookmarks:** your Chrome, Edge or Brave bookmarks (Hub reads them from disk), or Hub's own favorites. Right-click one to open it in a new or background tab or your default browser, or to copy its address. Editing them stays with the browser they came from.
+- **Recent:** pages, files and terminals you've opened. Right-click a page for the same menu as a bookmark, a folder or terminal for Open terminal here and Copy path, a file for Open in VS Code and Copy Hub ID.
 - **Search** (Ctrl+Shift+F): one box across files, bookmarks and Recent.
 
 ## 📰 News
 
-The **News** tab lists headlines from the sources in `settings.json`'s `newsSources` ([setup.md](setup.md#settings)), newest first, each link once. A source can be an RSS or Atom feed, a Markdown page on the web, or a local `.md` file such as a weekly AI digest or a bookmarks note: every `[title](https://…)` link in it becomes a headline, and a `## 2026-10-30` heading dates the links under it. Click a headline to open it in a tab (Ctrl+click or middle-click for a background tab). The sources are fetched when you first open the tab and again on **Refresh**; one that fails says why at the top while the rest still show.
+The **News** tab lists headlines from the sources in `settings.json`'s `newsSources` ([setup.md](setup.md#settings)), newest first, each link once. A source can be an RSS or Atom feed, a Markdown page on the web, or a local `.md` file such as a weekly AI digest or a bookmarks note: every `[title](https://…)` link in it becomes a headline, and a `## 2026-10-30` heading dates the links under it. Click a headline to open it in a tab (Ctrl+click or middle-click for a background tab). The sources are fetched when you first open the tab and again on **Refresh**; one that fails says why at the top while the rest still show. With no sources yet, **Set up in Settings** opens Settings at Sources, where they're added.
 
 ## 🗞️ Feed and the start page
 
-The **Feed** tab reads one local `index.json`, the file settings.json's `feedIndex` names ([setup.md](setup.md#settings)), which a scheduled job writes. It shows what you bookmarked first, then each category with its definition (what belongs in it) and its items, newest first. Click an item to open it; ☆ bookmarks it for this profile. An item that names an MCP server has **Add as discovered**: the Core registers it from the command in the file, and nothing runs until you install and pin it in Integrations.
+The **Feed** tab reads one local `index.json`, the file settings.json's `feedIndex` names ([setup.md](setup.md#settings)), which a scheduled job writes. It shows what you bookmarked first, then each category with its definition (what belongs in it) and its items, newest first. With no index file set, **Set up in Settings** opens Settings at Sources. Click an item to open it; ☆ bookmarks it for this profile. An item that names an MCP server has **Add as discovered**: the Core registers it from the command in the file, and nothing runs until you install and pin it in Integrations.
 
-The **start page** opens when Houston starts with no tabs to bring back, or from **Start page** in the Feed tab. Its four cards: advisories in the feed for tools installed here (this profile's MCP servers and skills, Claude Code and Codex, local model runtimes), worst first; approval cards waiting for you; the scheduled runs since 6 pm the day before, and how each ended; and the feed's highlights.
+The **start page** opens when Houston starts with no tabs to bring back, or from **Start page** in the Feed tab. Its four cards: advisories in the feed for tools installed here (this profile's MCP servers and skills, Claude Code and Codex, local model runtimes), worst first; approval cards waiting for you; the scheduled runs since 6 pm the day before, and how each ended; and the feed's highlights. **Settings › Start and new tab** turns each card on or off.
+
+A **new tab** (Ctrl+T or ＋) shows **⚙ Settings**, which opens Settings at Start and new tab, then your links: Project Hub and the Chrome Web Store until you set your own there, up to twelve.
 
 ## 🌿 Git
 
 - The **Git** tab in the sidebar shows the active workspace's repo: its branch, the upstream it tracks and how far ahead or behind it is, then the changed files grouped as Conflicts, Staged, Changes and Untracked.
 - Click a file to read its diff in a tab: additions in green, removals in red. A file with both staged and unstaged changes is listed in each group, and each opens its own diff.
 - Read-only for now: nothing here stages, commits or pushes. **Refresh** asks git again, and opening the tab always does.
-- The Default workspace has no folder of its own, so open a folder as a workspace first.
+- The Default workspace has no folder of its own, so open a folder as a workspace first: **Choose a workspace** opens the workspace menu, and the Git tab stays open, so it shows the new workspace's repo once you switch. The Dev and Agents tabs have the same button.
 
 ## 🚀 Dev servers
 
@@ -124,6 +133,7 @@ The **Agents** tab is the harness's: it lists the agent identities in the [Houst
 
 The **Integrations** tab is what the Core's gateway serves. It needs the Core running.
 
+- Each group (MCP servers, Secrets, Standing grants, Memory, Local models, Agent backends) folds under its heading, and stays folded until you open it again. The MCP servers heading counts the unconfined ones, so folding it never hides one. A server's tools fold under a line of their own, open while a **Pin** waits on them.
 - **MCP servers.** Each one with how it runs (contained; on the host or over http, both marked unconfined), its full command or address, and its state. Servers that need a decision come first. **Install** runs a new one once and reads its tools; the tools it read are listed under it, and **Pin N tools** serves them to sessions whose identities are granted them. A pinned server whose tools change is held for review until you pin it again. **Read again** checks a pinned one, **Disable** stops serving it at once and **Enable** brings it back. Houston adds its own MCP server here whenever the Core is running.
 - **Secrets.** The vault's names, when each was set, and when a server last got it. Values never come back out.
 - **Standing grants.** What scheduled tasks run under (`harness run --grant <id>`): who each runs as, its budget, and anything that stops its next run. **Pause** refuses its runs and **Resume** lets them start again; Stop All pauses them all. Making and approving one is `npm run ctl`'s ([Standing grants](../../core/README.md#-standing-grants)).
@@ -135,7 +145,7 @@ The **Integrations** tab is what the Core's gateway serves. It needs the Core ru
 
 The **Logs** tab is the Core's audit log: what each agent identity did and what was decided, newest first. It needs the Core running.
 
-- Pick an identity, a session (the recent ones, by who and when they started) or a decision (allowed, asked, denied) to narrow it. It shows the newest 300 that match and says when there are more.
+- Pick an identity, a session (the recent ones, by who and when they started) or a decision (allowed, asked, denied) to narrow it. A line above the events names what's picked, with **Clear** to show everything again. It shows the newest 300 that match, under a heading for each day (Today, Yesterday, then the date), and says when there are more.
 - Each row is the event and what it acted on, such as `egress.connect example.org:443` or `approval.decided example.org:443 (deny)`, with who and when. Green allowed, amber asked, red denied; hover for the reasons.
 - Click a row for the whole event as the Core wrote it. **Only this session** (on hover) narrows to that row's session.
 - **Transcript** (on hover, on a session's start and end rows) opens what that session's terminal showed as a page: plain text, with keys, tokens and passwords already replaced by `[REDACTED:…]` when the Core wrote it. A transcript keeps up to 100 MB; past 5 GB in all, the oldest go first. The page shows the newest 1 MB.
@@ -143,16 +153,31 @@ The **Logs** tab is the Core's audit log: what each agent identity did and what 
 
 ## ⚙️ Settings
 
-⚙ at the right of the address bar, **Ctrl+,** or **Settings** in the palette opens a page listing every control, grouped by scope:
+**Settings** at the bottom left of the sidebar, **Ctrl+,** or **Settings** in the palette opens Settings as a tab in the tab strip. Clicking another tab, or opening a new one, leaves it there to come back to; its × or Esc closes it. Its sections:
+
+| Section | What you change there |
+|:---|:---|
+| Start and new tab | Whether Houston opens with the last session's tabs or the start page; which of the start page's four cards it shows; the links on a new tab (saved, they show on the next new tab at once) |
+| General | Close to tray; the theme (follow Windows, light or dark), which switches the window, its own pages and what web pages are told at once; and whether the sidebar's tabs show icons, names or both |
+| Browser | Ad blocking (applies at once) |
+| Files | Dot-folders first in the Files tree (`.claude`, `.github` and dot-files at the top of their folder, or after the rest); **Clear Recent**; **Reset panel sizes** for the sidebar, chat pane and terminal panel |
+| Startup | Whether the terminal panel opens; the shell a new terminal runs |
+| Sources | Project Hub's address (applies after a restart, which the pane offers); News sources; the Feed's `index.json` |
+| Project Hub | Project Hub's own settings, read from Hub when the pane opens and saved by Hub in its `hub.config.json`: the **folders** it shows next to your projects (add one by its path, with an optional name, or remove one; nothing on disk moves) and its **scan depth**, 1 to 32 levels, for every workspace or one of its own. Hub rescans after a change and the Files tree follows. A folder full of images asks first, with **Add anyway**. Only a folder on this machine: never a network path or a whole drive |
+| Agents and security | Nothing: the controls the Core enforces, read-only, each with where it's set |
+
+A change saves as you make it (a list or an address with its **Save** button or Enter), and one Houston can't use is refused with the reason under the field. **Esc** or ✕ closes the pane. Grants, policy, secrets and the Core's limits are never switches here: a checkbox can't enforce anything, so they stay with the Core and `npm run ctl`.
+
+At the bottom of the pane, **Open every control as a page** opens `acc://settings/`, every control grouped by scope:
 
 | Scope | What it means | Examples |
 |:---|:---|:---|
-| Global | One per install; nothing overrides it | Hard denies, Stop All, the audit log, transcript limits, the approval timeout |
+| Global | One per install; nothing overrides it | Hard denies, the diagnostic data Execution Containers send Microsoft (no switch), Stop All, the audit log, transcript limits, the approval timeout |
 | Profile | Belongs to a profile; there's one until profiles arrive | Agent identities and grants, MCP servers, secrets (how many, never a value), Project Hub, workspaces, quick links, news sources, chat |
 | Workspace | Saved with the active workspace | Its folder, tabs, terminals and conversations |
 | Session | Lives as long as one agent session | Allow once and allow for this session; running sessions |
 
-Each row says what it's set to now and where it's changed (a menu, a tab, `settings.json`, `.env`, or `npm run ctl`). The page only shows; change a control where its row says. Reload the tab to read it again.
+Each row says what it's set to now and where it's changed (the Settings pane, a menu, a tab, `.env`, or `npm run ctl`). The page only shows; change a control where its row says. Reload the tab to read it again.
 
 ## 🩺 Health
 

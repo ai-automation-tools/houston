@@ -6,7 +6,7 @@
   --line-2: #343a44;
   --text: #e4e4e7;
   --text-2: #a1a1aa;
-  --text-3: #71717a;
+  --text-3: #8b8b94;
   --accent: #38bdf8;
   --ok: #34d399;
   --warn: #f59e0b;
@@ -26,9 +26,11 @@ button, input, select { font: inherit; color: inherit; }
 #app {
   display: grid;
   /* Sidebar, splitter, the browser and terminal, splitter, chat. The classes below zero a side. */
-  --side-col: var(--sidebar-w);
+  /* In a small window the sidebar and chat give way, so the browser keeps a usable width;
+     at a normal size the caps are above what anyone drags them to. */
+  --side-col: min(var(--sidebar-w), 32vw);
   --side-gap: 4px;
-  --chat-col: var(--chat-w);
+  --chat-col: min(var(--chat-w), 32vw);
   --chat-gap: 4px;
   grid-template-columns: var(--side-col) var(--side-gap) minmax(0, 1fr) var(--chat-gap) var(--chat-col);
   /* minmax(0, …) so a long sidebar list scrolls instead of stretching the row. */
@@ -51,18 +53,35 @@ button.brand:hover, button.brand:focus-visible { background: var(--panel-2); }
 .dot.bad { background: var(--bad); }
 .tab-badge { margin-left: 4px; padding: 0 5px; border-radius: 8px; background: var(--bad); color: #fff; font-size: 10px; line-height: 15px; display: inline-block; vertical-align: 1px; }
 .search-wrap { padding: 4px 10px 8px; }
-#search, #address, #runs-search, select {
+#search, #address, #runs-search, #cron-filter, select {
   width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; outline: none;
 }
-#search:focus, #address:focus, #runs-search:focus, select:focus { border-color: var(--accent); }
-.side-tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--line); }
-.side-tabs button { flex: 1; background: none; border: 0; border-bottom: 2px solid transparent; padding: 7px 4px; color: var(--text-2); cursor: pointer; }
-.side-tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+#search:focus, #address:focus, #runs-search:focus, #cron-filter:focus, select:focus { border-color: var(--accent); }
+/* One row of icon tabs; the ones that don't fit go behind » (sidebar.js fitTabs). */
+.side-tabs { display: flex; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--line); overflow: hidden; }
+.side-tabs button { position: relative; flex: none; display: grid; place-items: center; width: 32px; height: 32px; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 4px 4px 0 0; color: var(--text-2); cursor: pointer; }
+.side-tabs button:hover { color: var(--text); background: var(--panel-2); }
+.side-tabs button[aria-selected="true"], .side-tabs .side-more.has-current { color: var(--text); border-bottom-color: var(--accent); }
+.side-tabs button[hidden] { display: none; }
+.side-tabs .side-more { margin-left: auto; }
+.side-tabs svg, .side-foot svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.side-tabs .tab-badge { position: absolute; top: 1px; right: -1px; margin: 0; padding: 0 4px; font-size: 9px; line-height: 13px; }
+/* Settings › General › Sidebar tabs: names from each button's aria-label, with or without the icon. */
+.side-tabs:is([data-labels="names"], [data-labels="both"]) [role="tab"]:not([hidden]) { display: flex; align-items: center; gap: 6px; width: auto; padding: 0 9px; font-size: 12px; }
+.side-tabs:is([data-labels="names"], [data-labels="both"]) [role="tab"]::after { content: attr(aria-label); white-space: nowrap; }
+.side-tabs[data-labels="names"] [role="tab"] svg { display: none; }
+.side-foot { display: flex; padding: 6px 8px; border-top: 1px solid var(--line); }
+.side-foot-btn { display: flex; align-items: center; gap: 7px; background: none; border: 0; border-radius: 5px; padding: 5px 8px; color: var(--text-2); cursor: pointer; }
+.side-foot-btn:hover { color: var(--text); background: var(--panel-2); }
 .panel { flex: 1; overflow: auto; padding: 6px 0 12px; }
 .panel-tools { padding: 4px 10px 8px; }
 .panel-note { color: var(--text-3); padding: 10px 14px; line-height: 1.5; }
 .panel-note.bad { color: var(--bad); }
 .group-title { color: var(--text-3); font-size: 11px; text-transform: uppercase; letter-spacing: .6px; padding: 10px 14px 4px; }
+/* Integrations: a group folds under its heading, a server's tools under a line of their own. */
+details.fold > summary { cursor: pointer; }
+details.fold > summary:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.fold-tools { color: var(--text-3); font-size: 12px; padding: 2px 14px 2px 26px; }
 
 .row {
   display: flex; align-items: center; gap: 6px; height: 26px; padding-right: 6px; cursor: pointer; white-space: nowrap;
@@ -116,9 +135,12 @@ button.brand:hover, button.brand:focus-visible { background: var(--panel-2); }
 .row:hover .acts, .row:focus-within .acts { display: flex; }
 .row .acts button { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; height: 20px; cursor: pointer; color: var(--text-2); font-size: 11px; }
 .row .acts button:hover { color: var(--text); border-color: var(--line-2); }
-.cron-tools { display: flex; gap: 6px; }
+.cron-tools { display: flex; flex-wrap: wrap; gap: 6px; }
 .cron-tools button { background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 5px; padding: 3px 10px; cursor: pointer; }
 .cron-tools button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.cron-find { display: flex; gap: 8px; align-items: center; padding-top: 0; }
+.cron-find input { flex: 1; min-width: 0; }
+#cron-count { color: var(--text-3); font-size: 12px; white-space: nowrap; }
 .row.task.failed .icon, .row.task.failed .sub { color: var(--bad); }
 .row.run .name { font-size: 12px; color: var(--text-2); }
 .row.run.failed .icon { color: var(--bad); }
@@ -200,7 +222,8 @@ button.brand:hover, button.brand:focus-visible { background: var(--panel-2); }
 .splitter:hover, .splitter:focus-visible { background: var(--accent); outline: none; }
 
 /* ---- main column ------------------------------------------------------ */
-#main { display: grid; grid-template-rows: 36px 40px 1fr 4px var(--term-h); min-width: 0; min-height: 0; }
+/* The terminal takes at most 40% of the height, so a short window still shows the page or Settings. */
+#main { position: relative; display: grid; grid-template-rows: 36px 40px 1fr 4px min(var(--term-h), 40vh); grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; }
 #main.no-terminal { grid-template-rows: 36px 40px 1fr 0 0; }
 #main.no-terminal #terminal-panel, #main.no-terminal #term-split { visibility: hidden; }
 
@@ -217,12 +240,20 @@ button.brand:hover, button.brand:focus-visible { background: var(--panel-2); }
 .tab .close:hover { color: var(--text); background: var(--line); }
 .tab.pinned { min-width: 0; max-width: 140px; border-top: 2px solid var(--accent); }
 .tab.pinned .close { display: none; }
+.tab.settings-tab svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 /* The tab the user attached for agents' clicks and typing. */
 .tab.agent .title::before { content: '🤖 '; }
 .tab.loading .title::before { content: "◌ "; color: var(--accent); }
 
-#navbar { display: flex; align-items: center; gap: 4px; padding: 5px 8px; background: var(--bg); border-bottom: 1px solid var(--line); }
-#address-form { flex: 1; position: relative; }
+#navbar { display: flex; align-items: center; gap: 4px; padding: 5px 8px; background: var(--bg); border-bottom: 1px solid var(--line); container-type: inline-size; }
+/* A narrow navbar (a small window with the chat open) drops what has another way in: Forward is on the
+   page's right-click menu with the extensions' items (and Extensions in the menu bar), and the chat pane has
+   its own close button. Stop All never goes. */
+@container (max-width: 420px) {
+  #navbar [data-cmd="forward"], #open-external, #chat-toggle, #actions-host { display: none; }
+}
+/* min-width: 0 lets the address box give way in a narrow window, so Stop All never leaves the screen. */
+#address-form { flex: 1; min-width: 0; position: relative; }
 /* Suggestions under the address bar. The browser tab is hidden while they show, as for the palette. */
 #address-suggest { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 10; padding: 4px 0; border: 1px solid var(--line-2); border-radius: 6px; background: var(--panel); box-shadow: 0 8px 24px #0008; }
 #address-suggest[hidden] { display: none; }
@@ -238,7 +269,7 @@ button.brand:hover, button.brand:focus-visible { background: var(--panel-2); }
 #star.starred { color: #fbbf24; }
 
 #content { position: relative; min-height: 0; background: var(--bg); }
-.empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--text-2); }
+.empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 0 16px; text-align: center; color: var(--text-2); }
 .empty h1 { font-size: 22px; font-weight: 600; color: var(--text); margin: 0; }
 #quick-links { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 640px; margin-top: 14px; }
 #quick-links button { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
@@ -255,10 +286,10 @@ button.brand:hover, button.brand:focus-visible { background: var(--panel-2); }
 .term-tab .close { background: none; border: 0; color: var(--text-3); cursor: pointer; }
 #term-host { position: relative; flex: 1; min-height: 0; }
 .term-pane { position: absolute; inset: 4px 0 0 8px; }
-#confirm-bar { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: var(--panel-2); border-bottom: 1px solid var(--warn); }
+#confirm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; background: var(--panel-2); border-bottom: 1px solid var(--warn); }
 #confirm-bar[hidden] { display: none; }
-#confirm-label { color: var(--text-2); white-space: nowrap; }
-#confirm-cmd { flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: "Cascadia Mono", Consolas, monospace; color: var(--text); }
+#confirm-label { color: var(--text-2); }
+#confirm-cmd { flex: 1; min-width: 16ch; overflow-wrap: anywhere; font-family: "Cascadia Mono", Consolas, monospace; color: var(--text); }
 #confirm-bar button { background: var(--panel); border: 1px solid var(--line-2); border-radius: 5px; padding: 3px 12px; cursor: pointer; }
 #confirm-run { border-color: var(--warn) !important; color: var(--warn); }
 #confirm-bar button:focus-visible { outline: 2px solid var(--accent); }
@@ -279,6 +310,58 @@ button.brand:hover, button.brand:focus-visible { background: var(--panel-2); }
 /* ---- light theme ------------------------------------------------------ */
 /* Follows Windows' app mode, like document pages (src/shared/docs.js). The terminal keeps its
    dark xterm palette, so its panel stays dark too. */
+/* ---- the Settings pane (prefs.js): over the content area, shown as a tab in the strip ---- */
+.prefs { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; background: var(--bg); }
+.prefs[hidden] { display: none; }
+/* Narrow content area (sidebar and chat both open): no section nav, the read-only list stacked. */
+.prefs { container-type: inline-size; }
+.prefs-head { display: flex; align-items: center; gap: 12px; padding: 14px 20px 12px; border-bottom: 1px solid var(--line); }
+.prefs-head h1 { margin: 0; font-size: 18px; font-weight: 600; }
+.prefs-status { flex: 1; color: var(--ok); font-size: 12px; }
+.prefs-status.bad { color: var(--bad); }
+.prefs-body { flex: 1; display: flex; min-height: 0; }
+.prefs-nav { display: flex; flex-direction: column; gap: 2px; width: 190px; flex: none; padding: 14px 10px; border-right: 1px solid var(--line); }
+.prefs-nav a { padding: 7px 10px; border-radius: 5px; color: var(--text-2); text-decoration: none; }
+.prefs-nav a:hover, .prefs-nav a:focus-visible { background: var(--panel-2); color: var(--text); outline: none; }
+.prefs-main { flex: 1; overflow: auto; padding: 8px 28px 40px; }
+.prefs-section { max-width: 760px; padding: 14px 0 18px; border-bottom: 1px solid var(--line); }
+.prefs-section h2 { margin: 6px 0 14px; font-size: 15px; font-weight: 600; }
+.pref { margin: 0 0 18px; }
+.pref-check { display: flex; align-items: center; gap: 9px; font-weight: 500; cursor: pointer; }
+.pref-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.pref-label { display: block; margin-bottom: 6px; font-weight: 500; }
+.pref-hint { margin: 4px 0 0; color: var(--text-3); font-size: 12px; line-height: 1.45; }
+.pref-check + .pref-hint { margin-left: 25px; }
+.pref-error { margin: 4px 0 0; color: var(--bad); font-size: 12px; }
+.pref-error:empty { display: none; }
+.pref select { width: auto; min-width: 220px; }
+.pref-row { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+.pref-row:first-of-type { margin-top: 0; }
+.pref input[type="text"] { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; outline: none; }
+.pref input[type="text"]:focus { border-color: var(--accent); }
+.pref input:disabled { opacity: .55; }
+.pref button, .prefs-section > button { background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 5px; padding: 5px 12px; cursor: pointer; }
+.pref button.primary, .prefs-section > button.primary { border-color: var(--accent); }
+.pref button:disabled { opacity: .5; cursor: default; }
+.pref-list { display: flex; flex-direction: column; gap: 6px; }
+.pref input[type="number"].pref-depth { width: 72px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; outline: none; }
+.pref input[type="number"].pref-depth:focus { border-color: var(--accent); }
+.pref input[type="text"].pref-short { flex: 0 1 160px; }
+.pref-ws { min-width: 160px; }
+.pref-checks { display: flex; flex-direction: column; gap: 7px; }
+.pref-folder { display: grid; grid-template-columns: minmax(100px, auto) minmax(0, 1fr) 28px; gap: 10px; align-items: center; }
+.pref-path { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.pref-folder .icon-btn { width: 28px; height: 28px; padding: 0; border: 0; background: none; }
+.pref-list-row { display: grid; grid-template-columns: minmax(120px, 1fr) 2fr 28px; gap: 6px; align-items: center; }
+.pref-list-row .icon-btn { width: 28px; height: 28px; padding: 0; border: 0; background: none; }
+.prefs-scope h3 { margin: 14px 0 8px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); }
+.prefs-scope dl { display: grid; grid-template-columns: minmax(160px, 220px) 1fr; gap: 8px 16px; margin: 0; }
+.prefs-scope dt { font-weight: 500; }
+.prefs-scope dd { margin: 0; display: flex; flex-direction: column; }
+.prefs-scope .pref-hint { margin-top: 2px; }
+@container (max-width: 620px) { .prefs-nav { display: none; } .prefs-main { padding: 8px 16px 32px; } .prefs-scope dl { grid-template-columns: 1fr; gap: 2px; } .prefs-scope dd { margin-bottom: 8px; } }
+button.linkish { margin-top: 16px; background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; }
+
 @media (prefers-color-scheme: light) {
   :root {
     --bg: #ffffff;
@@ -288,7 +371,7 @@ button.brand:hover, button.brand:focus-visible { background: var(--panel-2); }
     --line-2: #d4d4d8;
     --text: #18181b;
     --text-2: #52525b;
-    --text-3: #71717a;
+    --text-3: #63636b;
     --accent: #0369a1;
     --ok: #047857;
     --warn: #b45309;

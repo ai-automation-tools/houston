@@ -16,6 +16,8 @@ import { onPath } from './env.js';
 import { listExtensions } from './extensions.js';
 import { cleanOutput } from '../shared/output.js';
 import { docsTasks } from '../shared/cronsole.js';
+import { store } from './store.js';
+import { savePage } from './downloads.js';
 
 /** @typedef {import('./tabs.js').Tabs} Tabs */
 /** @typedef {import('./terminal.js').Terminals} Terminals */
@@ -35,6 +37,18 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
   /** @type {{ name: string, result: 'pass' | 'fail' | 'skip' | 'warn', detail?: string }[]} */
   const results = [];
   /**
+   * Write summary.json as it stands. After every check, with `complete: false`, so a run the
+   * launcher's time limit kills still leaves each check it reached (AT-13 reads its own); at the end, `complete: true`.
+   * @param {boolean} complete
+   */
+  const writeSummary = (complete) => {
+    const count = (/** @type {string} */ r) => results.filter((x) => x.result === r).length;
+    const summary = { live, complete, passed: count('pass'), failed: count('fail'), skipped: count('skip'), warnings: count('warn'), checks: results };
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'summary.json'), JSON.stringify(summary, null, 2));
+    return summary;
+  };
+  /**
    * @param {string} name
    * @param {unknown} ok
    * @param {unknown} [detail]
@@ -44,6 +58,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
     const result = ok ? 'pass' : warnOnly ? 'warn' : needsLive && !live ? 'skip' : 'fail';
     results.push({ name, result, ...(detail !== undefined && { detail: String(typeof detail === 'string' ? detail : JSON.stringify(detail)).slice(0, 300) }) });
     console.log(`[smoke] ${result.toUpperCase()} ${name}${ok ? '' : ` (${String(typeof detail === 'string' ? detail : JSON.stringify(detail)).slice(0, 200)})`}`);
+    writeSummary(false);
   };
   /** A screenshot, which can fail on a hidden or locked display; never fails the run. @param {string} file @param {Electron.WebContents} from */
   const shot = async (file, from) => {
@@ -54,10 +69,8 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
     }
   };
   const finish = () => {
-    const failed = results.filter((r) => r.result === 'fail').length;
-    const summary = { live, passed: results.filter((r) => r.result === 'pass').length, failed, skipped: results.filter((r) => r.result === 'skip').length, warnings: results.filter((r) => r.result === 'warn').length, checks: results };
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'summary.json'), JSON.stringify(summary, null, 2));
+    const summary = writeSummary(true);
+    const { failed } = summary;
     console.log(`[smoke] ${failed ? 'FAILED' : 'passed'}: ${summary.passed} passed, ${failed} failed, ${summary.skipped} skipped (live checks need --live), ${summary.warnings} warnings. ${path.join(dir, 'summary.json')}`);
     process.exitCode = failed ? 1 : 0;
     app.quit();
@@ -69,11 +82,72 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
   wc.once('did-finish-load', async () => {
     try {
       await run();
+      await windowSizes();
     } catch (err) {
       check('the run finished', false, err instanceof Error ? err.stack || err.message : err);
     }
     finish();
   });
+
+  /**
+   * The window-size pass, last because it shrinks the window: at the smallest size the window
+   * allows, every sidebar tab, Settings and the palette fit across (nothing scrolls sideways or
+   * sits past the edge), and Stop All is on screen with its whole label.
+   */
+  async function windowSizes() {
+    const win = tabs.window;
+    const [w, h] = win.getMinimumSize();
+    win.setBounds({ x: 0, y: 0, width: w, height: h });
+    // The worst case: the chat pane open beside the sidebar.
+    if (await wc.executeJavaScript(`document.getElementById('app').classList.contains('no-chat')`)) wc.send('shortcut', 'toggle-chat');
+    await new Promise((r) => setTimeout(r, 800));
+    const probe = `(() => {
+      const bad = [];
+      const de = document.documentElement;
+      if (de.scrollWidth > innerWidth + 1) bad.push('page ' + de.scrollWidth + '>' + innerWidth);
+      // tall: also below the bottom edge; off for what sits in a pane that scrolls up and down.
+      const out = (el, name, tall = true) => {
+        if (!el || !el.offsetParent) return;
+        const r = el.getBoundingClientRect();
+        if (r.right > innerWidth + 1 || (tall && r.bottom > innerHeight + 1) || r.left < -1) bad.push(name + ' off screen ' + Math.round(r.left) + ',' + Math.round(r.right) + ',' + Math.round(r.bottom));
+      };
+      const across = (el, name) => { if (el && el.offsetParent && el.scrollWidth > el.clientWidth + 1) bad.push(name + ' scrolls sideways ' + el.scrollWidth + '>' + el.clientWidth); };
+      const stop = document.getElementById('stop-all');
+      out(stop, 'Stop All');
+      if (stop && stop.scrollWidth > stop.clientWidth + 1) bad.push('Stop All label clipped');
+      for (const b of document.querySelectorAll('#navbar button, #navbar input')) out(b, b.id || b.title || 'navbar control');
+      across(document.getElementById('navbar'), 'navbar');
+      for (const p of document.querySelectorAll('.panel:not([hidden])')) { across(p, p.id); for (const c of p.querySelectorAll('button, input, select')) out(c, p.id + ' ' + (c.id || c.textContent.trim().slice(0, 20)), false); }
+      const prefs = document.getElementById('prefs');
+      if (prefs && !prefs.hidden) { across(prefs, 'Settings'); for (const c of prefs.querySelectorAll('.prefs-section:first-of-type button, .prefs-section:first-of-type select')) out(c, 'Settings ' + (c.id || c.textContent.trim().slice(0, 20)), false); }
+      const pal = document.getElementById('palette');
+      if (pal && pal.open) out(pal, 'palette');
+      return bad;
+    })()`;
+    /** @type {Record<string, string[]>} */
+    const found = {};
+    const panels = await wc.executeJavaScript(`[...document.querySelectorAll('.side-tabs [data-panel]')].map((b) => b.dataset.panel)`);
+    for (const p of panels) {
+      await wc.executeJavaScript(`document.querySelector('.side-tabs [data-panel="${p}"]').click()`);
+      await new Promise((r) => setTimeout(r, 400));
+      found[p] = await wc.executeJavaScript(probe);
+    }
+    await shot('small-sidebar.png', wc);
+    wc.send('shortcut', 'settings');
+    await new Promise((r) => setTimeout(r, 600));
+    found.settings = await wc.executeJavaScript(probe);
+    await shot('small-settings.png', wc);
+    await wc.executeJavaScript(`document.getElementById('prefs-close')?.click()`);
+    wc.send('shortcut', 'palette');
+    await new Promise((r) => setTimeout(r, 400));
+    found.palette = await wc.executeJavaScript(probe);
+    await shot('small-palette.png', wc);
+    await wc.executeJavaScript(`document.getElementById('palette').close()`);
+    console.log(`[smoke] window layout=${JSON.stringify(await wc.executeJavaScript(`({ app: document.getElementById('app').className, cols: getComputedStyle(document.getElementById('app')).gridTemplateColumns, inner: innerWidth })`))}`);
+    const problems = Object.entries(found).filter(([, b]) => b.length);
+    console.log(`[smoke] window ${w}x${h}: ${JSON.stringify(Object.fromEntries(problems))}`);
+    check(`at the smallest window (${w}×${h}) every sidebar tab, Settings and the palette fit, with Stop All on screen`, !problems.length, Object.fromEntries(problems));
+  }
 
   async function run() {
     const wait = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
@@ -112,6 +186,27 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
     console.log(`[smoke] tab url=${tab.view.webContents.getURL()} title=${tab.view.webContents.getTitle()}`);
     if (!process.env.ACC_SMOKE_URL) check('a tab loads example.com', /^https:\/\/example\.com/.test(tab.view.webContents.getURL()) && /Example/.test(tab.view.webContents.getTitle()), tab.view.webContents.getURL());
     console.log(`[smoke] tab bounds=${JSON.stringify(tab.view.getBounds())}`);
+    // Downloads (main/downloads.js): a download lands in the Downloads folder (the run's own) under a free
+    // name, marked as from the internet, and in Recent; Save page as writes the page and its folder.
+    if (!process.env.ACC_SMOKE_URL) {
+      const downloads = app.getPath('downloads');
+      fs.mkdirSync(downloads, { recursive: true });
+      fs.writeFileSync(path.join(downloads, 'acc-smoke.txt'), 'already here');
+      const wcTab = tab.view.webContents;
+      await wcTab.executeJavaScript(`(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['acc-smoke download'])); a.download = 'acc-smoke.txt'; document.body.append(a); a.click(); a.remove(); })()`);
+      const got = () => store.recent().find((r) => r.type === 'download' && r.target.endsWith('acc-smoke (1).txt'));
+      for (let i = 0; i < 50 && !got(); i++) await wait(200);
+      const file = got()?.target ?? '';
+      const read = (/** @type {string} */ f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
+      const dl = { file: path.basename(file), text: read(file), kept: read(path.join(downloads, 'acc-smoke.txt')), zone: read(`${file}:Zone.Identifier`) };
+      const page = path.join(downloads, 'acc-smoke-page.html');
+      await savePage(tabs.window, wcTab, page);
+      const saved = { html: /Example Domain/.test(read(page)), recent: store.recent().some((r) => r.type === 'download' && r.target === page), zone: /ZoneId=3/.test(read(`${page}:Zone.Identifier`)) };
+      console.log(`[smoke] downloads=${JSON.stringify({ dl, saved })}`);
+      check('a download saves to Downloads without overwriting, marked as from the internet, and lands in Recent; Save page as writes the page',
+        dl.file === 'acc-smoke (1).txt' && dl.text === 'acc-smoke download' && dl.kept === 'already here' && /ZoneId=3/.test(dl.zone)
+          && saved.html && saved.recent && saved.zone, { dl, saved });
+    }
     console.log(`[smoke] extensions=${JSON.stringify(listExtensions(browseSession))}`);
     // The MCP server as a client would find it: no token must fail, the file's token must work.
     try {
@@ -365,6 +460,83 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
     } else {
       check('Hub: a Markdown file opens as a document page', false, 'no acc://doc tab', { live: true });
     }
+    // Hub's own page in a tab shows no sidebar of its own: Houston's is the one.
+    const hubTab = tabs.create(store.settings().hubUrl);
+    for (let i = 0; i < 40 && !(await hubTab.view.webContents.executeJavaScript('Boolean(document.querySelector("main"))').catch(() => false)); i++) await wait(250);
+    await wait(500);
+    const hubPage = await hubTab.view.webContents.executeJavaScript(`(() => {
+      const side = document.querySelector('#sidebar'), main = document.querySelector('main');
+      return { sidebar: side ? getComputedStyle(side).display : null, main: main ? Math.round(main.getBoundingClientRect().width) : 0, width: innerWidth };
+    })()`).catch((/** @type {Error} */ err) => ({ error: err.message }));
+    console.log(`[smoke] hub page=${JSON.stringify(hubPage)}`);
+    check('Hub: its own page in a tab hides its sidebar and fills the tab', hubPage.sidebar === 'none' && hubPage.main >= hubPage.width - 2, hubPage, { live: true });
+    if (hubPage.main) await shot('hub.png', hubTab.view.webContents);
+    hubTab.view.webContents.close();
+    // Settings › Project Hub reads Hub's folders and scan depth, and refuses a network path
+    // before Hub hears of it; Settings › Files › Dot-folders first saves to layout.json. Nothing
+    // in Hub's config is changed.
+    await wc.executeJavaScript(`document.getElementById('settings-open').click()`);
+    for (let i = 0; i < 60 && !(await wc.executeJavaScript(`Boolean(document.querySelector('#prefs-hub .pref-folder, #prefs-hub .pref-depth, #prefs-hub .pref-error'))`)); i++) await wait(250);
+    const hubPrefs = await wc.executeJavaScript(`(async () => {
+      const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+      const box = document.getElementById('prefs-hub');
+      const folders = box.querySelectorAll('.pref-folder').length;
+      const depth = Number(box.querySelector('.pref-depth')?.value);
+      const dir = box.querySelector('input[aria-label="Folder path"]');
+      dir.value = '//server/share';
+      [...box.querySelectorAll('button')].find((b) => b.textContent === 'Add folder').click();
+      await pause(500);
+      const refused = box.querySelector('.pref-error')?.textContent || '';
+      dir.value = '';
+      document.getElementById('pref-dotsFirst').click();
+      await pause(500);
+      const on = document.getElementById('pref-dotsFirst').checked;
+      document.getElementById('pref-dotsFirst').click();
+      await pause(500);
+      return { folders, depth, refused, on, off: !document.getElementById('pref-dotsFirst').checked };
+    })()`).catch((/** @type {Error} */ err) => ({ error: err.message }));
+    await wc.executeJavaScript(`document.getElementById('prefs-close')?.click()`);
+    console.log(`[smoke] hub settings=${JSON.stringify(hubPrefs)}`);
+    check("Settings shows Project Hub's folders and scan depth, and refuses a network folder before Hub hears of it",
+      hubPrefs.folders > 0 && hubPrefs.depth >= 1 && hubPrefs.depth <= 32 && /full path to a folder on this machine/.test(hubPrefs.refused), hubPrefs, { live: true });
+    check('Settings › Files › Dot-folders first saves and turns off again', hubPrefs.on === true && hubPrefs.off === true && store.layout().dotsFirst === false, hubPrefs);
+    // A new tab's Settings button opens Settings at Start and new tab, its first section; a start
+    // page card turned off there leaves the start page, and comes back when turned on.
+    await wc.executeJavaScript(`document.getElementById('new-tab')?.click()`);
+    await wait(300);
+    const startPrefs = await wc.executeJavaScript(`(async () => {
+      const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+      const btn = [...document.querySelectorAll('#quick-links button')].find((b) => b.textContent.includes('Settings'));
+      btn?.click();
+      for (let i = 0; i < 20 && !document.getElementById('pref-startCards-runs'); i++) await pause(100);
+      const box = document.getElementById('pref-startCards-runs');
+      box?.click();
+      await pause(500);
+      return { button: Boolean(btn), first: document.querySelector('#prefs-main h2')?.textContent, open: !document.getElementById('prefs').hidden, off: box ? !box.checked : null };
+    })()`).catch((/** @type {Error} */ err) => ({ error: err.message }));
+    startPrefs.saved = store.layout().startCards;
+    const startTab = tabs.create('acc://start/');
+    for (let i = 0; i < 40 && startTab.view.webContents.isLoading(); i++) await wait(100);
+    await wait(300);
+    startPrefs.page = await startTab.view.webContents.executeJavaScript(`[...document.querySelectorAll('.card h2')].map((h) => h.textContent.split(' (')[0])`).catch(() => []);
+    startTab.view.webContents.close();
+    await wc.executeJavaScript(`(async () => {
+      const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+      document.getElementById('settings-open').click();
+      for (let i = 0; i < 20 && !document.getElementById('pref-startCards-runs'); i++) await pause(100);
+      await pause(200);
+      const box = document.getElementById('pref-startCards-runs');
+      if (box && !box.checked) box.click();
+      await pause(500);
+      document.getElementById('prefs-close')?.click();
+    })()`);
+    startPrefs.back = store.layout().startCards.includes('runs');
+    // Whatever happened above, the rest of the run sees every card.
+    if (!startPrefs.back) store.saveLayout({ startCards: ['advisories', 'approvals', 'runs', 'highlights'] });
+    console.log(`[smoke] start prefs=${JSON.stringify(startPrefs)}`);
+    check('a new tab\'s Settings button opens Start and new tab, and a start page card turned off there leaves the start page',
+      startPrefs.button && startPrefs.open && startPrefs.first === 'Start and new tab' && startPrefs.off === true && !startPrefs.saved?.includes('runs')
+        && Array.isArray(startPrefs.page) && startPrefs.page.includes('Approvals waiting') && !startPrefs.page.includes('Overnight runs') && startPrefs.back, startPrefs);
     // The MCP calls above, in the sidebar's MCP panel and at the end of mcp.log.
     const panel = await wc.executeJavaScript(`[...document.querySelectorAll('#panel-mcp .row .name')].map((n) => n.textContent.split(' ')[0]).slice(0, 20)`);
     const logged = fs.readFileSync(path.join(app.getPath('userData'), 'logs', 'mcp.log'), 'utf8').trim().split('\n').slice(-20)
@@ -523,7 +695,10 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         document.querySelector('.side-tabs [data-panel="files"]').click();
         return { shown: rows.map((r) => r.querySelector('.name').textContent), sources: document.getElementById('news-sources').textContent };
       })()`);
-      const opened = tabs.list().some((t) => t.url === 'https://example.com/smoke-news');
+      // The tab lists its address once the page commits, which on a slow network can take seconds.
+      const isOpen = () => tabs.list().some((t) => t.url === 'https://example.com/smoke-news');
+      for (let i = 0; i < 50 && !isOpen(); i++) await wait(100);
+      const opened = isOpen();
       check('the News tab lists a local Markdown source\'s headline, and a click opens it as a tab',
         news.shown[0] === 'Smoke headline' && news.sources === '1 source' && opened, { ...news, opened });
     }
@@ -556,6 +731,22 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
     console.log(`[smoke] palette=${JSON.stringify(pal)}`);
     check('Ctrl+K opens the palette with tabs and terminals, and Enter runs the top match', pal.open && pal.tabs === tabs.list().length && pal.terminals > 0
       && pal.first === 'Show Recent' && pal.closed && pal.panel === 'recent', pal);
+    // Every sidebar tab has its Show action, and it ranks first for its own name (UI/UX audit BUG-01).
+    wc.send('shortcut', 'palette');
+    await wait(300);
+    const shows = await wc.executeJavaScript(`(() => {
+      const input = document.getElementById('palette-input');
+      const missing = [];
+      const names = [...document.querySelectorAll('.side-tabs [data-panel]')].map((b) => b.getAttribute('aria-label'));
+      for (const name of names) {
+        input.value = 'show ' + name.toLowerCase();
+        input.dispatchEvent(new Event('input'));
+        if (document.querySelector('#palette-list .pal-row.active .name')?.textContent !== 'Show ' + name) missing.push(name);
+      }
+      document.getElementById('palette').close();
+      return { names, missing };
+    })()`);
+    check('Ctrl+K has a Show action for every sidebar tab, first for its name (Show Agents too)', shows.names.length >= 12 && !shows.missing.length, shows);
     // Address-bar suggestions: example.com is in Recent by now; typing lists it, the
     // arrow highlights it, Escape closes the list without navigating.
     if (!process.env.ACC_SMOKE_URL) {
@@ -939,8 +1130,33 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           tabs.close(tTab.id);
         }
 
-        // Settings: the ⚙ button opens every control with its scope, the Core's rows from this Core.
+        // Settings: the button opens the pane over the main area; a checkbox saves through main (close
+        // to tray off, then on again, in layout.json), a bad value is refused with the reason, and the
+        // pane's link opens every control as a page, the Core's rows from this Core.
         await wc.executeJavaScript(`document.getElementById('settings-open').click()`);
+        for (let i = 0; i < 40 && await wc.executeJavaScript(`document.getElementById('prefs').hidden`); i++) await wait(100);
+        agentRun.pane = await wc.executeJavaScript(`(async () => {
+          const $ = (id) => document.getElementById(id);
+          const h2 = [...document.querySelectorAll('#prefs-main h2')].map((h) => h.textContent);
+          $('pref-closeToTray').click();
+          await new Promise((r) => setTimeout(r, 500));
+          return { h2, off: $('pref-closeToTray').checked };
+        })()`);
+        agentRun.pane.savedOff = store.layout().closeToTray === false;
+        Object.assign(agentRun.pane, await wc.executeJavaScript(`(async () => {
+          const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+          const $ = (id) => document.getElementById(id);
+          $('pref-closeToTray').click();
+          await pause(500);
+          const feed = $('pref-feedIndex').closest('.pref');
+          $('pref-feedIndex').value = 'index.json';
+          feed.querySelector('button').click();
+          await pause(500);
+          const readOnly = [...document.querySelectorAll('#prefs-security dt')].map((d) => d.textContent);
+          document.querySelector('#prefs-security button.linkish').click();
+          return { on: $('pref-closeToTray').checked, refused: feed.querySelector('.pref-error').textContent, readOnly, closed: $('prefs').hidden };
+        })()`));
+        agentRun.pane.savedOn = store.layout().closeToTray === true;
         for (let i = 0; i < 40 && !tabs.list().some((x) => x.url.startsWith('acc://settings/')); i++) await wait(250);
         const sTab = tabs.list().find((x) => x.url.startsWith('acc://settings/'));
         const sView = sTab && tabs.tabs.get(sTab.id);
@@ -1119,7 +1335,11 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           && lg.denied.includes('egress.connect example.org:443') && lg.deniedClasses.every((/** @type {string} */ c) => c.endsWith(' deny'))
           && lg.oneSession && lg.detail), lg);
       const st = agentRun?.settings;
-      check('⚙ opens Settings: every control under its scope (global, profile, workspace, session) with its value now, the Core\'s from the Core; Ctrl+, on the menu',
+      const pn = agentRun?.pane;
+      check('Settings opens a pane: a checkbox saves through main and a bad value is refused with the reason; the agent controls are read-only there',
+        Boolean(pn && pn.h2.join() === 'Start and new tab,General,Browser,Files,Startup,Sources,Project Hub,Agents and security' && pn.off === false && pn.savedOff && pn.on === true && pn.savedOn
+          && /absolute path/.test(pn.refused) && pn.readOnly.includes('Hard denies') && !pn.readOnly.includes('Close to tray') && pn.closed), pn);
+      check('the pane\'s link opens every control under its scope (global, profile, workspace, session) with its value now, the Core\'s from the Core; Ctrl+, on the menu',
         Boolean(st && st.scripts === 0 && st.h2.join() === 'Global,Profile: Default,Workspace: Agents smoke,Session'
           && st.rows['Log limits'] === '100 MB a transcript, 5 GB for transcripts and the audit log together; oldest transcripts deleted first, then the oldest audit segments' && st.rows['Running agent sessions'] === '0 sessions'
           && st.rows['Agent identities and grants']?.startsWith('2 identities, 3 grants (2 ask)') && st.rows.Folder?.toLowerCase() === ws.toLowerCase()
@@ -1133,7 +1353,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         Boolean(ig?.before?.buttons.join() === 'Install' && ig.before.runs.includes('stub-mcp-server.js') && ig.read.tools.join() === 'big,echo,env'
           && ig.read.buttons[0] === 'Pin 3 tools' && ig.pinned === '3 tools served' && ig.state === 'pinned'
           // Local models depend on the machine, so that group is left out of the comparison.
-          && ig.sections.filter((x) => !x.startsWith('Local models')).join() === 'MCP servers (1),Secrets (0),Standing grants (1),Memory (0 waiting, 1 approved),Agent backends'), ig);
+          && ig.sections.filter((x) => !x.startsWith('Local models')).join() === 'MCP servers (1, ⚠ 1 unconfined),Secrets (0),Standing grants (1),Memory (0 waiting, 1 approved),Agent backends (2)'), ig);
       const fd = agentRun?.feed;
       if (fd) {
         check("the Feed tab shows each category, Add as discovered registers the item's MCP server as discovered, and the start page shows the advisory for an installed tool only",

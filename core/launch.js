@@ -28,6 +28,25 @@ export class LaunchError extends Error {
   }
 }
 
+/**
+ * Why a container didn't start, in one line. MXC 1.1.0 reports a failure as JSON on its
+ * executor's stderr, which the SDK throws as an `MxcError`: a code (`unsupported_containment`,
+ * `backend_unavailable`…), the Windows status when an API call failed, and a fix when it has one,
+ * beside the message. Any other error gives its message.
+ * @param {unknown} e what the SDK threw
+ * @returns {string}
+ */
+export function launchFailure(e) {
+  const err = /** @type {Record<string, unknown>} */ (e !== null && typeof e === 'object' ? e : {});
+  /** @param {unknown} v */
+  const text = (v) => (typeof v === 'string' ? v.trim() : '');
+  const message = text(err.message) || String(e);
+  const code = text(err.code);
+  const status = text(err.nativeCode);
+  const fix = text(err.remediation);
+  return `${code && !message.includes(code) ? `${code}: ` : ''}${message}${status ? ` (${status})` : ''}${fix ? `; fix: ${fix}` : ''}`;
+}
+
 /** @param {string} p canonical @returns {string} the Windows spelling the SDK takes */
 const win = (p) => p.replaceAll('/', '\\');
 

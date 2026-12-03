@@ -11,10 +11,10 @@ import { store } from './store.js';
 
 const MAX_FILE = 5 * 1024 * 1024;
 
-/** The feed as the index file says now, or why there is none. @returns {{ feed: import('../shared/feed.js').Feed | null, error: string | null }} */
+/** The feed as the index file says now, or why there is none (`unset`: no index file named). @returns {{ feed: import('../shared/feed.js').Feed | null, error: string | null, unset?: boolean }} */
 function readFeed() {
   const file = store.settings().feedIndex;
-  if (!file) return { feed: null, error: 'No feed yet: set "feedIndex" in settings.json to the index.json a scheduled job writes (docs/guide/setup.md).' };
+  if (!file) return { feed: null, error: 'No feed yet: set the Feed index file in Settings › Sources to the index.json a scheduled job writes.', unset: true };
   try {
     if (fs.statSync(file).size > MAX_FILE) return { feed: null, error: 'The feed index is over 5 MB.' };
     return { feed: parseFeed(fs.readFileSync(file, 'utf8')), error: null };
@@ -38,8 +38,8 @@ async function installed() {
 export const feed = {
   /** What the Feed tab shows. */
   list() {
-    const { feed: f, error } = readFeed();
-    if (!f) return { error };
+    const { feed: f, error, unset } = readFeed();
+    if (!f) return { error, unset };
     return { generated: f.generated, dropped: f.dropped, ...feedView(f, store.feedBookmarks()) };
   },
 
@@ -65,8 +65,12 @@ export const feed = {
   },
 };
 
-/** The acc://start/ page: advisories for installed tools, approvals waiting, last night's runs, feed highlights. */
-export async function startPage() {
+/**
+ * The acc://start/ page: advisories for installed tools, approvals waiting, last night's runs,
+ * feed highlights, each only when Settings › Start and new tab has it on.
+ * @param {string[]} [cards]
+ */
+export async function startPage(cards) {
   const now = new Date();
   // "Overnight": since 6 pm the day before, or today's 6 pm once it's passed.
   const since = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now.getHours() >= 18 ? 0 : 1), 18).toISOString();
@@ -90,6 +94,6 @@ export async function startPage() {
     }
   }
   const highlights = f ? (f.items.some((i) => i.highlight) ? f.items.filter((i) => i.highlight) : [...f.items].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))).slice(0, 6) : null;
-  const body = startBody({ runs, approvals, highlights, advisories: f ? advisoriesFor(f, await installed()) : null, feedError: error, since, core: coreDown });
+  const body = startBody({ runs, approvals, highlights, advisories: f ? advisoriesFor(f, await installed()) : null, feedError: error, since, core: coreDown, cards });
   return docPage({ title: 'Start', trail: 'Houston › Start', body });
 }
