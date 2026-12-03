@@ -20,7 +20,7 @@ test('cleanWorkspaces trusts nothing in the file', () => {
   const s = cleanWorkspaces({
     active: 'gone',
     list: [
-      { id: 'app', name: ' App ', folder: 'D:\\work\\app', hubId: 'work/app', tabs: ['https://x.com', 'data:,x'], terminals: ['D:\\work\\app', '\\\\server\\share', 'rel', 5] },
+      { id: 'app', name: ' App ', folder: 'D:\\work\\app', hubId: 'work/app', tabs: ['https://x.com', 'data:,x'], terminals: ['D:\\work\\app', '\\\\server\\share', 'rel', 5, ''] },
       { id: 'app', name: 'dupe', folder: 'D:\\dupe' },
       { id: 'Bad Id', folder: 'D:\\x' },
       { id: 'nofolder', folder: '\\\\server\\share' },
@@ -37,7 +37,7 @@ test('cleanWorkspaces trusts nothing in the file', () => {
   const app = s.list[1];
   assert.equal(app.name, 'App');
   assert.deepEqual(app.tabs, ['https://x.com']);
-  assert.deepEqual(app.terminals, ['D:\\work\\app']);
+  assert.deepEqual(app.terminals, ['D:\\work\\app', ''], "'' is a terminal that reopens where terminals open by default");
 });
 
 test('cleanWorkspaces caps the list and each terminal list', () => {

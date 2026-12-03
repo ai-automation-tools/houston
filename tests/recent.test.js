@@ -15,6 +15,21 @@ test('same target with a different type is a different entry', () => {
   assert.equal(list.length, 2);
 });
 
+test('a drive path is one entry whatever its slashes, case or trailing slash, and is kept with backslashes', () => {
+  let list = pushRecent([], { type: 'terminal', target: 'D:/work/notes', label: 'D:/work/notes' }, 1);
+  list = pushRecent(list, { type: 'url', target: 'https://example.com/a/', label: 'A' }, 2);
+  list = pushRecent(list, { type: 'terminal', target: 'd:\\Work\\notes\\', label: 'd:\\Work\\notes\\' }, 3);
+  assert.deepEqual(list.map((r) => [r.target, r.label]), [['d:\\Work\\notes', 'd:\\Work\\notes'], ['https://example.com/a/', 'A']]);
+  assert.equal(pushRecent([], { type: 'terminal', target: 'C:/', label: 'C' })[0].target, 'C:\\', "a drive keeps its own slash");
+  // A file saved before this held both forms: one entry, the newest.
+  const old = cleanRecent([
+    { type: 'terminal', target: 'D:\\work\\notes', label: 'D:\\work\\notes', at: 3 },
+    { type: 'terminal', target: 'D:/work/notes', label: 'D:/work/notes', at: 2 },
+    { type: 'file', target: 'Projects/a.md', label: 'a.md', at: 1 },
+  ]);
+  assert.deepEqual(old.map((r) => [r.target, r.at]), [['D:\\work\\notes', 3], ['Projects/a.md', 1]]);
+});
+
 test('pushRecent caps the list', () => {
   let list = [];
   for (let i = 0; i < RECENT_MAX + 10; i++) list = pushRecent(list, { type: 'url', target: `u${i}`, label: '' }, i);

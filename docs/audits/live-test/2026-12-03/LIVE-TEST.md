@@ -10,7 +10,8 @@ Statuses: **open** · **fixed** (shipped in a batch below) · **decision** (wait
 |:---|:---|:---|
 | 1 | #1, #2, #3, #4, #6, #7 | PR #110, 2026-12-03 |
 | 2 | #5, #8 | PR #111, 2026-12-03 |
-| 3 | #9, #11, #12 | not yet committed |
+| 3 | #9, #11, #12 | PR #112, 2026-12-03 |
+| 4 | #10, #13, #14, #15 | not yet committed |
 
 ## Findings
 
@@ -25,9 +26,12 @@ Statuses: **open** · **fixed** (shipped in a batch below) · **decision** (wait
 | 7 | Settings | A dropdown with a long choice grew wider than the pane and put a horizontal scrollbar under Settings. | fixed |
 | 8 | Start and new tab | The start page looked like a document and couldn't be clicked; a new tab had almost nothing on it. Mike's call: one Home page for both. | fixed (a feature) |
 | 9 | Home | On Home's Workspaces card, the current workspace's row and **Add one** did nothing visible. | fixed |
-| 10 | Recent | The same folder can show twice in Recent (and Home's Continue), once as `D:\work\notes` and once as `D:/work/notes`: terminal entries aren't matched across slash styles. | open |
+| 10 | Recent | The same folder can show twice in Recent (and Home's Continue), once as `D:\work\notes` and once as `D:/work/notes`: terminal entries aren't matched across slash styles. | fixed |
 | 11 | Workspaces | The only list of workspaces outside Home is the 🧭 button at the top of the sidebar, which reads as a title, not a menu. | fixed |
 | 12 | Workspaces | The 🧭 menu was Windows' plain native menu, with a long `npm run ctl` line for making a profile. Mike's call: a richer menu, without the npm line. | fixed |
+| 13 | Terminals | Houston starts its terminal in the home folder, not the sidebar's first folder, though a new terminal opens in the right place. | fixed |
+| 14 | Menu bar | **File**, **View**, **Extensions** didn't make sense: New Terminal under View, the tab list under File. Mike's call: lay it out like VS Code. | fixed |
+| 15 | Home | Cards sit in rows, so a short card (Workspaces) leaves a large gap above the next one (Feed). Mike's call: stack them with even spacing. | fixed |
 
 ### 1, 2. App shortcuts swallowed by a focused terminal
 
@@ -80,6 +84,13 @@ Kept with the shell on purpose: PSReadLine, Git Bash's readline, vim and agent C
 - **Fix:** **Add a workspace ›** (and **Add a workspace…** in the 🧭 menu) opens Windows' folder dialog in the sidebar's first folder (`workspace:pick` in `src/main/main.js`). The folder picked goes through `workspace:add` as before, which checks it and switches to it. `nodeAt()` in `src/shared/tree.js` finds it in the Files tree, so Files is scoped to it as with Open as workspace. Only rows that do something highlight. The Agents card reloads on a switch, because sessions start in the workspace's folder.
 - **Verified:** a test in `tests/tree.test.js`. Live, on a throwaway profile: Add a workspace opened the dialog, and picking Documents added it and switched to it. Files was scoped to Documents, a terminal opened there, and the Agents card showed **Start**. Clicking Houston on Home switched back, and the Agents card showed "open a workspace to start one".
 
+### 10. Recent listed one folder twice
+
+- **Repro:** open a terminal from the Files tree (right-click a folder, **Terminal here**), and another in the same folder from elsewhere. Recent, and Home's Continue card, show the folder twice.
+- **Cause:** the Files tree builds paths with forward slashes (`D:/work/notes`), while Windows and the terminal panel give backslashes. `pushRecent()` de-duplicated by the exact text.
+- **Fix:** `pushRecent()` (`src/shared/recent.js`) keeps a drive path with backslashes, without a trailing one, and matches it ignoring case. A label that was the path follows it. `cleanRecent()` applies the same to a saved list and keeps only the newest of any duplicates, so lists saved before the fix clean themselves on the next read. URLs and Hub ids are left as they are.
+- **Verified:** a test in `tests/recent.test.js`. Live, on the throwaway profile, whose list held the folder in both forms: Home's Continue card now shows it once, with backslashes.
+
 ### 11. The workspace menu didn't look like one
 
 The 🧭 button (the current workspace's name, top left) opens the workspace menu, but nothing showed it was a button. It now has a ⌄ after the name (`button.brand::after` in `src/renderer/styles.css`), and its tooltip says it switches, adds and removes. The command palette (Ctrl+K) also lists every workspace as **Workspace: name**. Checked live.
@@ -97,6 +108,26 @@ The 🧭 button (the current workspace's name, top left) opens the workspace men
   - The browser pane is hidden while it's open, as with the palette.
   - The npm line is gone; the guide keeps how to make a profile.
 - **Verified:** tests for `profileRows()`. Live, on the throwaway profile: the menu opened under the button; clicking Documents switched to it; the first click on **×** armed it without removing; Esc closed the menu.
+
+### 13. The startup terminal opened in the home folder
+
+- **Repro:** start Houston with **Terminals open in** left at its default. The terminal it opens starts in the home folder, while **+** opens one in the sidebar's first folder.
+- **Cause:** Houston saves each workspace's terminal folders when the window closes and reopens them at start. A terminal that opened in the default place was saved by its path. The default used to be the home folder (#110 moved it), so that saved home folder kept coming back, and was saved again each time.
+- **Fix:** main marks a terminal opened with no folder named as `auto` (`src/main/terminal.js`), and `folders()` saves it as `''`. `cleanFolders()` (`src/shared/workspaces.js`) keeps `''`, and the renderer already opened `''` as a terminal with no folder named, so it reopens wherever **Terminals open in** points then.
+- **Verified:** a test in `tests/workspaces.test.js`. Live, on the throwaway profile with the home folder saved: Houston started in it, as reported. After closing that terminal, opening one with **+** and closing the window, `workspaces.json` held `""`. On the next start the terminal opened in the profile's **Terminals open in** folder.
+- **Note:** a home-folder terminal saved before this fix keeps reopening there until it's closed once; Mike's own saved one was cleared by hand when Houston restarted.
+
+### 14. Menus laid out like VS Code's
+
+- **Now:** **File** (New Tab, Reopen Closed Tab, Add a Workspace…, Save Page As…, Settings, Close Tab, Close to Tray, Exit), **Edit** (Undo, Redo, Cut, Copy, Paste, Select All, Find in Page, Search Everything), **View** (Command Palette…, Sidebar, Terminal, Chat, Reload Page, zoom), **Go** (Back, Forward, Go to Address Bar, Next Tab, Previous Tab, Switch to Tab ›), **Terminal** (New Terminal, Stop All Agent Sessions), **Extensions**, **Help** (Connections, Health, Save Diagnostics Bundle, both developer tools).
+- **Keys:** every shortcut is the one it was. Edit's are shown with `registerAccelerator: false`, so the focused view keeps them and Ctrl+C stays a terminal's interrupt. No `&` mnemonics, because Alt+F and Alt+B move by word in PowerShell.
+- **Verified:** live, on the throwaway profile: each menu opened with these items, and `ping -t` in a terminal stopped on Ctrl+C.
+
+### 15. Home's cards stack without gaps
+
+- **Cause:** `.home-grid` was a grid of rows, so each row was as tall as its tallest card. Continue, the tallest, left a gap under Workspaces and Agents.
+- **Fix:** the grid's rows are 1px (`grid-auto-rows: 1px` in `src/renderer/styles.css`). A `ResizeObserver` in `src/renderer/home.js` gives each card `grid-row-end: span <its height + 16>`, so it re-fits as cards load or the window resizes. The order still reads across, then down.
+- **Verified:** live, on the throwaway profile, at normal size and maximized: Scheduled runs sits 16px under Workspaces, and Feed 16px under Agents.
 
 ## Not app bugs (found on the way)
 

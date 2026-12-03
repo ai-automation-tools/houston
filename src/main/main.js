@@ -266,58 +266,101 @@ async function readNewsSource(url) {
 function buildMenu(extensions = [{ label: 'Loading…', enabled: false }]) {
   /** @param {string} label @param {string | undefined} accelerator @param {string} action */
   const item = (label, accelerator, action) => ({ label, accelerator, click: () => send('shortcut', action) });
+  /** Edit's items name their keys but don't take them (registerAccelerator: false): Ctrl+C has to stay a terminal's interrupt. @param {string} label @param {string} accelerator @param {Electron.MenuItemConstructorOptions['role']} role */
+  const edit = (label, accelerator, role) => ({ label, accelerator, role, registerAccelerator: false });
+  // Laid out like VS Code's menus: File, Edit, View, Go, Terminal, then Extensions and Help.
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {
       label: 'File',
       submenu: [
-        // Ctrl+L and Ctrl+R are left off this menu on purpose: in PowerShell they clear
+        // Ctrl+L and Ctrl+R are left off the menus on purpose: in PowerShell they clear
         // the screen and search history. Browser tabs map them in tabs.js instead.
-        item('New tab', 'CmdOrCtrl+T', 'new-tab'),
-        item('Close tab', 'CmdOrCtrl+W', 'close-tab'),
-        item('Reopen closed tab', 'CmdOrCtrl+Shift+T', 'reopen-tab'),
-        item('Focus address bar', 'Alt+D', 'focus-address'),
-        item('Save page as…', 'CmdOrCtrl+S', 'save-page'),
+        item('New Tab', 'CmdOrCtrl+T', 'new-tab'),
+        item('Reopen Closed Tab', 'CmdOrCtrl+Shift+T', 'reopen-tab'),
         { type: 'separator' },
-        item('Next tab', 'Ctrl+Tab', 'next-tab'),
-        item('Previous tab', 'Ctrl+Shift+Tab', 'prev-tab'),
-        // Chrome's rule: Ctrl+1 to Ctrl+8 pick that tab, Ctrl+9 the last.
-        ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => item(`Tab ${n}`, `CmdOrCtrl+${n}`, `tab-${n}`)),
-        item('Last tab', 'CmdOrCtrl+9', 'tab-last'),
+        item('Add a Workspace…', undefined, 'add-workspace'),
         { type: 'separator' },
-        { id: 'stop-all', label: 'Stop all agent sessions', accelerator: STOP_ALL_KEY, click: () => stopAllSessions() },
+        item('Save Page As…', 'CmdOrCtrl+S', 'save-page'),
         { type: 'separator' },
-        { id: 'close-to-tray', label: 'Close to tray', type: 'checkbox', checked: store.layout().closeToTray, click: (mi) => setCloseToTray(mi.checked) },
-        { role: 'quit' },
+        item('Settings', 'CmdOrCtrl+,', 'settings'),
+        { type: 'separator' },
+        item('Close Tab', 'CmdOrCtrl+W', 'close-tab'),
+        { id: 'close-to-tray', label: 'Close to Tray', type: 'checkbox', checked: store.layout().closeToTray, click: (mi) => setCloseToTray(mi.checked) },
+        { type: 'separator' },
+        { role: 'quit', label: 'Exit' },
+      ],
+    },
+    {
+      label: 'Edit',
+      submenu: [
+        edit('Undo', 'CmdOrCtrl+Z', 'undo'),
+        edit('Redo', 'CmdOrCtrl+Y', 'redo'),
+        { type: 'separator' },
+        edit('Cut', 'CmdOrCtrl+X', 'cut'),
+        edit('Copy', 'CmdOrCtrl+C', 'copy'),
+        edit('Paste', 'CmdOrCtrl+V', 'paste'),
+        edit('Select All', 'CmdOrCtrl+A', 'selectAll'),
+        { type: 'separator' },
+        item('Find in Page', 'CmdOrCtrl+F', 'find'),
+        item('Search Everything', 'CmdOrCtrl+Shift+F', 'focus-search'),
       ],
     },
     {
       label: 'View',
       submenu: [
-        item('Toggle terminal', 'CmdOrCtrl+`', 'toggle-terminal'),
-        item('New terminal', 'CmdOrCtrl+Shift+`', 'new-terminal'),
-        item('Command palette', 'CmdOrCtrl+K', 'palette'),
-        item('Connections', undefined, 'connections'),
-        item('Settings', 'CmdOrCtrl+,', 'settings'),
-        item('Health', undefined, 'health'),
-        {
-          label: 'Save diagnostics bundle',
-          click: () => saveDiagnostics?.().then((file) => shell.showItemInFolder(file), (err) => logError('diagnostics', err)),
-        },
-        item('Search everything', 'CmdOrCtrl+Shift+F', 'focus-search'),
-        item('Toggle sidebar', 'CmdOrCtrl+B', 'toggle-sidebar'),
-        item('Toggle chat', 'CmdOrCtrl+Shift+L', 'toggle-chat'),
+        item('Command Palette…', 'CmdOrCtrl+K', 'palette'),
         { type: 'separator' },
-        item('Reload page', 'F5', 'reload'),
-        item('Find in page', 'CmdOrCtrl+F', 'find'),
-        item('Zoom in', 'CmdOrCtrl+=', 'zoom-in'),
-        { ...item('Zoom in', 'CmdOrCtrl+Plus', 'zoom-in'), visible: false },
-        item('Zoom out', 'CmdOrCtrl+-', 'zoom-out'),
-        item('Reset zoom', 'CmdOrCtrl+0', 'zoom-reset'),
-        item('Page developer tools', 'F12', 'devtools'),
-        { label: 'Shell developer tools', accelerator: 'CmdOrCtrl+Shift+I', click: () => shellView?.webContents.toggleDevTools() },
+        item('Sidebar', 'CmdOrCtrl+B', 'toggle-sidebar'),
+        item('Terminal', 'CmdOrCtrl+`', 'toggle-terminal'),
+        item('Chat', 'CmdOrCtrl+Shift+L', 'toggle-chat'),
+        { type: 'separator' },
+        item('Reload Page', 'F5', 'reload'),
+        { type: 'separator' },
+        item('Zoom In', 'CmdOrCtrl+=', 'zoom-in'),
+        { ...item('Zoom In', 'CmdOrCtrl+Plus', 'zoom-in'), visible: false },
+        item('Zoom Out', 'CmdOrCtrl+-', 'zoom-out'),
+        item('Reset Zoom', 'CmdOrCtrl+0', 'zoom-reset'),
+      ],
+    },
+    {
+      label: 'Go',
+      submenu: [
+        item('Back', undefined, 'back'),
+        item('Forward', undefined, 'forward'),
+        item('Go to Address Bar', 'Alt+D', 'focus-address'),
+        { type: 'separator' },
+        item('Next Tab', 'Ctrl+Tab', 'next-tab'),
+        item('Previous Tab', 'Ctrl+Shift+Tab', 'prev-tab'),
+        {
+          label: 'Switch to Tab',
+          // Chrome's rule: Ctrl+1 to Ctrl+8 pick that tab, Ctrl+9 the last.
+          submenu: [...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => item(`Tab ${n}`, `CmdOrCtrl+${n}`, `tab-${n}`)), item('Last Tab', 'CmdOrCtrl+9', 'tab-last')],
+        },
+      ],
+    },
+    {
+      label: 'Terminal',
+      submenu: [
+        item('New Terminal', 'CmdOrCtrl+Shift+`', 'new-terminal'),
+        { type: 'separator' },
+        { id: 'stop-all', label: 'Stop All Agent Sessions', accelerator: STOP_ALL_KEY, click: () => stopAllSessions() },
       ],
     },
     { label: 'Extensions', submenu: extensions },
+    {
+      label: 'Help',
+      submenu: [
+        item('Connections', undefined, 'connections'),
+        item('Health', undefined, 'health'),
+        {
+          label: 'Save Diagnostics Bundle',
+          click: () => saveDiagnostics?.().then((file) => shell.showItemInFolder(file), (err) => logError('diagnostics', err)),
+        },
+        { type: 'separator' },
+        item('Toggle Page Developer Tools', 'F12', 'devtools'),
+        { label: 'Toggle Shell Developer Tools', accelerator: 'CmdOrCtrl+Shift+I', click: () => shellView?.webContents.toggleDevTools() },
+      ],
+    },
   ]));
 }
 
@@ -917,7 +960,7 @@ async function createWindow() {
   handle('term:create', async (opts) => {
     // No folder named (a workspace without one): Settings › Startup › Terminals open in.
     const cwd = opts?.cwd || terminalStart(store.layout().terminalFolder, await sidebarFolders(), os.homedir());
-    const t = terminals.create({ ...opts, cwd, shell: opts?.shell ?? store.layout().defaultShell, ws: spaces.active });
+    const t = terminals.create({ ...opts, cwd, auto: !opts?.cwd, shell: opts?.shell ?? store.layout().defaultShell, ws: spaces.active });
     send('recent:changed', store.addRecent({ type: 'terminal', target: t.cwd, label: t.cwd }));
     return t;
   });

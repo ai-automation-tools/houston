@@ -322,7 +322,7 @@ details.fold > summary:focus-visible { outline: 1px solid var(--accent); outline
 .home-link.add { padding-left: 12px; border-style: dashed; color: var(--text-3); background: none; }
 .home-link.add:hover { color: var(--text); }
 
-.home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 22px; align-items: start; }
+.home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1px; column-gap: 16px; margin-top: 22px; align-items: start; } /* rows: home.js spans each card over its height */
 @container (max-width: 720px) { .home-inner { padding: 22px 16px 36px; } .home-grid { grid-template-columns: minmax(0, 1fr); } }
 @container (min-width: 1100px) { .home-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .home-card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
