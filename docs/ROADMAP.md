@@ -330,6 +330,17 @@ Left open when the audit's reports were archived (2026-11-27). Saved panel views
 - [ ] `npm run smoke` checks the right-click menus: in a smoke run only, record the items each `menu:popup` asks for instead of showing a native menu, then check the terminal's **Paste** item previews the clipboard (and pastes nothing until picked), a tab's menu, a Bookmarks and a Recent row's menu, and the address bar's Cut/Copy/Paste/Select all. Today only `pasteLabel()` and `tabMenu()` have unit tests
 - [ ] Settle koffi's install script: `npm ci` warns that `koffi`'s install script isn't in `package.json`'s `allowScripts`. Check what it does; the Core works without it, as it runs today. Add `"koffi@<version>": false` if it isn't needed (silences the warning), or `true` with the reason if it is
 
+### 🗂️ Milestone E: Project Hub built in
+
+Added 2026-12-03 (Mike's call, [ADR-005](decisions/adr-005-project-hub-built-in.md)). Project Hub's engine becomes part of Houston: no Hub server, address or token. Engine first, then Hub's project pages, then the standalone Hub is retired.
+
+- [x] E1: ADR-005, superseding ADR-002, and AGENTS.md's *Won't* list updated — 2026-12-03
+- [x] E2: Hub's engine copied into `src/main/projecthub/` with its MIT notice. Houston starts the scan worker against the profile's `projecthub/hub.config.json`, and `src/main/hub.js` answers `scan`, `health` and change events in-process, from a watcher like Hub's. Hub's tests for those parts come along. *Done 2026-12-03: `src/main/projecthub/` holds Hub's `scan.mjs` and `markdown.mjs` from Hub's 2026-11-17 commit with its MIT `LICENSE`, git hardened like the Git tab's; `engine.js` runs the scanner and Hub's watcher on a worker thread, and saves each scan as `scan.json.gz` so a restart shows the tree at once while a cold scan (about a minute on the full library) runs. A profile without the config still uses a separate Hub over HTTP until E3's import.*
+- [ ] E3: `settings`, `folder`, `scanDepth`, `favorites`, `favorite`, `webmarks`, `file` and `open` answered in-process. **Settings › Sources** imports an existing Hub's config (roots, base, depth, folder icons, projects, favorites) once, and loses the Hub address.
+- [ ] E4: `hubUrl`, `ACC_HUB_URL`, `ACC_HUB_TOKEN` and `hubAuth()` removed; Connections and Health show the engine's own state; the smoke run's Hub checks run against the engine; AGENTS.md's Hub invariants rewritten; docs.
+- [ ] E5: Hub's project pages (repos with their state, skills, CLI runtimes, roadmaps, READMEs) as a Houston page.
+- [ ] E6: Retire the standalone Hub on Mike's machine: back up, then stop its watchdog task and server, and archive the project-hub repo (Mike's call at the time).
+
 ### 🧹 Modern web platform (modern-web-guidance scan 2026-11-16)
 
 From `npx -y modern-web-guidance@latest legacy-scan .` on 2026-11-16: 54 hits, 44 kept below. The renderer's files also serve the browser demo, so each fix keeps a fallback where the guide asks for one.

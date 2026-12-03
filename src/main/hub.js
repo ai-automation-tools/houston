@@ -1,9 +1,15 @@
-// Project Hub client. Runs in the main process, where Node's fetch sends no
-// Sec-Fetch-Site header, so Hub's same-origin guard lets it through the same way it
-// lets curl through. The renderer never talks to Hub directly.
+// Project Hub for the rest of Houston. The built-in engine (ADR-005, src/main/projecthub/)
+// answers when the profile has its own Project Hub config; until then a separate Hub is
+// called over HTTP from the main process, where Node's fetch sends no Sec-Fetch-Site header,
+// so Hub's same-origin guard lets it through the same way it lets curl through. The renderer
+// never talks to Hub directly.
 
-import { env } from './env.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { childEnv, env, onPath } from './env.js';
 import { store } from './store.js';
+import { profileBase } from './profile.js';
+import { createEngine } from './projecthub/engine.js';
 import { hubAuth } from '../shared/settings.js';
 import { feedSse } from '../shared/events.js';
 import { toggleFavorite } from '../shared/favorites.js';
@@ -17,6 +23,21 @@ let conf = null;
 const hubConf = () => (conf ??= { url: store.settings().hubUrl, auth: hubAuth(store.settings().hubUrl, env.ACC_HUB_TOKEN) });
 const TIMEOUT_MS = 30_000; // a cold scan of every workspace takes ~12 s
 const RETRY_MS = 3_000; // Hub's /api/events stream advertises retry: 3000
+
+/** The built-in Project Hub's config: projecthub/config/hub.config.json in the profile's folder, its projects in projecthub/projects. */
+export const builtInConfig = () => path.join(profileBase(), 'projecthub', 'config', 'hub.config.json');
+
+/** @type {ReturnType<typeof createEngine> | null | undefined} undefined: not looked for yet; null: no config, so Hub over HTTP */
+let engine;
+/** The built-in engine, started on first use when the profile has a config. */
+export function builtIn() {
+  if (engine !== undefined) return engine;
+  const configFile = builtInConfig();
+  engine = fs.existsSync(configFile)
+    ? createEngine({ configFile, git: { file: onPath(process.platform === 'win32' ? 'git.exe' : 'git'), env: childEnv(process.env) } })
+    : null;
+  return engine;
+}
 
 /** Reads and drops a body Hub sends but nobody needs, so the connection is freed. @param {Response} res */
 const drain = (res) => res.arrayBuffer().then(() => undefined);
@@ -53,11 +74,13 @@ async function hubFetch(path, init = {}, read = (res) => res.json()) {
 let favoriteQueue = Promise.resolve();
 
 export const hub = {
-  get url() { return hubConf().url; },
+  get url() { return builtIn() ? 'built in' : hubConf().url; },
   /** Whether an access token goes with each request: none set, sent, or withheld (a plain-http remote Hub). */
   get token() { return hubConf().auth.state; },
 
   async health() {
+    const local = builtIn();
+    if (local) return local.health();
     try {
       return /** @type {{ ok: boolean, state: string }} */ (await hubFetch('/api/health'));
     } catch (err) {
@@ -67,7 +90,8 @@ export const hub = {
 
   /** @param {boolean} [fresh] */
   async scan(fresh = false) {
-    const d = await hubFetch(`/api/scan${fresh ? '?fresh=1' : ''}`);
+    const local = builtIn();
+    const d = local ? await local.scan(fresh) : await hubFetch(`/api/scan${fresh ? '?fresh=1' : ''}`);
     return { base: d.base, home: d.home, tree: d.tree, scannedAt: d.scannedAt, nodes: d.nodes };
   },
 
@@ -83,7 +107,7 @@ export const hub = {
    * @returns {Promise<{ folders: { name: string, dir: string }[], defaultDepth: number, workspaces: { name: string, maxDepth: number | null, effectiveDepth: number }[] }>}
    */
   async settings() {
-    const [scan, depth] = await Promise.all([hubFetch('/api/scan'), hubFetch('/api/scan-settings')]);
+    const [scan, depth] = await Promise.all([builtIn()?.scan() ?? hubFetch('/api/scan'), hubFetch('/api/scan-settings')]);
     return {
       folders: (scan.sharedRoots || []).map((/** @type {any} */ r) => ({ name: String(r.name), dir: String(r.dir) })),
       defaultDepth: depth.defaultDepth,
@@ -192,6 +216,11 @@ export const hub = {
  * @returns {() => void} stop
  */
 export function subscribeHubEvents(onChange) {
+  const local = builtIn();
+  if (local) {
+    local.warm();
+    return local.onChange(onChange);
+  }
   let stopped = false;
   /** @type {AbortController | null} */
   let controller = null;
