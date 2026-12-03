@@ -37,13 +37,15 @@ export class Sidebar {
    *   openCronsole: () => void,
    *   focusTerminal: (id: number) => void,
    *   openSettings?: (section: string) => void,
+   *   openHome?: () => void,
    * }} opts
    */
-  constructor({ api, layout, openUrl, openTerminal, viewDoc, openCronsole, focusTerminal, openSettings }) {
+  constructor({ api, layout, openUrl, openTerminal, viewDoc, openCronsole, focusTerminal, openSettings, openHome }) {
     this.api = api;
     /** Dot-folders and dot-files first in the Files tree (Settings › Files). */
     this.dotsFirst = Boolean(layout?.dotsFirst);
     this.openSettings = openSettings;
+    this.openHome = openHome;
     this.focusTerminal = focusTerminal;
     this.openCronsole = openCronsole;
     this.cronLoaded = false;
@@ -141,7 +143,7 @@ export class Sidebar {
     document.getElementById('news-refresh')?.addEventListener('click', () => this.loadNews());
     this.newsLoaded = false;
     document.getElementById('feed-refresh')?.addEventListener('click', () => this.loadFeed());
-    document.getElementById('feed-start')?.addEventListener('click', () => this.openUrl('acc://start/'));
+    document.getElementById('feed-start')?.addEventListener('click', () => this.openHome?.());
     document.getElementById('dev-refresh')?.addEventListener('click', () => this.loadDev());
     api.dev.onChanged(() => { if (this.current === 'dev') this.loadDev(); });
     document.getElementById('agents-refresh')?.addEventListener('click', () => this.loadAgents());
@@ -597,6 +599,15 @@ export class Sidebar {
     for (const r of this.recent) host.append(this.recentRow(r));
   }
 
+  /** What a click on a Recent entry does, here and on Home. @param {{ type: string, target: string, label: string }} r */
+  openRecent(r) {
+    if (r.type === 'url') this.openUrl(r.target);
+    if (r.type === 'terminal' || r.type === 'folder') this.openTerminal(r.target);
+    if (r.type === 'file') this.api.hub.open(r.target, 'code', r.label).catch((/** @type {unknown} */ err) => toast(errText(err)));
+    // Never opened: a downloaded file could be anything. Explorer shows it, selected.
+    if (r.type === 'download') this.api.downloads.show(r.target).catch((/** @type {unknown} */ err) => toast(errText(err)));
+  }
+
   /** @param {{ type: 'url' | 'file' | 'folder' | 'terminal', target: string, label: string, at: number }} r */
   recentRow(r) {
     const row = document.createElement('div');
@@ -608,13 +619,7 @@ export class Sidebar {
     q(row, '.name').textContent = r.label;
     q(row, '.sub').textContent = ago(r.at);
     row.title = r.target;
-    row.addEventListener('click', () => {
-      if (r.type === 'url') this.openUrl(r.target);
-      if (r.type === 'terminal' || r.type === 'folder') this.openTerminal(r.target);
-      if (r.type === 'file') this.api.hub.open(r.target, 'code', r.label).catch((/** @type {unknown} */ err) => toast(errText(err)));
-      // Never opened: a downloaded file could be anything. Explorer shows it, selected.
-      if (r.type === 'download') this.api.downloads.show(r.target).catch((/** @type {unknown} */ err) => toast(errText(err)));
-    });
+    row.addEventListener('click', () => this.openRecent(r));
     row.addEventListener('contextmenu', async (e) => {
       if (r.type === 'url') { this.linkMenu(e, r.target); return; }
       e.preventDefault();

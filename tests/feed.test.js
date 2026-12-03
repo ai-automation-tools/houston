@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { advisoriesFor, feedView, parseFeed, startBody, toggleBookmark } from '../src/shared/feed.js';
+import { advisoriesFor, feedView, parseFeed, toggleBookmark } from '../src/shared/feed.js';
 import { settingsFrom } from '../src/shared/settings.js';
 
 const INDEX = {
@@ -47,23 +47,6 @@ test('advisories are only for what is installed, matched by name in any case, wo
   const f = parseFeed(JSON.stringify(INDEX));
   assert.deepEqual(advisoriesFor(f, ['codex', 'smoke-stub', 'claude-code']).map((i) => i.id), ['a2', 'a1']);
   assert.deepEqual(advisoriesFor(f, []), []);
-});
-
-test('the start page shows each card, escapes what the feed says, and says why a card is empty', () => {
-  const f = parseFeed(JSON.stringify(INDEX));
-  const html = startBody({
-    runs: [{ identity: 'local:predictions-daily', grant: 'predictions-daily', startedAt: '2026-11-13T09:00:00Z', status: 'error', end: '1' }],
-    approvals: [], highlights: f.items.filter((i) => i.highlight), advisories: advisoriesFor(f, ['smoke-stub']), feedError: null, since: '2026-11-12T18:00:00Z', core: null,
-  });
-  for (const t of ['Advisories for installed tools', 'Approvals waiting', 'Overnight runs', 'Feed highlights', 'predictions-daily', 'failed (1)', 'Nothing is waiting for you.', 'New repo']) assert.ok(html.includes(t), t);
-  assert.ok(html.includes('Stub &#60;b&#62;critical&#60;/b&#62;') && !html.includes('<b>critical</b>'), 'feed text is escaped');
-  assert.ok(!html.includes('<script'));
-  const down = startBody({ runs: null, approvals: null, highlights: null, advisories: null, feedError: 'No feed yet.', since: '2026-11-12T18:00:00Z', core: 'The Houston Core is not running.' });
-  assert.equal(down.split('The Houston Core is not running.').length - 1, 2);
-  assert.equal(down.split('No feed yet.').length - 1, 2);
-  const some = startBody({ runs: null, approvals: [], highlights: null, advisories: null, feedError: 'No feed yet.', since: '2026-11-12T18:00:00Z', core: null, cards: ['highlights', 'approvals'] });
-  assert.ok(some.indexOf('Approvals waiting') < some.indexOf('Feed highlights') && !some.includes('Advisories') && !some.includes('Overnight'), 'only the chosen cards, in their usual order');
-  assert.ok(startBody({ runs: null, approvals: null, highlights: null, advisories: null, feedError: null, since: '2026-11-12T18:00:00Z', core: null, cards: [] }).includes('Every card is turned off'));
 });
 
 test('settings take a feedIndex that is an absolute path to a .json file, nothing else', () => {

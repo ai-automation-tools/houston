@@ -7,11 +7,14 @@ const PREVIEW = 40;
 
 // The app menu's Ctrl shortcuts that skip a focused terminal, by physical key (`code`).
 // Ctrl+letter stays with the shell (PSReadLine, readline and TUIs use them), except
-// these Ctrl+Shift ones; the rest have no meaning a shell relies on.
+// these Ctrl+Shift ones and Ctrl+K and Ctrl+T (owner's call 2026-12-03: the palette and
+// Home have to open from anywhere; readline loses kill-line and transpose there).
+// The rest have no meaning a shell relies on.
 const APP_KEYS = new Set([
   'Backquote', 'Shift+Backquote', // toggle terminal, new terminal
   'Shift+Backspace', // Stop All: it has to work from an agent session's terminal
   'Tab', 'Shift+Tab', 'Comma',
+  'KeyK', 'KeyT', // command palette, new tab (Home)
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `Digit${n}`),
   'Shift+KeyF', 'Shift+KeyL', 'Shift+KeyT', 'Shift+KeyI',
 ]);

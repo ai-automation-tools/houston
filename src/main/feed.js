@@ -1,10 +1,10 @@
-// The Feed tab and the start page (H6): src/shared/feed.js over the file settings.json's
+// The Feed tab and Home's Core and feed data (H6): src/shared/feed.js over the file settings.json's
 // `feedIndex` names, this profile's bookmarks (feed-bookmarks.json beside its settings), and
-// the Core: what's installed (for advisories), last night's runs and waiting approvals.
+// the Core: what's installed (for advisories) and last night's runs.
 
 import fs from 'node:fs';
-import { advisoriesFor, feedView, parseFeed, startBody, toggleBookmark } from '../shared/feed.js';
-import { docPage } from '../shared/docs.js';
+import { advisoriesFor, feedView, parseFeed, toggleBookmark } from '../shared/feed.js';
+import { homeHighlights, homeRuns, homeSince } from '../shared/home.js';
 import { core } from './core.js';
 import { activeProfile } from './profile.js';
 import { store } from './store.js';
@@ -66,34 +66,30 @@ export const feed = {
 };
 
 /**
- * The acc://start/ page: advisories for installed tools, approvals waiting, last night's runs,
- * feed highlights, each only when Settings › Start and new tab has it on.
- * @param {string[]} [cards]
+ * Home's data from the Core and the feed (src/renderer/home.js): the standing-grant runs since
+ * 6 pm yesterday, advisories for what's installed here, and the feed's highlights. Each part says
+ * why it's empty when it can't be had. Approvals, agents and the rest the window already asks for.
  */
-export async function startPage(cards) {
-  const now = new Date();
-  // "Overnight": since 6 pm the day before, or today's 6 pm once it's passed.
-  const since = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now.getHours() >= 18 ? 0 : 1), 18).toISOString();
-  const { feed: f, error } = readFeed();
+export async function homeInfo() {
+  const since = homeSince(new Date());
+  const { feed: f, error, unset } = readFeed();
+  /** @type {import('../shared/home.js').HomeRun[] | null} */
   let runs = null;
-  let approvals = null;
   let coreDown = process.platform === 'win32' ? null : 'The Core runs on Windows only.';
   if (!coreDown) {
     try {
-      const [starts, ends, waiting] = await Promise.all([
-        core.call('audit.query', { type: 'session.start', since, limit: 1000 }), core.call('audit.query', { type: 'session.end', since, limit: 1000 }), core.call('approval.list'),
+      const [starts, ends] = await Promise.all([
+        core.call('audit.query', { type: 'session.start', since, limit: 1000 }), core.call('audit.query', { type: 'session.end', since, limit: 1000 }),
       ]);
-      const end = new Map(ends.events.map((/** @type {any} */ e) => [e.session_id, e]));
-      runs = starts.events.filter((/** @type {any} */ e) => e.standing_grant && e.decision?.result === 'allow').map((/** @type {any} */ e) => {
-        const x = end.get(e.session_id);
-        return { identity: e.identity?.subject ?? '?', grant: e.standing_grant, startedAt: e.time, status: x ? x.outcome?.status ?? 'error' : 'running', end: x?.outcome?.error_code ?? null };
-      }).reverse();
-      approvals = waiting.map((/** @type {any} */ a) => ({ id: a.id, identity: a.identity, action: a.action, resource: `${a.resource?.type ?? ''} ${a.resource?.id ?? ''}`.trim() }));
+      runs = homeRuns(starts.events, ends.events);
     } catch (e) {
       coreDown = /** @type {any} */ (e).code === 'ENOENT' ? 'The Houston Core is not running.' : /** @type {Error} */ (e).message;
     }
   }
-  const highlights = f ? (f.items.some((i) => i.highlight) ? f.items.filter((i) => i.highlight) : [...f.items].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))).slice(0, 6) : null;
-  const body = startBody({ runs, approvals, highlights, advisories: f ? advisoriesFor(f, await installed()) : null, feedError: error, since, core: coreDown, cards });
-  return docPage({ title: 'Start', trail: 'Houston › Start', body });
+  return {
+    since, runs, core: coreDown,
+    feedError: error, feedUnset: Boolean(unset),
+    advisories: f ? advisoriesFor(f, await installed()) : null,
+    highlights: f ? homeHighlights(f) : null,
+  };
 }

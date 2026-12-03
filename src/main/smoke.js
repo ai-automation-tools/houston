@@ -16,6 +16,7 @@ import { onPath } from './env.js';
 import { listExtensions } from './extensions.js';
 import { cleanOutput } from '../shared/output.js';
 import { docsTasks } from '../shared/cronsole.js';
+import { HOME_SECTIONS } from '../shared/home.js';
 import { store } from './store.js';
 import { savePage } from './downloads.js';
 
@@ -500,43 +501,47 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
     check("Settings shows Project Hub's folders and scan depth, and refuses a network folder before Hub hears of it",
       hubPrefs.folders > 0 && hubPrefs.depth >= 1 && hubPrefs.depth <= 32 && /full path to a folder on this machine/.test(hubPrefs.refused), hubPrefs, { live: true });
     check('Settings › Files › Dot-folders first saves and turns off again', hubPrefs.on === true && hubPrefs.off === true && store.layout().dotsFirst === false, hubPrefs);
-    // A new tab's Settings button opens Settings at Start and new tab, its first section; a start
-    // page card turned off there leaves the start page, and comes back when turned on.
+    // A new tab shows Home, as a tab in the strip; its ⚙ opens Settings at Start and new tab, its first
+    // section; a section turned off there leaves Home when Settings closes, and comes back when turned on.
     await wc.executeJavaScript(`document.getElementById('new-tab')?.click()`);
     await wait(300);
-    const startPrefs = await wc.executeJavaScript(`(async () => {
+    const homePrefs = await wc.executeJavaScript(`(async () => {
       const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-      const btn = [...document.querySelectorAll('#quick-links button')].find((b) => b.textContent.includes('Settings'));
+      const runsCard = () => document.querySelector('#home .home-card[aria-label="Scheduled runs"]');
+      const shown = !document.getElementById('home').hidden && Boolean(document.querySelector('#tab-list .home-tab.active'));
+      const cards = [...document.querySelectorAll('#home .home-card')].filter((c) => !c.hidden).map((c) => c.getAttribute('aria-label'));
+      const btn = document.querySelector('#home .home-tool[aria-label^="Choose what Home shows"]');
       btn?.click();
-      for (let i = 0; i < 20 && !document.getElementById('pref-startCards-runs'); i++) await pause(100);
-      const box = document.getElementById('pref-startCards-runs');
+      for (let i = 0; i < 20 && !document.getElementById('pref-homeSections-runs'); i++) await pause(100);
+      const box = document.getElementById('pref-homeSections-runs');
       box?.click();
       await pause(500);
-      return { button: Boolean(btn), first: document.querySelector('#prefs-main h2')?.textContent, open: !document.getElementById('prefs').hidden, off: box ? !box.checked : null };
+      const first = document.querySelector('#prefs-main h2')?.textContent;
+      const open = !document.getElementById('prefs').hidden;
+      const off = box ? !box.checked : null;
+      document.getElementById('prefs-close')?.click();
+      await pause(300);
+      return { shown, cards, button: Boolean(btn), first, open, off, back: !document.getElementById('home').hidden, runsHidden: runsCard()?.hidden };
     })()`).catch((/** @type {Error} */ err) => ({ error: err.message }));
-    startPrefs.saved = store.layout().startCards;
-    const startTab = tabs.create('acc://start/');
-    for (let i = 0; i < 40 && startTab.view.webContents.isLoading(); i++) await wait(100);
-    await wait(300);
-    startPrefs.page = await startTab.view.webContents.executeJavaScript(`[...document.querySelectorAll('.card h2')].map((h) => h.textContent.split(' (')[0])`).catch(() => []);
-    startTab.view.webContents.close();
+    homePrefs.saved = store.layout().homeSections;
     await wc.executeJavaScript(`(async () => {
       const pause = (ms) => new Promise((r) => setTimeout(r, ms));
       document.getElementById('settings-open').click();
-      for (let i = 0; i < 20 && !document.getElementById('pref-startCards-runs'); i++) await pause(100);
+      for (let i = 0; i < 20 && !document.getElementById('pref-homeSections-runs'); i++) await pause(100);
       await pause(200);
-      const box = document.getElementById('pref-startCards-runs');
+      const box = document.getElementById('pref-homeSections-runs');
       if (box && !box.checked) box.click();
       await pause(500);
       document.getElementById('prefs-close')?.click();
     })()`);
-    startPrefs.back = store.layout().startCards.includes('runs');
-    // Whatever happened above, the rest of the run sees every card.
-    if (!startPrefs.back) store.saveLayout({ startCards: ['advisories', 'approvals', 'runs', 'highlights'] });
-    console.log(`[smoke] start prefs=${JSON.stringify(startPrefs)}`);
-    check('a new tab\'s Settings button opens Start and new tab, and a start page card turned off there leaves the start page',
-      startPrefs.button && startPrefs.open && startPrefs.first === 'Start and new tab' && startPrefs.off === true && !startPrefs.saved?.includes('runs')
-        && Array.isArray(startPrefs.page) && startPrefs.page.includes('Approvals waiting') && !startPrefs.page.includes('Overnight runs') && startPrefs.back, startPrefs);
+    homePrefs.restored = store.layout().homeSections.includes('runs');
+    // Whatever happened above, the rest of the run sees every section.
+    if (!homePrefs.restored) store.saveLayout({ homeSections: HOME_SECTIONS.map(([id]) => id) });
+    console.log(`[smoke] home prefs=${JSON.stringify(homePrefs)}`);
+    check("a new tab shows Home, its ⚙ opens Start and new tab, and a section turned off there leaves Home",
+      homePrefs.shown && Array.isArray(homePrefs.cards) && homePrefs.cards.includes('Workspaces') && homePrefs.cards.includes('Scheduled runs')
+        && homePrefs.button && homePrefs.open && homePrefs.first === 'Start and new tab' && homePrefs.off === true && !homePrefs.saved?.includes('runs')
+        && homePrefs.back && homePrefs.runsHidden === true && homePrefs.restored, homePrefs);
     // The MCP calls above, in the sidebar's MCP panel and at the end of mcp.log.
     const panel = await wc.executeJavaScript(`[...document.querySelectorAll('#panel-mcp .row .name')].map((n) => n.textContent.split(' ')[0]).slice(0, 20)`);
     const logged = fs.readFileSync(path.join(app.getPath('userData'), 'logs', 'mcp.log'), 'utf8').trim().split('\n').slice(-20)
@@ -1230,7 +1235,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         agentRun.integrations.grantChanges = (await ctl('audit.query', { type: 'standing.change' })).events.map((/** @type {any} */ e) => e.action);
         await shot('integrations.png', wc);
 
-        // The Feed (H6): its categories, Add as discovered registers the item's server with the Core; the start page
+        // The Feed (H6): its categories, Add as discovered registers the item's server with the Core; Home's feed card
         // shows the advisory for smoke-stub (installed: registered just above) and not the one for a tool that isn't.
         if (process.env.ACC_SMOKE_SEEDED) {
           agentRun.feed = await wc.executeJavaScript(`(async () => {
@@ -1241,21 +1246,15 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
             const row = [...document.querySelectorAll('#feed-list .row')].find((r) => r.querySelector('.name')?.textContent === 'Smoke MCP server');
             [...(row?.querySelectorAll('.acts button') ?? [])].find((b) => b.textContent === 'Add as discovered')?.click();
             await pause(1500);
+            // The Feed tab's Home button: Home's feed card lists the advisory for what's installed.
             document.getElementById('feed-start').click();
-            return { groups };
+            // Home asks the Core again at most every 30 s; Refresh asks now, with smoke-stub just installed.
+            document.querySelector('#home .home-tool[aria-label="Refresh Home"]')?.click();
+            const feedCard = () => document.querySelector('#home .home-card[aria-label="Feed"]');
+            for (let i = 0; i < 80 && !/smoke-stub/.test(feedCard()?.textContent ?? ''); i++) await pause(250);
+            return { groups, home: !document.getElementById('home').hidden, feedCard: feedCard()?.textContent ?? '' };
           })()`);
           agentRun.feed.discovered = await ctl('mcp.get', { name: 'smoke-feed-mcp' }).then((s) => s.state, (e) => e.message);
-          for (let i = 0; i < 60 && !tabs.list().some((x) => x.url.startsWith('acc://start/')); i++) await wait(250);
-          const stTab = tabs.list().find((x) => x.url.startsWith('acc://start/'));
-          const stView = stTab && tabs.tabs.get(stTab.id);
-          if (stView) {
-            for (let i = 0; i < 80 && stView.view.webContents.isLoading(); i++) await wait(100);
-            agentRun.feed.start = await stView.view.webContents.executeJavaScript(`({
-              h2: [...document.querySelectorAll('h2')].map((h) => h.textContent),
-              advisories: document.querySelector('.card')?.textContent ?? '', scripts: document.scripts.length,
-            })`);
-            tabs.close(stTab.id);
-          }
         }
 
         // The Identity Center (H5): Reviewed, Suspend and Activate from the Agents tab change the Core;
@@ -1356,10 +1355,9 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           && ig.sections.filter((x) => !x.startsWith('Local models')).join() === 'MCP servers (1, ⚠ 1 unconfined),Secrets (0),Standing grants (1),Memory (0 waiting, 1 approved),Agent backends (2)'), ig);
       const fd = agentRun?.feed;
       if (fd) {
-        check("the Feed tab shows each category, Add as discovered registers the item's MCP server as discovered, and the start page shows the advisory for an installed tool only",
-          Boolean(fd.groups?.join() === 'Advisories (2),MCP servers (1)' && fd.discovered === 'discovered' && fd.start?.scripts === 0
-            && fd.start.h2.length === 4 && fd.start.h2[0] === 'Advisories for installed tools' && fd.start.h2[3] === 'Feed highlights'
-            && fd.start.advisories.includes('smoke-stub') && !fd.start.advisories.includes('not-installed-tool')), fd);
+        check("the Feed tab shows each category, Add as discovered registers the item's MCP server as discovered, and Home shows the advisory for an installed tool only",
+          Boolean(fd.groups?.join() === 'Advisories (2),MCP servers (1)' && fd.discovered === 'discovered' && fd.home
+            && fd.feedCard.includes('smoke-stub') && !fd.feedCard.includes('not-installed-tool')), fd);
       }
       check('the Integrations tab lists a standing grant with who it runs as, and Pause and Resume change it in the Core',
         Boolean(ig?.grantBefore?.sub === 'local:smoke-shell · up to 5 min' && ig.grantBefore.buttons.join() === 'Pause' && /^paused/.test(ig.grantPaused)

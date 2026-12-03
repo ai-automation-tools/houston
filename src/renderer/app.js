@@ -14,6 +14,7 @@ import { isCronsoleUrl } from './shared/cronsole.js';
 import { isFavorite } from './shared/favorites.js';
 import { describeAsk, secondsLeft } from './shared/approvals.js';
 import { createPrefs } from './prefs.js';
+import { createHome } from './home.js';
 import { HEALTH_URL } from './shared/health.js';
 import { profileMenu } from './shared/profiles.js';
 
@@ -318,7 +319,9 @@ api.tabs.onCreated((/** @type {any} */ t) => {
   $('tab-list').append(el);
   tabEls.set(t.id, el);
   updateTab(t);
-  $('empty').hidden = true;
+  // A tab opened from Home (a link, the address bar) takes its place, as a new tab page does in Chrome.
+  // (Its tab:activated can come first: electron-chrome-extensions selects a tab as it's added.)
+  if (home.showing()) dropHome();
 });
 
 api.tabs.onUpdate(updateTab);
@@ -361,6 +364,10 @@ api.tabs.onActivated((/** @type {number} */ id) => {
   prefsPane.hide();
   settingsTab.classList.remove('active');
   settingsTab.setAttribute('aria-selected', 'false');
+  if (home.showing() && !tabEls.has(id)) dropHome();
+  home.hide();
+  homeTab.classList.remove('active');
+  homeTab.setAttribute('aria-selected', 'false');
   for (const [tid, el] of tabEls) {
     el.classList.toggle('active', tid === id);
     el.setAttribute('aria-selected', String(tid === id));
@@ -375,11 +382,7 @@ api.tabs.onClosed((/** @type {number} */ id) => {
   tabEls.delete(id);
   tabState.delete(id);
   if (activeTab === id) activeTab = null;
-  if (!tabEls.size) {
-    $('empty').hidden = false;
-    address.value = '';
-    syncNavbar();
-  }
+  if (!tabEls.size) showHome();
 });
 
 /** Tab ids in the order the strip shows them (the pinned tab first). */
@@ -434,50 +437,58 @@ address.addEventListener('focus', () => address.select());
 for (const btn of document.querySelectorAll('[data-cmd]')) {
   btn.addEventListener('click', () => api.tabs.command(/** @type {HTMLElement} */ (btn).dataset.cmd));
 }
-$('new-tab').addEventListener('click', newTab);
+$('new-tab').addEventListener('click', () => showHome(true));
 $('open-external').addEventListener('click', () => {
   const s = activeTab !== null ? tabState.get(activeTab) : null;
   if (s?.url) api.tabs.openExternal(s.url);
 });
 
-function newTab() {
-  prefsPane.hide();
-  settingsTab.classList.remove('active');
-  address.value = '';
-  address.focus();
-  activeTab = null;
-  for (const el of tabEls.values()) el.classList.remove('active');
-  api.tabs.setHidden(true);
-  $('empty').hidden = false;
-}
-address.addEventListener('blur', () => {
-  closeSuggest();
-  // Leaving the address bar without navigating returns to the tab that was showing.
-  setTimeout(() => {
-    // Not when the new tab's Settings button opened Settings: that is where the click went.
-    if (activeTab === null && tabEls.size && document.activeElement !== address && !prefsPane.showing()) {
-      api.tabs.activate([...tabEls.keys()].pop());
-      $('empty').hidden = true;
-    }
-  }, 150);
+address.addEventListener('blur', () => closeSuggest());
+
+// ---- Home ----------------------------------------------------------------------
+// A new tab (Ctrl+T, ＋) and the window with no tabs show Home (home.js), a tab in the strip while
+// it's open, like Settings. Opening a page from it replaces it; its × goes back to the tab it covered.
+
+/** The browser tab Home covered, to go back to when it closes. @type {number | null} */
+let homeFrom = null;
+const homeTab = document.createElement('div');
+homeTab.className = 'tab home-tab';
+homeTab.setAttribute('role', 'tab');
+homeTab.innerHTML = '<span class="home-glyph" aria-hidden="true">⌂</span><span class="title">Home</span><button class="close" aria-label="Close Home">×</button>';
+homeTab.addEventListener('click', (e) => {
+  if (/** @type {HTMLElement} */ (e.target).closest('.close')) closeHome();
+  else showHome();
 });
 
-// A new tab's buttons: Settings, then settings.json's links (src/shared/settings.js; Project Hub
-// and the Web Store by default), redrawn when Settings › Start and new tab saves them.
-/** @param {{ label: string, url: string }[]} links */
-function renderQuickLinks(links) {
-  const settings = document.createElement('button');
-  settings.textContent = '⚙ Settings';
-  settings.title = 'Settings (Ctrl+,)';
-  settings.addEventListener('click', () => prefsPane.open('start'));
-  const rest = links.map(({ label, url }) => {
-    const b = document.createElement('button');
-    b.textContent = label;
-    b.title = url;
-    b.addEventListener('click', () => openUrl(url));
-    return b;
-  });
-  $('quick-links').replaceChildren(settings, ...rest);
+/** @param {boolean} [focusAddress] a new tab puts the cursor in the address bar, as a browser does */
+function showHome(focusAddress = false) {
+  prefsPane.hide();
+  settingsTab.classList.remove('active');
+  settingsTab.setAttribute('aria-selected', 'false');
+  if (activeTab !== null) homeFrom = activeTab;
+  activeTab = null;
+  for (const el of tabEls.values()) { el.classList.remove('active'); el.setAttribute('aria-selected', 'false'); }
+  if (!homeTab.isConnected) $('tab-list').append(homeTab);
+  homeTab.classList.add('active');
+  homeTab.setAttribute('aria-selected', 'true');
+  homeTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  api.tabs.setHidden(true);
+  home.show();
+  syncNavbar();
+  if (focusAddress) address.focus();
+}
+
+/** Home out of the strip and off the content area. */
+function dropHome() {
+  homeTab.remove();
+  home.hide();
+}
+
+/** Home's ×: back to the tab it covered, or the last one. With no tabs open, Home stays. */
+function closeHome() {
+  if (!tabEls.size) return;
+  dropHome();
+  api.tabs.activate(homeFrom !== null && tabEls.has(homeFrom) ? homeFrom : tabOrder().pop());
 }
 
 // ---- find in page --------------------------------------------------------------
@@ -549,7 +560,7 @@ api.downloads.onEvent((/** @type {{ state: string, name: string, file?: string, 
 // ---- sidebar -----------------------------------------------------------------
 
 const sidebar = new Sidebar({
-  api, layout, openUrl, openTerminal: (cwd) => openTerminal(cwd), viewDoc, openCronsole, openSettings: (section) => prefsPane.open(section),
+  api, layout, openUrl, openTerminal: (cwd) => openTerminal(cwd), viewDoc, openCronsole, openSettings: (section) => prefsPane.open(section), openHome: () => showHome(),
   // An agent session's tab: main opened it (term:opened) or it was already open.
   focusTerminal: (id) => { setTerminalOpen(true); terminals.activate(id); },
 });
@@ -647,6 +658,7 @@ async function showSpace(w) {
   spaceBtn.title = `Workspace: ${cur?.name || 'Default'}${w.folder ? ` (${w.folder})` : ''}. Click to switch; right-click a folder in Files to add one.`;
   sidebar.setRoot(cur?.hubId || '');
   terminals.showWorkspace(w.active);
+  home.workspacesChanged();
   if (w.live || !layout.terminalOpen) return;
   for (const dir of w.terminals.length ? w.terminals : [w.folder]) await openTerminal(dir || undefined);
 }
@@ -731,7 +743,7 @@ const palette = createPalette({
     run: () => { const a = defaultAction(node); sidebar.fileAction(node, a === 'expand' ? 'view' : a); },
   })),
   onOpen: () => api.tabs.setHidden(true),
-  // The empty new-tab page keeps the tab view hidden.
+  // Home keeps the tab view hidden.
   onClose: () => { if (activeTab !== null) api.tabs.setHidden(false); },
 });
 
@@ -749,24 +761,30 @@ settingsTab.addEventListener('click', (e) => {
 const prefsPane = createPrefs({
   api,
   openUrl,
+  openHome: () => showHome(),
   onOpen: () => {
     api.tabs.setHidden(true);
     if (!settingsTab.isConnected) $('tab-list').append(settingsTab);
     for (const el of tabEls.values()) { el.classList.remove('active'); el.setAttribute('aria-selected', 'false'); }
+    home.hide();
+    homeTab.classList.remove('active');
+    homeTab.setAttribute('aria-selected', 'false');
     settingsTab.classList.add('active');
     settingsTab.setAttribute('aria-selected', 'true');
     settingsTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (document.activeElement !== address) address.value = '';
   },
-  // Back to the tab Settings covered, if there is one; activating it marks it and shows its view.
+  // Back to the tab Settings covered; activating it marks it and shows its view. Or to Home.
   onClose: () => {
     settingsTab.remove();
     if (activeTab !== null) api.tabs.activate(activeTab);
+    else showHome();
   },
   onSaved: (/** @type {any} */ p) => {
     if (p.tabLabels !== sideTabs.dataset.labels) { sideTabs.dataset.labels = p.tabLabels; sidebar.fitTabs(); }
     if (p.dotsFirst !== sidebar.dotsFirst) { sidebar.dotsFirst = p.dotsFirst; sidebar.renderFiles(); }
-    if (p.quickLinksShown) renderQuickLinks(p.quickLinksShown);
+    if (p.quickLinksShown) home.setLinks(p.quickLinksShown);
+    if (p.homeSections) home.setSections(p.homeSections);
   },
   resetLayout: () => {
     Object.assign(layout, { sidebarWidth: 300, terminalHeight: 280, chatWidth: 380 });
@@ -777,7 +795,23 @@ const prefsPane = createPrefs({
   },
 });
 
-renderQuickLinks(info.quickLinks);
+
+const home = createHome({
+  api,
+  host: $('home'),
+  openUrl,
+  openRecent: (r) => sidebar.openRecent(r),
+  focusTerminal: (id) => { setTerminalOpen(true); terminals.activate(id); },
+  openSettings: (section) => prefsPane.open(section),
+  openPalette: () => palette.open(),
+  showPanel: (name) => runAction(`panel-${name}`),
+  // The approval bar sits over the terminal: open it, and Deny takes focus there as always.
+  reviewApprovals: () => { if (mainEl.classList.contains('no-terminal')) setTerminalOpen(true); $('approval-deny').focus(); },
+  toast,
+  workspaces: () => space,
+  sections: layout.homeSections,
+  links: info.quickLinks,
+});
 
 const connections = createConnections({
   api,
@@ -811,8 +845,11 @@ function runAction(action) {
     requestAnimationFrame(reportBounds);
     sidebar.show(action.slice(6));
   }
-  if (action === 'new-tab') newTab();
-  if (action === 'close-tab' && activeTab !== null) api.tabs.close(activeTab);
+  if (action === 'new-tab') showHome(true);
+  if (action === 'close-tab') {
+    if (activeTab !== null) api.tabs.close(activeTab);
+    else if (home.showing()) closeHome();
+  }
   if (action === 'focus-address') address.focus();
   if (action === 'toggle-terminal') {
     const open = mainEl.classList.contains('no-terminal');
@@ -850,7 +887,8 @@ api.onShortcut(runAction);
 // ---- start -------------------------------------------------------------------
 
 reportBounds();
-api.tabs.restore();
+// No tabs brought back (none saved, or Settings says start with Home): Home.
+api.tabs.restore().then((/** @type {number} */ n) => { if (!n && !tabEls.size) showHome(); });
 showSpace(space);
 api.hub.favorites().then((f) => { favorites = f.roots || []; syncStar(); }).catch(() => {});
 sidebar.load();

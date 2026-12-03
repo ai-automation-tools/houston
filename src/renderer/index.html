@@ -52,7 +52,7 @@
       <section id="panel-feed" class="panel" role="tabpanel" hidden>
         <div class="panel-tools git-tools">
           <span id="feed-when" class="git-branch"></span>
-          <button id="feed-start" title="Open the start page: advisories, approvals, overnight runs, highlights">Start page</button>
+          <button id="feed-start" title="Open Home: what needs you, recent work, agents, runs, the feed and news (Ctrl+T)">Home</button>
           <button id="feed-refresh" title="Read the feed index again">Refresh</button>
         </div>
         <div id="feed-list"></div>
@@ -169,11 +169,7 @@
             <div id="prefs-main" class="prefs-main"></div>
           </div>
         </section>
-        <div id="empty" class="empty">
-          <h1>🧭 Houston</h1>
-          <p>Pick a file in the sidebar, or type an address above.</p>
-          <div id="quick-links"></div>
-        </div>
+        <div id="home" class="home" role="tabpanel" aria-label="Home" hidden></div>
       </div>
       <div id="term-split" class="splitter horizontal" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Resize terminal"></div>
       <section id="terminal-panel" aria-label="Terminal">

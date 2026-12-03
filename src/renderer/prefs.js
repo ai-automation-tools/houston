@@ -5,7 +5,7 @@
 
 import { SCOPES, SETTINGS_URL } from './shared/scopes.js';
 import { DEPTH_MAX, DEPTH_MIN } from './shared/hubsettings.js';
-import { START_CARDS } from './shared/feed.js';
+import { HOME_SECTIONS } from './shared/home.js';
 
 /** @typedef {{ label: string, url: string }} Row */
 
@@ -28,9 +28,9 @@ function el(tag, attrs = {}, kids = []) {
 }
 
 /**
- * @param {{ api: any, onOpen: () => void, onClose: () => void, openUrl: (url: string) => void, onSaved?: (prefs: any) => void, resetLayout?: () => void }} deps
+ * @param {{ api: any, onOpen: () => void, onClose: () => void, openUrl: (url: string) => void, openHome: () => void, onSaved?: (prefs: any) => void, resetLayout?: () => void }} deps
  */
-export function createPrefs({ api, onOpen, onClose, openUrl, onSaved, resetLayout }) {
+export function createPrefs({ api, onOpen, onClose, openUrl, openHome, onSaved, resetLayout }) {
   const pane = /** @type {HTMLElement} */ (document.getElementById('prefs'));
   const main = /** @type {HTMLElement} */ (document.getElementById('prefs-main'));
   const status = /** @type {HTMLElement} */ (document.getElementById('prefs-status'));
@@ -307,14 +307,14 @@ export function createPrefs({ api, onOpen, onClose, openUrl, onSaved, resetLayou
     const restart = el('button', { type: 'button', class: 'primary', text: 'Restart Houston now', hidden: '' });
     const hubBox = el('div', { class: 'pref-hub' });
     restart.addEventListener('click', () => api.prefs.restart());
-    const openStart = el('button', { type: 'button', class: 'linkish', text: 'Open the start page' });
-    openStart.addEventListener('click', () => { close(); openUrl('acc://start/'); });
+    const openStart = el('button', { type: 'button', class: 'linkish', text: 'Open Home' });
+    openStart.addEventListener('click', () => { close(); openHome(); });
     main.replaceChildren(
       section('start', 'Start and new tab', [
-        choice('startTab', 'Houston opens with', [['restore', "The last session's tabs"], ['start', 'The start page']], "The start page means the last session's tabs aren't reopened. Another workspace's tabs still come back when you switch to it."),
-        checks('startCards', 'Start page cards', START_CARDS, 'What the start page (acc://start/) shows, in this order. It also opens from the Feed tab and when a workspace has no tabs.'),
+        choice('startTab', 'Houston opens with', [['restore', "The last session's tabs"], ['start', 'Home']], "Home means the last session's tabs aren't reopened. With no tabs to bring back, Houston opens with Home either way. Another workspace's tabs still come back when you switch to it."),
+        checks('homeSections', "Home's sections", HOME_SECTIONS, 'What Home shows, in this order. Home is a new tab (Ctrl+T), and what the window shows when no tab is open. Needs you shows only when something waits on you.'),
+        list('quickLinks', "Home's links", 'https://…', 'Up to 12, across the top of Home. With none, it shows Project Hub and the Chrome Web Store.'),
         openStart,
-        list('quickLinks', 'New tab links', 'https://…', 'The buttons on a new tab, up to 12, after its Settings button. With none, it shows Project Hub and the Chrome Web Store.'),
       ]),
       section('general', 'General', [
         toggle('closeToTray', 'Close to tray', 'Closing the window hides Houston to the system tray; terminals, dev servers and the MCP server keep running.'),

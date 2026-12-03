@@ -18,6 +18,21 @@
 - The menu bar (**File**, **View**, **Extensions**) is hidden until you press Alt. **Settings › General › Menu bar** shows it always or never instead; its shortcuts and the command palette work either way.
 - Right-click the tray icon for **Show Houston**, **Close to tray** and **Quit Houston**. Untick **Close to tray** there, or under **File**, and ✕ quits instead. **File → Quit** always quits.
 
+## 🏠 Home
+
+**Home** is what a new tab shows (Ctrl+T or ＋), and what the window shows when no tab is open. Houston also opens with it when there are no tabs to bring back, or always if **Settings › Start and new tab › Houston opens with** says Home. It's a tab in the strip: open a page from it (a link, a row, the address bar) and that page takes its place, as a new tab page does in a browser; switch to another tab and Home stays in the strip; its × goes back to the tab it covered.
+
+- **Search files, tabs and commands** opens the command palette (Ctrl+K).
+- **Needs you** shows only when something waits on you: approvals (**Review** goes to the approval bar, where you answer them), scheduled runs that failed since 6 pm the day before (a click opens the transcript), and high or critical advisories for tools installed here.
+- **Links**: Project Hub and the Chrome Web Store until you set your own, up to twelve. **+ Add a link** opens Settings at Start and new tab.
+- **Continue**: the last eight items from Recent, opened as a click in Recent opens them.
+- **Workspaces**: each one, with the current one marked; a click switches.
+- **Agents**: this profile's identities, with **Start** (in the workspace's folder) or **Show** for a running session.
+- **Scheduled runs**: the standing-grant runs since 6 pm the day before, and how each ended; a click opens the transcript.
+- **Feed**: advisories for tools installed here, worst first, then the feed's highlights. **News**: the latest headlines.
+
+Each card's link on the right (**Agents tab ›**, **Feed tab ›** and so on) opens that sidebar tab. A card with nothing to show says why in one line, and Feed and News have **Set up in Settings** until their sources are set. Home asks the Core and reads the feed at most every 30 seconds and fetches headlines at most every 10 minutes; ⟳ asks again now. ⚙ opens **Settings › Start and new tab**, which turns each section on or off.
+
 ## 🌐 Browser
 
 - Tabs, back, forward, reload, a context menu, and ↗ to open the page in your default browser.
@@ -43,7 +58,7 @@
 - Web addresses in the output (`http(s)://…`, `localhost:3000`) open as a tab on click.
 - Ctrl+C copies a selection and Ctrl+V pastes. Right-click copies a selection. With nothing selected it opens a menu instead of pasting: **Paste** shows the clipboard's first line and how many lines it has (each one runs as a command), and pastes only when you click it. **Select all** and **Clear** are there too.
 - **Ctrl+`** shows or hides the panel, **Ctrl+Shift+`** opens a new terminal.
-- Ctrl+L and Ctrl+R stay with PowerShell while the terminal has focus, and so does every other Ctrl+letter key (Ctrl+K, Ctrl+B, Ctrl+T, Ctrl+W…), for the shell and the programs in it. Houston's other shortcuts work from a terminal too: Ctrl+` and Ctrl+Shift+`, Stop All's Ctrl+Shift+Backspace, Ctrl+Tab and Ctrl+1 to 9, Ctrl+, and Ctrl+Shift+F, L, T and I (`appKey()` in `src/shared/menu.js`).
+- Ctrl+L and Ctrl+R stay with PowerShell while the terminal has focus, and so does every other Ctrl+letter key (Ctrl+B, Ctrl+W…), for the shell and the programs in it, except Ctrl+K (the command palette) and Ctrl+T (Home). Houston's other shortcuts work from a terminal too: Ctrl+` and Ctrl+Shift+`, Stop All's Ctrl+Shift+Backspace, Ctrl+Tab and Ctrl+1 to 9, Ctrl+, and Ctrl+Shift+F, L, T and I (`appKey()` in `src/shared/menu.js`).
 
 ## 🧭 Workspaces
 
@@ -88,13 +103,11 @@ A profile keeps one workstream apart from another: its own agent identities, MCP
 
 The **News** tab lists headlines from the sources in `settings.json`'s `newsSources` ([setup.md](setup.md#settings)), newest first, each link once. A source can be an RSS or Atom feed, a Markdown page on the web, or a local `.md` file such as a weekly AI digest or a bookmarks note: every `[title](https://…)` link in it becomes a headline, and a `## 2026-10-30` heading dates the links under it. Click a headline to open it in a tab (Ctrl+click or middle-click for a background tab). The sources are fetched when you first open the tab and again on **Refresh**; one that fails says why at the top while the rest still show. With no sources yet, **Set up in Settings** opens Settings at Sources, where they're added.
 
-## 🗞️ Feed and the start page
+## 🗞️ Feed
 
 The **Feed** tab reads one local `index.json`, the file settings.json's `feedIndex` names ([setup.md](setup.md#settings)), which a scheduled job writes. It shows what you bookmarked first, then each category with its definition (what belongs in it) and its items, newest first. With no index file set, **Set up in Settings** opens Settings at Sources. Click an item to open it; ☆ bookmarks it for this profile. An item that names an MCP server has **Add as discovered**: the Core registers it from the command in the file, and nothing runs until you install and pin it in Integrations.
 
-The **start page** opens when Houston starts with no tabs to bring back, or from **Start page** in the Feed tab. Its four cards: advisories in the feed for tools installed here (this profile's MCP servers and skills, Claude Code and Codex, local model runtimes), worst first; approval cards waiting for you; the scheduled runs since 6 pm the day before, and how each ended; and the feed's highlights. **Settings › Start and new tab** turns each card on or off.
-
-A **new tab** (Ctrl+T or ＋) shows **⚙ Settings**, which opens Settings at Start and new tab, then your links: Project Hub and the Chrome Web Store until you set your own there, up to twelve.
+Advisories count for what's installed here: this profile's MCP servers and skills, Claude Code and Codex, and local model runtimes. **Home** in the Feed tab opens [Home](#-home), whose Feed card shows those advisories and the feed's highlights.
 
 ## 🌿 Git
 
@@ -160,7 +173,7 @@ The **Logs** tab is the Core's audit log: what each agent identity did and what 
 
 | Section | What you change there |
 |:---|:---|
-| Start and new tab | Whether Houston opens with the last session's tabs or the start page; which of the start page's four cards it shows; the links on a new tab (saved, they show on the next new tab at once) |
+| Start and new tab | Whether Houston opens with the last session's tabs or Home; which of Home's sections it shows; Home's links (saved, they show at once) |
 | General | Close to tray; the theme (follow Windows, light or dark), which switches the window, its own pages and what web pages are told at once; whether the sidebar's tabs show icons, names or both; and whether the menu bar shows when Alt is pressed, always or never (applies at once) |
 | Browser | Ad blocking (applies at once) |
 | Files | Dot-folders first in the Files tree (`.claude`, `.github` and dot-files at the top of their folder, or after the rest); **Clear Recent**; **Reset panel sizes** for the sidebar, chat pane and terminal panel |

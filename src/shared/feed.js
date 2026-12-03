@@ -1,9 +1,9 @@
-// The Feed and the start page (H6). The feed is a local index.json that a scheduled job writes
+// The Feed and Home's feed card (H6). The feed is a local index.json that a scheduled job writes
 // (settings.json `feedIndex`): categories, each with the definition of what belongs in it, and
 // items. Houston only reads it. An item can be bookmarked, and an item that names an MCP server
 // can be added to the Core as *discovered*: registered, nothing run (installing and pinning stay
 // the operator's steps in the Integrations tab). An item with an advisory names the tool it's
-// about; the start page shows the advisories for tools installed here. Pure; main.js reads files.
+// about; Home shows the advisories for tools installed here. Pure; main.js reads files.
 //
 // index.json:
 //   { "generated": "<ISO time>",
@@ -98,55 +98,3 @@ export function advisoriesFor(feed, installed) {
 
 /** Toggle one id in the bookmark list. @param {string[]} list @param {string} id */
 export const toggleBookmark = (list, id) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
-
-/** The start page's cards, in the order they show: id and title. Settings › Start and new tab turns each on or off. */
-export const START_CARDS = /** @type {const} */ ([
-  ['advisories', 'Advisories for installed tools'],
-  ['approvals', 'Approvals waiting'],
-  ['runs', 'Overnight runs'],
-  ['highlights', 'Feed highlights'],
-]);
-
-/** @param {unknown} s */
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-
-/**
- * The start page's body: the cards `cards` names (every one when it's left out), in START_CARDS'
- * order. Script-free, like every acc:// page; links open as tabs.
- * @param {{
- *   runs: { identity: string, grant: string, startedAt: string, status: string, end: string | null }[] | null,
- *   approvals: { id: string, identity: string, action: string, resource: string }[] | null,
- *   highlights: Item[] | null, advisories: Item[] | null, feedError: string | null, since: string, core: string | null,
- *   cards?: string[],
- * }} d core: why the Core's cards are empty (it isn't running), or null
- */
-export function startBody(d) {
-  const card = (/** @type {string} */ title, /** @type {string} */ body) => `<section class="card"><h2>${esc(title)}</h2>${body}</section>`;
-  const none = (/** @type {string} */ t) => `<p class="note">${esc(t)}</p>`;
-  const list = (/** @type {string[]} */ rows) => `<ul>${rows.join('')}</ul>`;
-  const link = (/** @type {Item} */ i) => `<a href="${esc(i.url)}">${esc(i.title)}</a>`;
-  const since = new Date(d.since).toLocaleString();
-
-  const runs = d.core ? none(d.core) : !d.runs?.length ? none(`No scheduled runs since ${since}.`)
-    : list(d.runs.map((r) => `<li class="${r.status === 'ok' ? 'ok' : r.status === 'running' ? '' : 'bad'}"><b>${esc(r.grant)}</b> as <code>${esc(r.identity)}</code> · ${esc(new Date(r.startedAt).toLocaleString())} · ${esc(r.status === 'running' ? 'running now' : r.status === 'ok' ? 'finished' : `failed (${r.end ?? 'unknown'})`)}</li>`));
-  const approvals = d.core ? none(d.core) : !d.approvals?.length ? none('Nothing is waiting for you.')
-    : list(d.approvals.map((a) => `<li><code>${esc(a.identity)}</code> asks to <b>${esc(a.action)}</b> ${esc(a.resource)}</li>`)) + none('Answer them on the cards in the window.');
-  const highlights = d.feedError ? none(d.feedError) : !d.highlights?.length ? none('Nothing highlighted in the feed.')
-    : list(d.highlights.map((i) => `<li>${link(i)}${i.summary ? ` <span class="note">${esc(i.summary)}</span>` : ''}</li>`));
-  const advisories = d.feedError ? none(d.feedError) : !d.advisories?.length ? none('No advisories for anything installed here.')
-    : list(d.advisories.map((i) => `<li class="adv ${esc(i.advisory?.severity)}"><b>${esc(i.advisory?.tool)}</b> · ${esc(i.advisory?.severity)} · ${link(i)}${i.advisory?.summary ? ` <span class="note">${esc(i.advisory.summary)}</span>` : ''}</li>`));
-  /** @type {Record<string, string>} */
-  const bodies = {
-    advisories: card('Advisories for installed tools', advisories),
-    approvals: card('Approvals waiting', approvals),
-    runs: card(`Overnight runs (since ${since})`, runs),
-    highlights: card('Feed highlights', highlights),
-  };
-  const on = d.cards ?? START_CARDS.map(([id]) => id);
-  const shown = START_CARDS.filter(([id]) => on.includes(id)).map(([id]) => bodies[id]);
-  return `<style>.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.card{border:1px solid #8884;border-radius:8px;padding:4px 16px 12px}.card h2{font-size:1.05em}.card li.bad,.card li.adv.high,.card li.adv.critical{color:#e5534b}.card ul{padding-left:18px}</style>
-<h1>Start</h1>
-${shown.length ? `<div class="cards">
-${shown.join('\n')}
-</div>` : none('Every card is turned off. Turn them on in Settings › Start and new tab.')}`;
-}

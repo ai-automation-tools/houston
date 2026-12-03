@@ -50,6 +50,11 @@ contextBridge.exposeInMainWorld('acc', {
     discover: invoke('feed:discover'),
   },
 
+  /** Home's runs since 6 pm yesterday, advisories and feed highlights (read-only). */
+  home: {
+    info: invoke('home:info'),
+  },
+
   tabs: {
     create: invoke('tabs:create'),
     activate: invoke('tabs:activate'),

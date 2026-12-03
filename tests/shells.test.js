@@ -50,18 +50,20 @@ test('pasteLabel previews the first line, clipped, with the line count, and noth
   for (const empty of ['', '  ', '\r\n\n', undefined]) assert.equal(pasteLabel(/** @type {any} */ (empty)), '');
 });
 
-test('appKey passes the app menu Ctrl shortcuts through a terminal and leaves Ctrl+letter to the shell', () => {
+test('appKey passes the app menu Ctrl shortcuts through a terminal and leaves the other Ctrl+letter keys to the shell', () => {
   const key = (code, mods = {}) => appKey({ ctrlKey: true, shiftKey: false, altKey: false, metaKey: false, code, ...mods });
   // Toggle and new terminal, Stop All, tab switching, Settings, and the Ctrl+Shift ones.
   assert.ok(key('Backquote'));
   assert.ok(key('Backquote', { shiftKey: true }));
   assert.ok(key('Backspace', { shiftKey: true }));
   for (const code of ['Tab', 'Comma', 'Digit1', 'Digit9']) assert.ok(key(code), code);
+  // The palette and a new tab (Home), from anywhere.
+  for (const code of ['KeyK', 'KeyT']) assert.ok(key(code), code);
   assert.ok(key('Tab', { shiftKey: true }));
   for (const code of ['KeyF', 'KeyL', 'KeyT', 'KeyI']) assert.ok(key(code, { shiftKey: true }), code);
   // The shell's own: copy and paste stay with the terminal's handler, Ctrl+L and Ctrl+R with
   // PowerShell, plain Ctrl+letter with readline and TUIs, and Ctrl+Backspace deletes a word.
-  for (const code of ['KeyC', 'KeyV', 'KeyL', 'KeyR', 'KeyK', 'KeyB', 'KeyT', 'KeyW', 'KeyF', 'Backspace', 'Digit0', 'Minus', 'Equal']) {
+  for (const code of ['KeyC', 'KeyV', 'KeyL', 'KeyR', 'KeyB', 'KeyW', 'KeyF', 'Backspace', 'Digit0', 'Minus', 'Equal']) {
     assert.equal(key(code), false, code);
   }
   // Not a Ctrl chord, or one with Alt or Win as well.

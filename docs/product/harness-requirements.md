@@ -116,7 +116,7 @@ Precedence: global deny, then any explicit deny, then the narrowest matching all
 | SET-03 | Custom themes | Could | Later | CSS variables |
 | SET-04 | Custom folder icons | Could | Next | Project Hub already stores them |
 | SET-05 | Customisable buttons and tabs | Could | Later | Extends quick links |
-| SET-06 | Customisable home page | Should | Start page with fixed cards built (H6); reorder and hide Next | Cards the operator can reorder or hide |
+| SET-06 | Customisable home page | Should | Home (2026-12-03) replaced the start page: one page for start and new tab, each section hidden or shown in Settings; reordering Next | Cards the operator can reorder or hide |
 | SET-07 | Clear scoping rules | Must | MVP; built (H2) | The scope table above, shown beside each setting |
 
 ### Logging
