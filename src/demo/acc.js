@@ -13,7 +13,7 @@ import { HOME_SECTIONS, homeHighlights, homeSince } from '../shared/home.js';
 import { trayItem } from '../shared/chat.js';
 import { chatRow, coreRow, cronsoleRow, hubRow, mcpRow, shellRows } from '../shared/connections.js';
 import { demoHarness } from './harness.js';
-import { PANE_ROWS, prefChange } from '../shared/prefs.js';
+import { PANE_ROWS, TERM_DEFAULTS, prefChange } from '../shared/prefs.js';
 import { hubFolderChange, scanDepthChange } from '../shared/hubsettings.js';
 import { searchConversations } from '../shared/conversations.js';
 import { Activity, activityRows } from '../shared/activity.js';
@@ -352,7 +352,7 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
   const demoTheme = /** @type {any} */ (globalThis).houstonDemoTheme;
   /** The Settings pane's made-up preferences (prefs below). */
   const prefs = {
-    closeToTray: true, adBlock: true, theme: demoTheme?.get() ?? 'system', startTab: 'restore', startTerminal: true, defaultShell: 'pwsh', tabLabels: 'both', menuBar: 'alt', dotsFirst: false, homeSections: HOME_SECTIONS.map(([id]) => id), shells: SHELLS,
+    closeToTray: true, adBlock: true, theme: demoTheme?.get() ?? 'system', startTab: 'restore', startTerminal: true, defaultShell: 'pwsh', tabLabels: 'both', menuBar: 'alt', dotsFirst: false, homeSections: HOME_SECTIONS.map(([id]) => id), ...TERM_DEFAULTS, shells: SHELLS,
     terminalFolder: '', terminalFolders: [{ name: 'Projects', dir: 'D:/work/projects' }, { name: 'Notes', dir: 'D:/work/notes' }], home: 'C:\\Users\\dev',
     hubUrl: '', hubDefault: 'http://127.0.0.1:4273', hubFromEnv: false, hubNow: 'http://127.0.0.1:4273',
     quickLinks: [{ label: 'Project Hub demo', url: 'https://project-hub.ai-automation-tools.dev' }],

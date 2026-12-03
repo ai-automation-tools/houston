@@ -15,10 +15,23 @@ export const START_TABS = /** @type {const} */ (['restore', 'start']);
 export const TAB_LABELS = /** @type {const} */ (['icons', 'names', 'both']);
 /** The window's menu bar: shown while Alt is held (Windows' usual for a hidden menu), always, or never. */
 export const MENU_BARS = /** @type {const} */ (['alt', 'always', 'never']);
+/**
+ * Settings › Terminal. Right-click with nothing selected: a menu that shows what would be
+ * pasted; paste at once (Windows Terminal's way), still asking before several lines when
+ * termConfirmPaste says to; or paste at once and never ask.
+ */
+export const TERM_RIGHT_CLICKS = /** @type {const} */ (['menu', 'paste', 'paste-now']);
+export const TERM_CURSORS = /** @type {const} */ (['block', 'bar', 'underline']);
+export const TERM_FONT_SIZES = [10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24];
+export const TERM_SCROLLBACKS = [1000, 5000, 10000, 50000];
+/** The terminal's preferences as they are before Settings changes one. */
+export const TERM_DEFAULTS = Object.freeze({ termRightClick: 'menu', termCopyOnSelect: false, termConfirmPaste: true, termFontSize: 13, termCursor: 'block', termCursorBlink: true, termScrollback: 5000 });
+
 /** The rows of scopes.js's controls() that the pane edits, so its read-only list leaves them out. */
 export const PANE_ROWS = new Set(['Close to tray', 'Ad blocking', 'Project Hub', 'Quick links', 'News sources', 'Feed index']);
 
-/** @typedef {{ theme: typeof THEMES[number], startTab: typeof START_TABS[number], startTerminal: boolean, defaultShell: string, tabLabels: typeof TAB_LABELS[number], menuBar: typeof MENU_BARS[number], terminalFolder: string, dotsFirst: boolean, homeSections: string[] }} LayoutPrefs */
+/** @typedef {{ termRightClick: typeof TERM_RIGHT_CLICKS[number], termCopyOnSelect: boolean, termConfirmPaste: boolean, termFontSize: number, termCursor: typeof TERM_CURSORS[number], termCursorBlink: boolean, termScrollback: number }} TermPrefs */
+/** @typedef {{ theme: typeof THEMES[number], startTab: typeof START_TABS[number], startTerminal: boolean, defaultShell: string, tabLabels: typeof TAB_LABELS[number], menuBar: typeof MENU_BARS[number], terminalFolder: string, dotsFirst: boolean, homeSections: string[] } & TermPrefs} LayoutPrefs */
 
 /**
  * layout.json's preference keys, each checked on read, so a hand-edited file can't break the app.
@@ -37,7 +50,22 @@ export function layoutPrefs(d) {
     dotsFirst: d.dotsFirst === true,
     // Every section unless a list was saved; an empty list (all turned off) stays empty.
     homeSections: Array.isArray(d.homeSections) ? SECTION_IDS.filter((id) => d.homeSections.includes(id)) : [...SECTION_IDS],
+    termRightClick: TERM_RIGHT_CLICKS.includes(d.termRightClick) ? d.termRightClick : TERM_DEFAULTS.termRightClick,
+    termCopyOnSelect: d.termCopyOnSelect === true,
+    termConfirmPaste: d.termConfirmPaste !== false,
+    termFontSize: TERM_FONT_SIZES.includes(d.termFontSize) ? d.termFontSize : TERM_DEFAULTS.termFontSize,
+    termCursor: TERM_CURSORS.includes(d.termCursor) ? d.termCursor : TERM_DEFAULTS.termCursor,
+    termCursorBlink: d.termCursorBlink !== false,
+    termScrollback: TERM_SCROLLBACKS.includes(d.termScrollback) ? d.termScrollback : TERM_DEFAULTS.termScrollback,
   };
+}
+
+/**
+ * The xterm.js options Settings › Terminal sets, for a new terminal and for open ones.
+ * @param {TermPrefs} p
+ */
+export function termOptions(p) {
+  return { fontSize: p.termFontSize, cursorStyle: p.termCursor, cursorBlink: p.termCursorBlink, scrollback: p.termScrollback };
 }
 
 /**
@@ -98,6 +126,9 @@ export function prefChange(key, value, ctx) {
     case 'adBlock':
     case 'startTerminal':
     case 'dotsFirst':
+    case 'termCopyOnSelect':
+    case 'termConfirmPaste':
+    case 'termCursorBlink':
       if (typeof value !== 'boolean') throw new Error('Expected on or off');
       return layout(value);
     case 'theme':
@@ -118,6 +149,20 @@ export function prefChange(key, value, ctx) {
       const f = folderPath(value);
       if (!f) throw new Error('An absolute folder path on this machine, like D:\\Projects');
       return layout(f);
+    }
+    case 'termRightClick':
+      if (!TERM_RIGHT_CLICKS.includes(/** @type {any} */ (value))) throw new Error(`Right-click is one of ${TERM_RIGHT_CLICKS.join(', ')}`);
+      return layout(value);
+    case 'termCursor':
+      if (!TERM_CURSORS.includes(/** @type {any} */ (value))) throw new Error(`The cursor is one of ${TERM_CURSORS.join(', ')}`);
+      return layout(value);
+    case 'termFontSize':
+    case 'termScrollback': {
+      // The pane's lists send their choice as text.
+      const n = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+      const ok = key === 'termFontSize' ? TERM_FONT_SIZES : TERM_SCROLLBACKS;
+      if (typeof n !== 'number' || !ok.includes(n)) throw new Error(`One of ${ok.join(', ')}`);
+      return layout(n);
     }
     case 'homeSections':
       if (!Array.isArray(value) || value.some((v) => !SECTION_IDS.includes(v)) || new Set(value).size !== value.length) {

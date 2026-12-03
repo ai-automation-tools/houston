@@ -48,6 +48,15 @@ export function menuItems(value) {
 }
 
 /**
+ * How many lines a paste would type, a trailing line break left out: each but the last is a
+ * command the shell runs on its own, which is why Settings › Terminal can ask first.
+ * @param {string} text
+ */
+export function pasteLines(text) {
+  return String(text || '').replace(/(\r\n|\r|\n)+$/, '').split(/\r\n|\r|\n/).length;
+}
+
+/**
  * The terminal's Paste item, showing what would go in: the first line, clipped, and how
  * many lines (each one a command the shell runs). '' when there's nothing to paste.
  * @param {string} text

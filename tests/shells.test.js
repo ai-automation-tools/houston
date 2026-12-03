@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pickShell, shellProfiles } from '../src/shared/shells.js';
-import { appKey, menuItems, pasteLabel } from '../src/shared/menu.js';
+import { appKey, menuItems, pasteLabel, pasteLines } from '../src/shared/menu.js';
 
 const env = { ProgramFiles: 'C:\\Program Files', SystemRoot: 'C:\\Windows', LOCALAPPDATA: 'C:\\Users\\dev\\AppData\\Local' };
 
@@ -70,4 +70,12 @@ test('appKey passes the app menu Ctrl shortcuts through a terminal and leaves th
   assert.equal(key('Backquote', { ctrlKey: false }), false);
   assert.equal(key('Backquote', { altKey: true }), false);
   assert.equal(key('Backquote', { metaKey: true }), false);
+});
+
+test('pasteLines counts the commands a paste would type, a trailing line break left out', () => {
+  assert.equal(pasteLines('Get-ChildItem'), 1);
+  assert.equal(pasteLines('Get-ChildItem' + String.fromCharCode(13, 10)), 1);
+  assert.equal(pasteLines(['cd D:', 'npm test', 'git push'].join(String.fromCharCode(10))), 3);
+  assert.equal(pasteLines(['a', 'b'].join(String.fromCharCode(13))), 2);
+  assert.equal(pasteLines(''), 1);
 });

@@ -4,7 +4,8 @@ import { Terminal } from './vendor/xterm/lib/xterm.mjs';
 import { FitAddon } from './vendor/addon-fit/lib/addon-fit.mjs';
 import { SearchAddon } from './vendor/addon-search/lib/addon-search.mjs';
 import { findLinks } from './shared/links.js';
-import { appKey, pasteLabel } from './shared/menu.js';
+import { appKey, pasteLabel, pasteLines } from './shared/menu.js';
+import { TERM_DEFAULTS, termOptions } from './shared/prefs.js';
 
 const THEME = {
   background: '#0b0d10', foreground: '#e4e4e7', cursor: '#38bdf8', selectionBackground: '#38bdf855',
@@ -21,9 +22,14 @@ const FIND_DECOR = {
 /** @typedef {{ id: number, term: Terminal, fit: FitAddon, search: SearchAddon, pane: HTMLElement, tab: HTMLElement, exited: boolean, powershell: boolean, ws: string }} Session */
 
 export class TerminalPanel {
-  /** @param {{ host: HTMLElement, tabs: HTMLElement, api: any, openLink: (url: string) => void }} opts */
-  constructor({ host, tabs, api, openLink }) {
+  /**
+   * @param {{ host: HTMLElement, tabs: HTMLElement, api: any, openLink: (url: string) => void, prefs?: import('./shared/prefs.js').TermPrefs }} opts
+   *   prefs: Settings › Terminal as the window started; setPrefs() takes a change
+   */
+  constructor({ host, tabs, api, openLink, prefs }) {
     this.host = host;
+    /** @type {import('./shared/prefs.js').TermPrefs} */
+    this.prefs = { ...TERM_DEFAULTS, ...prefs };
     this.openLink = openLink;
     this.tabsEl = tabs;
     this.api = api;
@@ -69,9 +75,7 @@ export class TerminalPanel {
   mount() {
     const term = new Terminal({
       fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, monospace',
-      fontSize: 13,
-      cursorBlink: true,
-      scrollback: 5000,
+      ...termOptions(this.prefs),
       // The search addon's match highlights and count use registerDecoration, still a proposed API in xterm 6.
       allowProposedApi: true,
       theme: THEME,
@@ -121,11 +125,29 @@ export class TerminalPanel {
         /** @type {HTMLElement} */ (tab.querySelector('.title')).textContent = title.split(/[\\/]/).pop() || title;
       });
     }
-    const paste = (/** @type {string} */ text) => this.api.term.write(id, text);
+    // xterm's own paste, as Windows Terminal does: line breaks become Enter, and the text is
+    // wrapped as a bracketed paste when the shell asked for that. Written raw, a line feed
+    // reached PSReadLine as Ctrl+Enter (insert a line above), so lines came out reversed.
+    const paste = (/** @type {string} */ text) => term.paste(text);
+    // Each line but the last runs as its own command, so with Settings › Terminal's
+    // "Ask before pasting more than one line" a menu shows what would go in first.
+    const pasteOrAsk = async (/** @type {string} */ text) => {
+      if (!text) return;
+      if (this.prefs.termConfirmPaste && pasteLines(text) > 1) {
+        const label = pasteLabel(text);
+        if (label && (await this.api.menu([{ id: 'paste', label }])) === 'paste') paste(text);
+      } else paste(text);
+      term.focus();
+    };
     // The app menu's own shortcuts (Ctrl+`, Stop All…) pass through to it untouched.
-    term.attachCustomKeyEventHandler((e) => !appKey(e) && clipboardKeys(e, term, paste));
-    // Right-click copies the selection if there is one. With none it never pastes on its own:
-    // a stray click would run whatever the clipboard holds. A menu shows what would go in first.
+    term.attachCustomKeyEventHandler((e) => !appKey(e) && clipboardKeys(e, term, pasteOrAsk));
+    term.onSelectionChange(() => {
+      if (this.prefs.termCopyOnSelect && term.hasSelection()) navigator.clipboard.writeText(term.getSelection()).catch(() => {});
+    });
+    // Right-click copies the selection if there is one. With none, Settings › Terminal says
+    // whether it shows a menu that names what would go in (the default, so a stray click
+    // can't run what the clipboard holds), pastes (asking first before several lines if
+    // that's on) or pastes without asking. Shift+right-click always shows the menu.
     pane.addEventListener('contextmenu', async (e) => {
       e.preventDefault();
       if (term.hasSelection()) {
@@ -135,6 +157,13 @@ export class TerminalPanel {
         return;
       }
       const text = await navigator.clipboard.readText().catch(() => '');
+      if (this.prefs.termRightClick !== 'menu' && !e.shiftKey) {
+        if (this.prefs.termRightClick === 'paste-now') {
+          if (text) paste(text);
+          term.focus();
+        } else pasteOrAsk(text);
+        return;
+      }
       const label = pasteLabel(text);
       const picked = await this.api.menu([
         ...(label ? [{ id: 'paste', label }] : []),
@@ -150,6 +179,16 @@ export class TerminalPanel {
     this.sessions.set(id, { id, term, fit, search, pane, tab, exited: false, powershell: Boolean(info.powershell), ws: String(info.ws || '') });
     this.activate(id);
     return id;
+  }
+
+  /**
+   * Settings › Terminal changed: every open terminal takes it now, new ones when they open.
+   * @param {import('./shared/prefs.js').TermPrefs} prefs
+   */
+  setPrefs(prefs) {
+    this.prefs = { ...TERM_DEFAULTS, ...prefs };
+    for (const s of this.sessions.values()) Object.assign(s.term.options, termOptions(this.prefs));
+    this.fitActive();
   }
 
   /** @param {number | null} id null shows none */

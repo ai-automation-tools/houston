@@ -54,11 +54,12 @@ Each card's link on the right (**Agents tab ›**, **Feed tab ›** and so on) o
 ## 💻 Terminals
 
 - PowerShell 7 in tabs along the bottom. The ⌄ next to ＋ opens Windows PowerShell, Command Prompt or Git Bash instead.
-- A new terminal starts in the first folder in the sidebar's Files tree (for a group like **Projects**, the folder its projects share). **Settings › Startup › Terminals open in** picks another of the tree's top-level folders or your home folder. A workspace with its own folder opens its terminals there instead.
+- A new terminal starts in the first folder in the sidebar's Files tree (for a group like **Projects**, the folder its projects share). **Settings › Terminal › Terminals open in** picks another of the tree's top-level folders or your home folder. A workspace with its own folder opens its terminals there instead.
 - When Houston starts, it reopens the terminals you had, each in the folder it opened in. A terminal that opened in the default folder reopens in whatever the default is then, so changing **Terminals open in** also moves the one Houston starts with.
 - "Terminal here" on any sidebar folder opens one there.
 - Web addresses in the output (`http(s)://…`, `localhost:3000`) open as a tab on click.
 - Ctrl+C copies a selection and Ctrl+V pastes. Right-click copies a selection. With nothing selected it opens a menu instead of pasting: **Paste** shows the clipboard's first line and how many lines it has (each one runs as a command), and pastes only when you click it. **Select all** and **Clear** are there too.
+- **Settings › Terminal** changes that: right-click can paste straight away, either asking before more than one line or (**Paste without asking**) never; Shift+right-click still opens the menu. Selecting text can copy it, and a paste of more than one line by Ctrl+V asks first unless you turn that off. Font size, cursor shape, blinking and scrollback are there too, and apply to open terminals at once.
 - **Ctrl+`** shows or hides the panel, **Ctrl+Shift+`** opens a new terminal.
 - Ctrl+L and Ctrl+R stay with PowerShell while the terminal has focus, and so does every other Ctrl+letter key (Ctrl+B, Ctrl+W…), for the shell and the programs in it, except Ctrl+K (the command palette) and Ctrl+T (Home). Houston's other shortcuts work from a terminal too: Ctrl+` and Ctrl+Shift+`, Stop All's Ctrl+Shift+Backspace, Ctrl+Tab and Ctrl+1 to 9, Ctrl+, and Ctrl+Shift+F, L, T and I (`appKey()` in `src/shared/menu.js`).
 
@@ -179,7 +180,7 @@ The **Logs** tab is the Core's audit log: what each agent identity did and what 
 | General | Close to tray; the theme (follow Windows, light or dark), which switches the window, its own pages and what web pages are told at once; whether the sidebar's tabs show icons, names or both; and whether the menu bar shows when Alt is pressed, always or never (applies at once) |
 | Browser | Ad blocking (applies at once) |
 | Files | Dot-folders first in the Files tree (`.claude`, `.github` and dot-files at the top of their folder, or after the rest); **Clear Recent**; **Reset panel sizes** for the sidebar, chat pane and terminal panel |
-| Startup | Whether the terminal panel opens; the folder a new terminal starts in (the sidebar's first folder, another top-level folder, or home); the shell a new terminal runs |
+| Terminal | Whether the terminal panel opens at start; the folder a new terminal starts in (the sidebar's first folder, another top-level folder, or home); the shell a new terminal runs; what right-click does with nothing selected (a menu, paste, or paste without asking); copy on select; asking before a paste of more than one line; font size, cursor shape and blink, and scrollback |
 | Sources | Project Hub's address (applies after a restart, which the pane offers); News sources; the Feed's `index.json` |
 | Project Hub | Project Hub's own settings, read from Hub when the pane opens and saved by Hub in its `hub.config.json`: the **folders** it shows next to your projects (add one by its path, with an optional name, or remove one; nothing on disk moves) and its **scan depth**, 1 to 32 levels, for every workspace or one of its own. Hub rescans after a change and the Files tree follows. A folder full of images asks first, with **Add anyway**. Only a folder on this machine: never a network path or a whole drive |
 | Agents and security | Nothing: the controls the Core enforces, read-only, each with where it's set |
