@@ -16,7 +16,7 @@ import { describeAsk, secondsLeft } from './shared/approvals.js';
 import { createPrefs } from './prefs.js';
 import { createHome } from './home.js';
 import { HEALTH_URL } from './shared/health.js';
-import { profileMenu } from './shared/profiles.js';
+import { profileRows } from './shared/profiles.js';
 
 /** @type {any} */
 const api = /** @type {any} */ (window).acc;
@@ -655,35 +655,112 @@ async function showSpace(w) {
   space = w;
   const cur = w.list.find((x) => x.id === w.active);
   spaceBtn.textContent = `🧭 ${profileName && profileName !== 'Default' ? `${profileName} · ` : ''}${cur && w.active !== 'default' ? cur.name : 'Houston'}`;
-  spaceBtn.title = `Workspace: ${cur?.name || 'Default'}${w.folder ? ` (${w.folder})` : ''}. Click to switch; right-click a folder in Files to add one.`;
+  spaceBtn.title = `Workspace: ${cur?.name || 'Default'}${w.folder ? ` (${w.folder})` : ''}. Click to switch, add or remove a workspace.`;
   sidebar.setRoot(cur?.hubId || '');
   terminals.showWorkspace(w.active);
-  home.workspacesChanged();
+  home.workspaceChanged();
   if (w.live || !layout.terminalOpen) return;
   for (const dir of w.terminals.length ? w.terminals : [w.folder]) await openTerminal(dir || undefined);
 }
 api.workspace.onChanged((/** @type {SpaceInfo} */ w) => showSpace(w));
 
-spaceBtn.addEventListener('click', async () => {
-  const cur = space.list.find((x) => x.id === space.active);
-  // Profiles first (H5): the Core's list, the active one checked. Picking another restarts Houston in it.
-  const prof = await api.profile.info().catch(() => null);
-  const picked = await api.menu([
-    ...(prof ? [...profileMenu(prof.list, prof.active), '-'] : []),
-    ...space.list.map((w) => ({ id: `go:${w.id}`, label: `${w.id === space.active ? '✓ ' : '    '}${w.name}` })),
-    '-',
-    ...(cur && cur.id !== 'default' ? [{ id: 'remove', label: `Remove "${cur.name}" (its folder stays)` }] : []),
-    { id: 'add', label: 'Add a workspace: right-click a folder in Files…' },
-  ]);
-  try {
-    if (picked?.startsWith('go:')) await api.workspace.switch(picked.slice(3));
-    if (picked === 'remove') await api.workspace.remove(space.active);
-    if (picked === 'add') sidebar.show('files');
-    if (picked?.startsWith('profile:')) await api.profile.switch(picked.slice(8));
-    if (picked === 'profile-new') toast('Make a profile with npm run ctl -- profile.create id=<id> displayName=<name>, then pick it here.');
-  } catch (err) {
-    toast(errText(err));
+// The 🧭 menu: a popover under the button (the button opens and closes it; Esc or a click
+// outside closes it). Workspaces with their folders, Add, then the profiles when there's more
+// than one. The browser pane is a view above the shell, so it's hidden while the menu shows.
+const spaceMenu = $('space-menu');
+
+/** @param {string} tag @param {string} [cls] @param {string} [text] */
+const mk = (tag, cls = '', text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
+
+/**
+ * A menu row: a dot, a name over a muted line, and something on the right.
+ * @param {{ dot: string, name: string, sub: string, title?: string, right?: HTMLElement | null, onPick?: (() => unknown) | null }} r
+ */
+function menuRow(r) {
+  const row = mk('div', 'sm-row');
+  const b = mk('button', 'sm-item');
+  b.title = r.title || '';
+  const text = mk('span', 'sm-text');
+  text.append(mk('span', 'sm-name', r.name), mk('span', 'sm-sub', r.sub));
+  b.append(mk('span', `home-dot ${r.dot}`), text);
+  if (r.onPick) b.addEventListener('click', () => { spaceMenu.hidePopover(); menuDo(/** @type {() => unknown} */ (r.onPick)); });
+  else b.classList.add('current');
+  row.append(b);
+  if (r.right) row.append(r.right);
+  return row;
+}
+
+/** @param {() => unknown} fn */
+async function menuDo(fn) {
+  try { await fn(); } catch (err) { toast(errText(err)); }
+}
+
+/** @param {Awaited<ReturnType<typeof api.profile.info>> | null} prof */
+function renderSpaceMenu(prof) {
+  const head = mk('div', 'sm-head');
+  head.append(mk('span', '', 'Workspaces'), mk('span', 'sm-count', String(space.list.length)));
+  const list = space.list.map((w) => {
+    const current = w.id === space.active;
+    let right = null;
+    if (current) right = mk('span', 'sm-pill', 'current');
+    if (w.id !== 'default') {
+      // Remove takes two clicks: the first arms it. The folder is never touched.
+      const x = mk('button', 'sm-x', '×');
+      x.title = `Remove ${w.name} from Houston (the folder stays)`;
+      x.addEventListener('click', () => {
+        if (!x.classList.contains('armed')) { x.classList.add('armed'); x.textContent = 'Remove'; return; }
+        spaceMenu.hidePopover();
+        menuDo(() => api.workspace.remove(w.id));
+      });
+      const wrap = mk('span', 'sm-right');
+      wrap.append(...(right ? [right] : []), x);
+      right = wrap;
+    }
+    return menuRow({
+      dot: current ? 'ok' : '', name: w.name, sub: w.folder || 'All of Project Hub', title: w.folder,
+      right, onPick: current ? null : () => api.workspace.switch(w.id),
+    });
+  });
+  const add = mk('button', 'sm-add');
+  add.append(mk('span', 'sm-plus', '＋'), mk('span', '', 'Add a workspace…'));
+  add.title = 'Pick a folder to open as a workspace';
+  add.addEventListener('click', () => { spaceMenu.hidePopover(); menuDo(() => sidebar.pickWorkspace()); });
+  const parts = [head, ...list, add];
+  // Profiles (H5): only worth listing when there's another to switch to; switching restarts Houston.
+  const profs = prof ? profileRows(prof.list, prof.active) : [];
+  if (profs.length > 1) {
+    const ph = mk('div', 'sm-head');
+    ph.append(mk('span', '', 'Profiles'));
+    parts.push(mk('div', 'sm-sep'), ph, ...profs.map((p) => menuRow({
+      dot: p.active ? 'ok' : '', name: p.name,
+      sub: [p.quarantine ? '🧪 quarantine' : '', p.active ? 'this window' : 'restarts Houston'].filter(Boolean).join(' · '),
+      right: p.active ? mk('span', 'sm-pill', 'current') : null,
+      onPick: p.active ? null : () => api.profile.switch(p.id),
+    })));
   }
+  parts.push(mk('div', 'sm-foot', 'Ctrl+K lists workspaces too'));
+  spaceMenu.replaceChildren(...parts);
+}
+
+let profCache = /** @type {Awaited<ReturnType<typeof api.profile.info>> | null} */ (null);
+spaceMenu.addEventListener('beforetoggle', (/** @type {any} */ e) => {
+  if (e.newState !== 'open') return;
+  renderSpaceMenu(profCache);
+  api.profile.info().then((p) => { profCache = p; if (spaceMenu.matches(':popover-open')) renderSpaceMenu(p); }, () => {});
+});
+spaceMenu.addEventListener('toggle', (/** @type {any} */ e) => {
+  if (e.newState === 'open') {
+    api.tabs.setHidden(true);
+    /** @type {HTMLElement | null} */ (spaceMenu.querySelector('button.sm-item:not(.current), .sm-add'))?.focus();
+  } else if (activeTab !== null) api.tabs.setHidden(false);
+});
+// Up and Down move between the menu's buttons.
+spaceMenu.addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  e.preventDefault();
+  const btns = /** @type {HTMLElement[]} */ ([...spaceMenu.querySelectorAll('button')]);
+  const i = btns.indexOf(/** @type {HTMLElement} */ (document.activeElement));
+  btns[(i + (e.key === 'ArrowDown' ? 1 : -1) + btns.length) % btns.length]?.focus();
 });
 
 // ---- shortcuts and the command palette -------------------------------------------
@@ -808,6 +885,7 @@ const home = createHome({
   // The approval bar sits over the terminal: open it, and Deny takes focus there as always.
   reviewApprovals: () => { if (mainEl.classList.contains('no-terminal')) setTerminalOpen(true); $('approval-deny').focus(); },
   toast,
+  addWorkspace: () => sidebar.pickWorkspace(),
   workspaces: () => space,
   sections: layout.homeSections,
   links: info.quickLinks,

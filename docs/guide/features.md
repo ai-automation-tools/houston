@@ -26,7 +26,7 @@
 - **Needs you** shows only when something waits on you: approvals (**Review** goes to the approval bar, where you answer them), scheduled runs that failed since 6 pm the day before (a click opens the transcript), and high or critical advisories for tools installed here.
 - **Links**: Project Hub and the Chrome Web Store until you set your own, up to twelve. **+ Add a link** opens Settings at Start and new tab.
 - **Continue**: the last eight items from Recent, opened as a click in Recent opens them.
-- **Workspaces**: each one, with the current one marked; a click switches.
+- **Workspaces**: each one, with the current one marked; a click on another switches to it. **Add a workspace ›** opens Windows' folder dialog; the folder you pick becomes a workspace and Houston switches to it.
 - **Agents**: this profile's identities, with **Start** (in the workspace's folder) or **Show** for a running session.
 - **Scheduled runs**: the standing-grant runs since 6 pm the day before, and how each ended; a click opens the transcript.
 - **Feed**: advisories for tools installed here, worst first, then the feed's highlights. **News**: the latest headlines.
@@ -62,8 +62,8 @@ Each card's link on the right (**Agents tab ›**, **Feed tab ›** and so on) o
 
 ## 🧭 Workspaces
 
-- Right-click a folder in Files and pick **Open as workspace**. The Files tree starts there, new terminals open there, and the workspace keeps its own tabs, terminals and chat conversations.
-- The name at the top of the sidebar switches workspaces, or removes one. Removing never touches the folder.
+- Right-click a folder in Files and pick **Open as workspace**, or pick **Add a workspace…** in the 🧭 menu or on Home and choose a folder in Windows' dialog. The Files tree starts there (when the folder is in it), new terminals open there, and the workspace keeps its own tabs, terminals and chat conversations.
+- The name at the top of the sidebar, with a ⌄ after it, opens the workspace menu: every workspace with its folder, the current one marked. Click one to switch, or **＋ Add a workspace…** to pick a folder. To remove one, hover it and click **×**, then **Remove**; the folder is never touched. Esc or a click outside closes the menu. The command palette (Ctrl+K) and Home list workspaces too.
 - A switch closes the tabs and opens the other workspace's. Terminals keep running, hidden. A workspace's saved folders open as fresh shells, so nothing is ever re-run.
 - **Default** is the whole Project Hub tree.
 - Saved in `%APPDATA%\ai-command-center\workspaces.json` (another profile's in its own folder; below).
@@ -72,7 +72,7 @@ Each card's link on the right (**Agents tab ›**, **Feed tab ›** and so on) o
 
 A profile keeps one workstream apart from another: its own agent identities, MCP servers and secrets in the Core, and its own window: settings (`settings.json`, so its Project Hub address, quick links and news sources), workspaces, tabs, recent items, run history, chat conversations, bookmarks source, and browser storage (cookies, sign-ins, cache). Nothing is shared between profiles.
 
-- The top of the **🧭 Houston** menu lists the profiles, with the one this window runs as checked. Picking another restarts Houston in it, so everything loads fresh for that profile; your agent sessions keep running in the Core.
+- When there's more than one profile, the **🧭 Houston** menu lists them under **Profiles**, with the one this window runs as marked **current**. Picking another restarts Houston in it, so everything loads fresh for that profile; your agent sessions keep running in the Core.
 - The 🧭 button shows the profile's name when it isn't **Default**.
 - The Agents, Integrations, Logs and Identity Center views show only this profile's identities, servers, secrets, standing grants and events; **Start** refuses another profile's identity. **Stop All** still stops every session, whatever its profile.
 - Make one with `npm run ctl -- profile.create id=lab displayName=Lab`, then pick it in the menu. Make its agents with `identity.create ... profile=lab` ([core/README.md](../../core/README.md#-profiles)).

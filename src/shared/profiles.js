@@ -30,14 +30,12 @@ export const profileParts = (id) => (id === DEFAULT_PROFILE ? [] : ['profiles', 
 export const browsePartition = (id) => (id === DEFAULT_PROFILE ? 'persist:browse' : `persist:browse-${profileId(id)}`);
 
 /**
- * The profile part of the 🧭 menu: each profile, the active one checked, then how to make one.
- * @param {{ id: string, displayName: string }[]} list the Core's, or just the active one when the Core is down
+ * The profiles the 🧭 menu lists, the active one marked. When the Core is down its list is
+ * empty, and the active one still shows.
+ * @param {{ id: string, displayName: string, preset?: string | null }[]} list
  * @param {string} active
  */
-export function profileMenu(list, active) {
+export function profileRows(list, active) {
   const all = list.some((p) => p.id === active) ? list : [{ id: active, displayName: active }, ...list];
-  return [
-    ...all.map((p) => ({ id: `profile:${p.id}`, label: `${p.id === active ? '✓ ' : '    '}Profile: ${p.displayName}${/** @type {any} */ (p).preset === 'quarantine' ? ' 🧪 quarantine' : ''}${p.id === active ? '' : ' (restarts Houston)'}` })),
-    { id: 'profile-new', label: 'New profile: npm run ctl -- profile.create id=… displayName=… (preset=quarantine to try an untrusted MCP server)' },
-  ];
+  return all.map((p) => ({ id: p.id, name: p.displayName, active: p.id === active, quarantine: p.preset === 'quarantine' }));
 }

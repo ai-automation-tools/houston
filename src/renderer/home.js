@@ -28,6 +28,7 @@ const INFO_TTL = 30_000;
  *   openPalette: () => void,
  *   showPanel: (name: string) => void,
  *   reviewApprovals: () => void,
+ *   addWorkspace: () => void,
  *   toast: (text: string) => void,
  *   workspaces: () => { active: string, list: { id: string, name: string, folder: string }[] },
  *   sections: string[],
@@ -70,7 +71,7 @@ export function createHome(o) {
   /** @type {Record<string, ReturnType<typeof card>>} */
   const cards = {
     recent: card('Continue', ['Recent', () => o.showPanel('recent')]),
-    workspaces: card('Workspaces', ['Add one', () => o.showPanel('files'), 'Right-click a folder in Files and pick Open as workspace']),
+    workspaces: card('Workspaces', ['Add a workspace', () => o.addWorkspace(), 'Pick a folder to open as a workspace']),
     agents: card('Agents', ['Agents tab', () => o.showPanel('agents')]),
     runs: card('Scheduled runs', ['Logs', () => o.showPanel('logs')]),
     feed: card('Feed', ['Feed tab', () => o.showPanel('feed')]),
@@ -134,7 +135,7 @@ export function createHome(o) {
         title: s.folder || 'The whole Project Hub tree',
         open: current ? undefined : () => api.workspace.switch(s.id).catch(fail),
       };
-    }), 'No workspaces yet. Right-click a folder in Files and pick Open as workspace.');
+    }), 'No workspaces yet.');
   }
 
   async function loadAgents() {
@@ -251,7 +252,12 @@ export function createHome(o) {
     setSections(list) { on = new Set(list); if (showing()) load(); },
     /** @param {{ label: string, url: string }[]} l */
     setLinks(l) { links = l; renderLinks(); },
-    workspacesChanged() { if (showing() && on.has('workspaces')) renderWorkspaces(); },
+    /** Another workspace: its list, and Agents, which start in its folder. */
+    workspaceChanged() {
+      if (!showing()) return;
+      if (on.has('workspaces')) renderWorkspaces();
+      if (on.has('agents')) loadAgents();
+    },
   };
 
   /** A card: a title, a count or note beside it, a link to where the rest is, and its rows. @param {string} title @param {[string, () => void, string?]} more */

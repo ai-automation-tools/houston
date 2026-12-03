@@ -48,6 +48,32 @@ button, input, select { font: inherit; color: inherit; }
 .brand { font-weight: 600; letter-spacing: .2px; }
 button.brand { background: none; border: 0; color: inherit; font: inherit; font-weight: 600; padding: 2px 4px; margin-left: -4px; border-radius: 4px; cursor: pointer; max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.brand:hover, button.brand:focus-visible { background: var(--panel-2); }
+/* The workspace button is a menu: the caret says so. The menu is a popover under it. */
+#workspace { anchor-name: --space; }
+.space-menu { position-anchor: --space; inset: auto; top: anchor(bottom); left: anchor(left); margin: 6px 0 0; width: 330px; max-height: 70vh; overflow-y: auto; padding: 6px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel); color: var(--text); box-shadow: 0 16px 48px #000a; }
+.sm-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--text-3); }
+.sm-count { font-weight: 400; letter-spacing: 0; }
+.sm-row { display: flex; align-items: center; border-radius: 6px; }
+.sm-row:hover, .sm-row:has(:focus-visible) { background: var(--panel-2); }
+.sm-item { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 7px 6px; border: 0; background: none; text-align: left; cursor: pointer; outline: none; }
+.sm-item.current { cursor: default; }
+.sm-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.sm-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-sub { font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-right { display: flex; align-items: center; gap: 6px; }
+.sm-pill { margin-right: 8px; padding: 0 7px; border: 1px solid color-mix(in srgb, var(--ok) 40%, transparent); border-radius: 999px; font-size: 11px; color: var(--ok); }
+.sm-right .sm-pill { margin-right: 0; }
+.sm-x { visibility: hidden; margin-right: 6px; min-width: 22px; height: 22px; padding: 0 6px; border: 1px solid transparent; border-radius: 5px; background: none; color: var(--text-3); cursor: pointer; }
+.sm-row:hover .sm-x, .sm-row:has(:focus-visible) .sm-x, .sm-x.armed { visibility: visible; }
+.sm-x:hover { color: var(--text); border-color: var(--line-2); }
+.sm-x.armed { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 50%, transparent); font-size: 11.5px; }
+.sm-add { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 4px; padding: 8px 6px; border: 1px dashed var(--line-2); border-radius: 6px; background: none; color: var(--accent); text-align: left; cursor: pointer; outline: none; }
+.sm-add:hover, .sm-add:focus-visible { background: var(--panel-2); border-color: var(--accent); }
+.sm-plus { width: 18px; text-align: center; }
+.sm-sep { height: 1px; margin: 8px 4px 2px; background: var(--line); }
+.sm-foot { padding: 8px 10px 2px; font-size: 11.5px; color: var(--text-3); }
+button.brand::after { content: '⌄'; margin-left: 6px; color: var(--text-3); font-weight: 400; position: relative; top: -3px; }
+button.brand:hover::after { color: var(--text); }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--text-3); }
 .dot.ok { background: var(--ok); }
 .dot.bad { background: var(--bad); }
@@ -312,7 +338,7 @@ details.fold > summary:focus-visible { outline: 1px solid var(--accent); outline
 .home-setup { margin: 0 8px 8px; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
 .home-list { list-style: none; margin: 0; padding: 0; }
 .home-item { display: flex; align-items: center; gap: 6px; border-radius: 6px; min-width: 0; }
-.home-item:hover { background: var(--panel-2); }
+.home-item:has(> button.home-open):hover { background: var(--panel-2); }
 .home-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; background: none; border: 0; padding: 6px 8px; border-radius: 6px; text-align: left; }
 button.home-open { cursor: pointer; }
 .home-icon { width: 18px; flex: none; text-align: center; }

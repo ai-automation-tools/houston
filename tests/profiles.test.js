@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_PROFILE, activeFrom, browsePartition, profileId, profileMenu, profileParts } from '../src/shared/profiles.js';
+import { DEFAULT_PROFILE, activeFrom, browsePartition, profileId, profileParts, profileRows } from '../src/shared/profiles.js';
 import { controls, settingsBody } from '../src/shared/scopes.js';
 import { escapeHtml } from '../src/shared/docs.js';
 
@@ -21,11 +21,8 @@ test('profile.json: a valid active id, or the default for anything else', () => 
 
 test('the 🧭 menu lists the profiles with the active one checked, and a missing active one still shows', () => {
   const list = [{ id: 'default', displayName: 'Default' }, { id: 'lab', displayName: 'Lab' }];
-  const m = profileMenu(list, 'lab');
-  assert.deepEqual(m.map((x) => x.id), ['profile:default', 'profile:lab', 'profile-new']);
-  assert.match(m[1].label, /^✓ Profile: Lab$/);
-  assert.match(m[0].label, /restarts Houston/);
-  assert.deepEqual(profileMenu([], 'lab').map((x) => x.id), ['profile:lab', 'profile-new'], 'the Core is down: the active one alone');
+  assert.deepEqual(profileRows(list, 'lab'), [{ id: 'default', name: 'Default', active: false, quarantine: false }, { id: 'lab', name: 'Lab', active: true, quarantine: false }]);
+  assert.deepEqual(profileRows([], 'lab').map((x) => [x.id, x.active]), [['lab', true]], 'the Core is down: the active one alone');
 });
 
 test('Settings names the active profile on its table and counts the profiles', () => {
@@ -39,9 +36,7 @@ test('Settings names the active profile on its table and counts the profiles', (
   assert.ok(settingsBody(s, escapeHtml).includes('<h2>Profile: Lab</h2>'));
 });
 
-test('profileMenu marks a quarantine profile', () => {
-  const m = profileMenu([{ id: 'default', displayName: 'Default' }, { id: 'try', displayName: 'Try', preset: 'quarantine' }], 'default');
-  assert.match(m[1].label, /Profile: Try 🧪 quarantine \(restarts Houston\)/);
-  assert.doesNotMatch(m[0].label, /quarantine/);
-  assert.match(m.at(-1).label, /preset=quarantine/);
+test('profileRows marks a quarantine profile', () => {
+  const m = profileRows([{ id: 'default', displayName: 'Default' }, { id: 'try', displayName: 'Try', preset: 'quarantine' }], 'default');
+  assert.deepEqual(m.map((x) => x.quarantine), [false, true]);
 });
