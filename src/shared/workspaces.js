@@ -71,7 +71,7 @@ export function cleanWorkspaces(raw, legacy = {}) {
 
 /**
  * A workspace's saved terminal folders. '' is a terminal that opened where terminals open by
- * default, and reopens there (Settings › Startup › Terminals open in), whatever that is then.
+ * default, and reopens there (Settings › Terminal › Terminals open in), whatever that is then.
  * @param {unknown} raw
  * @returns {string[]}
  */

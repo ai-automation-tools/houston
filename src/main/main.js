@@ -958,7 +958,7 @@ async function createWindow() {
   });
 
   handle('term:create', async (opts) => {
-    // No folder named (a workspace without one): Settings › Startup › Terminals open in.
+    // No folder named (a workspace without one): Settings › Terminal › Terminals open in.
     const cwd = opts?.cwd || terminalStart(store.layout().terminalFolder, await sidebarFolders(), os.homedir());
     const t = terminals.create({ ...opts, cwd, auto: !opts?.cwd, shell: opts?.shell ?? store.layout().defaultShell, ws: spaces.active });
     send('recent:changed', store.addRecent({ type: 'terminal', target: t.cwd, label: t.cwd }));
@@ -1073,6 +1073,7 @@ async function createWindow() {
     const s = store.settings();
     return {
       closeToTray: l.closeToTray, adBlock: l.adBlock, theme: l.theme, startTab: l.startTab, startTerminal: l.startTerminal, tabLabels: l.tabLabels, menuBar: l.menuBar, dotsFirst: l.dotsFirst, homeSections: l.homeSections,
+      termRightClick: l.termRightClick, termCopyOnSelect: l.termCopyOnSelect, termConfirmPaste: l.termConfirmPaste, termFontSize: l.termFontSize, termCursor: l.termCursor, termCursorBlink: l.termCursorBlink, termScrollback: l.termScrollback,
       defaultShell: terminals.list().some((t) => t.id === l.defaultShell) ? l.defaultShell : terminals.list()[0]?.id ?? '',
       shells: terminals.list(),
       terminalFolder: l.terminalFolder, terminalFolders: await sidebarFolders(), home: os.homedir(),

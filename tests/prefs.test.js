@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { layoutPrefs, prefChange, terminalStart } from '../src/shared/prefs.js';
+import { TERM_DEFAULTS, layoutPrefs, prefChange, termOptions, terminalStart } from '../src/shared/prefs.js';
 
 const ctx = { shells: ['pwsh', 'cmd'], remoteHub: false };
 
 test('layoutPrefs falls back to the defaults for missing or hand-broken values', () => {
-  assert.deepEqual(layoutPrefs({}), { theme: 'system', startTab: 'restore', startTerminal: true, defaultShell: '', tabLabels: 'both', menuBar: 'alt', terminalFolder: '', dotsFirst: false, homeSections: ['attention', 'links', 'recent', 'workspaces', 'agents', 'runs', 'feed', 'news'] });
-  assert.deepEqual(layoutPrefs({ theme: 'dark', startTab: 'start', startTerminal: false, defaultShell: 'cmd', tabLabels: 'both', menuBar: 'alt', terminalFolder: '', dotsFirst: true, homeSections: ['runs', 'junk', 'attention'] }), { theme: 'dark', startTab: 'start', startTerminal: false, defaultShell: 'cmd', tabLabels: 'both', menuBar: 'alt', terminalFolder: '', dotsFirst: true, homeSections: ['attention', 'runs'] });
-  assert.deepEqual(layoutPrefs({ theme: 'neon', startTab: 'x', startTerminal: 'no', defaultShell: 3, tabLabels: 'big', menuBar: 'hidden', dotsFirst: 'yes' }), { theme: 'system', startTab: 'restore', startTerminal: true, defaultShell: '', tabLabels: 'both', menuBar: 'alt', terminalFolder: '', dotsFirst: false, homeSections: ['attention', 'links', 'recent', 'workspaces', 'agents', 'runs', 'feed', 'news'] });
+  assert.deepEqual(layoutPrefs({}), { theme: 'system', startTab: 'restore', startTerminal: true, defaultShell: '', tabLabels: 'both', menuBar: 'alt', terminalFolder: '', dotsFirst: false, homeSections: ['attention', 'links', 'recent', 'workspaces', 'agents', 'runs', 'feed', 'news'], ...TERM_DEFAULTS });
+  assert.deepEqual(layoutPrefs({ theme: 'dark', startTab: 'start', startTerminal: false, defaultShell: 'cmd', tabLabels: 'both', menuBar: 'alt', terminalFolder: '', dotsFirst: true, homeSections: ['runs', 'junk', 'attention'] }), { theme: 'dark', startTab: 'start', startTerminal: false, defaultShell: 'cmd', tabLabels: 'both', menuBar: 'alt', terminalFolder: '', dotsFirst: true, homeSections: ['attention', 'runs'], ...TERM_DEFAULTS });
+  assert.deepEqual(layoutPrefs({ theme: 'neon', startTab: 'x', startTerminal: 'no', defaultShell: 3, tabLabels: 'big', menuBar: 'hidden', dotsFirst: 'yes' }), { theme: 'system', startTab: 'restore', startTerminal: true, defaultShell: '', tabLabels: 'both', menuBar: 'alt', terminalFolder: '', dotsFirst: false, homeSections: ['attention', 'links', 'recent', 'workspaces', 'agents', 'runs', 'feed', 'news'], ...TERM_DEFAULTS });
 });
 
 test('prefChange sends each window choice to layout.json, checked', () => {
@@ -78,4 +78,27 @@ test('terminalFolder: the sidebar first folder by default, home, or an absolute 
   assert.equal(terminalStart('', [], home), home);
   assert.equal(terminalStart('home', roots, home), home);
   assert.equal(terminalStart('D:/AI/Documents', roots, home), 'D:/AI/Documents');
+});
+
+test('Settings › Terminal: each choice checked, hand-broken values back to the defaults, and the xterm options it sets', () => {
+  assert.deepEqual(prefChange('termRightClick', 'paste', ctx), { file: 'layout', key: 'termRightClick', value: 'paste' });
+  assert.deepEqual(prefChange('termRightClick', 'paste-now', ctx), { file: 'layout', key: 'termRightClick', value: 'paste-now' });
+  assert.throws(() => prefChange('termRightClick', 'run', ctx), /menu, paste, paste-now/);
+  assert.equal(layoutPrefs({ termRightClick: 'paste-now' }).termRightClick, 'paste-now');
+  for (const key of ['termCopyOnSelect', 'termConfirmPaste', 'termCursorBlink']) {
+    assert.deepEqual(prefChange(key, false, ctx), { file: 'layout', key, value: false });
+    assert.throws(() => prefChange(key, 'off', ctx), /on or off/);
+  }
+  assert.deepEqual(prefChange('termCursor', 'bar', ctx), { file: 'layout', key: 'termCursor', value: 'bar' });
+  assert.throws(() => prefChange('termCursor', 'beam', ctx), /block, bar, underline/);
+  // The pane's lists send text; only the sizes offered are taken.
+  assert.deepEqual(prefChange('termFontSize', '16', ctx), { file: 'layout', key: 'termFontSize', value: 16 });
+  assert.deepEqual(prefChange('termScrollback', 10000, ctx), { file: 'layout', key: 'termScrollback', value: 10000 });
+  for (const bad of ['17', 0, 200, '1e3', null]) assert.throws(() => prefChange('termFontSize', bad, ctx), /One of/);
+  assert.throws(() => prefChange('termScrollback', '999999999', ctx), /One of/);
+
+  const broken = layoutPrefs({ termRightClick: 'x', termCopyOnSelect: 'yes', termConfirmPaste: 0, termFontSize: 99, termCursor: 'beam', termCursorBlink: 'no', termScrollback: -1 });
+  assert.deepEqual({ ...broken, termConfirmPaste: true, termCursorBlink: true }, layoutPrefs({}), 'only an explicit false turns the two on-by-default switches off');
+  assert.equal(layoutPrefs({ termConfirmPaste: false }).termConfirmPaste, false);
+  assert.deepEqual(termOptions(layoutPrefs({ termFontSize: 16, termCursor: 'underline', termCursorBlink: false, termScrollback: 50000 })), { fontSize: 16, cursorStyle: 'underline', cursorBlink: false, scrollback: 50000 });
 });

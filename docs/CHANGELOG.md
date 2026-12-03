@@ -21,6 +21,13 @@ Everything since 0.1.0, newest first within each group: Phase 2 (done 2026-10-04
 
 **Changed**
 
+- **Terminal settings** (2026-12-03). **Settings › Startup** is now **Settings › Terminal**: the three terminal options it held, plus seven new ones saved in `layout.json` and applied to open terminals at once.
+  - **Right-click with nothing selected:** *Show a menu* (as before), *Paste* (Windows Terminal's way, asking first before more than one line if that's on) or *Paste without asking*, which never asks. Shift+right-click always shows the menu, and a selection is copied either way.
+  - **Copy on select.**
+  - **Ask before pasting more than one line**, on by default: a paste of several lines, by Ctrl+V or a right-click set to *Paste*, first shows them in a menu (`pasteLabel()`), since each line runs as its own command. Ctrl+V used to paste them straight in.
+  - **Font size** (10 to 24 px), **Cursor** (block, bar or underline), **Blinking cursor** and **Scrollback** (1,000 to 50,000 lines).
+  - Each value is checked in main (`prefChange()`), and a hand-edited `layout.json` falls back to the defaults (`layoutPrefs()`, `TERM_DEFAULTS`).
+  - Fixed: a paste of several lines came out in the wrong order in PowerShell. Each line break was written to the shell as a line feed, which PSReadLine reads as Ctrl+Enter (insert a line above). Pastes now go through xterm.js's `paste()`, as in Windows Terminal: line breaks become Enter, and the text is marked as a paste when the shell asks for that.
 - **Project Hub's engine runs inside Houston** (2026-12-03). *Milestone E.* With a `projecthub/config/hub.config.json` in the profile's folder (its projects in `projecthub/projects/`), the Files tree, Project Hub's health on Connections and the tree's live reloads come from Hub's own scanner on a worker thread in Houston, with Hub's file watcher and its scan spacing (four times the last scan, 30 s to 10 min), and no Hub server. Git runs by its full path with the Git tab's safety switches. Each scan is saved beside the config, so after a restart the tree is there at once while the new scan runs. Without that config Houston still calls a separate Hub, until Settings can import one.
 - **Project Hub built in: the decision** (2026-12-03). *Milestone E.* [ADR-005](decisions/adr-005-project-hub-built-in.md) supersedes ADR-002: Houston will run Project Hub's engine itself (the scanner on a worker thread, documents, bookmarks and favorites) with no Hub server, address or token, and the standalone Hub is retired once Houston covers it. AGENTS.md's *Won't* list no longer rules out rebuilding Hub; the roadmap's Milestone E lays out the steps.
 - **Menus laid out like VS Code's, and Home's cards stacked without gaps** (2026-12-03).

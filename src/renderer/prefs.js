@@ -6,6 +6,7 @@
 import { SCOPES, SETTINGS_URL } from './shared/scopes.js';
 import { DEPTH_MAX, DEPTH_MIN } from './shared/hubsettings.js';
 import { HOME_SECTIONS } from './shared/home.js';
+import { TERM_FONT_SIZES, TERM_SCROLLBACKS } from './shared/prefs.js';
 
 /** @typedef {{ label: string, url: string }} Row */
 
@@ -330,10 +331,17 @@ export function createPrefs({ api, onOpen, onClose, openUrl, openHome, onSaved, 
         action('Clear Recent', 'Empties the Recent tab. Your files, bookmarks and history are left alone.', async () => { await api.recent.clear(); return 'Recent cleared'; }),
         ...(resetLayout ? [action('Reset panel sizes', 'The sidebar, chat pane and terminal panel go back to their first sizes.', async () => { resetLayout(); return 'Panel sizes reset'; })] : []),
       ]),
-      section('startup', 'Startup', [
-        toggle('startTerminal', 'Open the terminal panel', 'Off: Houston starts with the terminal panel closed and no shell running until you open it.'),
+      section('terminal', 'Terminal', [
+        toggle('startTerminal', 'Open the terminal panel at start', 'Off: Houston starts with the terminal panel closed and no shell running until you open it.'),
         choice('terminalFolder', 'Terminals open in', terminalFolders(), "Where a new terminal (+ or Ctrl+Shift+`) starts. A workspace with its own folder opens its terminals there instead, and Terminal here opens one in the folder you picked."),
         choice('defaultShell', 'Default shell', p.shells.map((/** @type {{ id: string, label: string }} */ s) => [s.id, s.label]), 'What a new terminal (+) runs. Only shells found on this machine are listed.'),
+        choice('termRightClick', 'Right-click with nothing selected', [['menu', 'Show a menu'], ['paste', 'Paste'], ['paste-now', 'Paste without asking']], 'With text selected, right-click copies it either way. The menu shows what would be pasted before it goes in, plus Select all and Clear. Paste asks first only for more than one line, if that is on below; Paste without asking never does. Shift+right-click always shows the menu.'),
+        toggle('termCopyOnSelect', 'Copy on select', 'Selecting text copies it, with no Ctrl+C or right-click.'),
+        toggle('termConfirmPaste', 'Ask before pasting more than one line', 'Each line runs as its own command, so a paste of several lines (Ctrl+V, or right-click set to Paste) shows them in a menu to confirm first.'),
+        choice('termFontSize', 'Font size', TERM_FONT_SIZES.map((n) => [String(n), `${n} px`]), 'Every open terminal changes at once.'),
+        choice('termCursor', 'Cursor', [['block', 'Block'], ['bar', 'Bar'], ['underline', 'Underline']], 'The shape of the cursor; programs that set their own may change it.'),
+        toggle('termCursorBlink', 'Blinking cursor', 'Off: the cursor stays solid.'),
+        choice('termScrollback', 'Scrollback', TERM_SCROLLBACKS.map((n) => [String(n), `${n.toLocaleString()} lines`]), 'How many lines of output each terminal keeps to scroll back and search through. More uses more memory per terminal.'),
       ]),
       section('sources', 'Sources', [
         text('hubUrl', 'Project Hub address', p.hubDefault, hubNote, { disabled: p.hubFromEnv, after: (ok) => { if (ok) restart.hidden = false; } }),

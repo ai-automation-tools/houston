@@ -114,7 +114,7 @@ $('chat-hide').addEventListener('click', () => setChatOpen(false));
 
 // ---- terminals ---------------------------------------------------------------
 
-const terminals = new TerminalPanel({ host: $('term-host'), tabs: $('term-tabs'), api, openLink: (url) => openUrl(url) });
+const terminals = new TerminalPanel({ host: $('term-host'), tabs: $('term-tabs'), api, openLink: (url) => openUrl(url), prefs: layout });
 
 /** @param {boolean} open */
 function setTerminalOpen(open) {
@@ -863,6 +863,7 @@ const prefsPane = createPrefs({
     if (p.dotsFirst !== sidebar.dotsFirst) { sidebar.dotsFirst = p.dotsFirst; sidebar.renderFiles(); }
     if (p.quickLinksShown) home.setLinks(p.quickLinksShown);
     if (p.homeSections) home.setSections(p.homeSections);
+    if (p.termFontSize) terminals.setPrefs(p);
   },
   resetLayout: () => {
     Object.assign(layout, { sidebarWidth: 300, terminalHeight: 280, chatWidth: 380 });
