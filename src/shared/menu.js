@@ -5,6 +5,28 @@ const MAX_ITEMS = 40;
 const MAX_LABEL = 200;
 const PREVIEW = 40;
 
+// The app menu's Ctrl shortcuts that skip a focused terminal, by physical key (`code`).
+// Ctrl+letter stays with the shell (PSReadLine, readline and TUIs use them), except
+// these Ctrl+Shift ones; the rest have no meaning a shell relies on.
+const APP_KEYS = new Set([
+  'Backquote', 'Shift+Backquote', // toggle terminal, new terminal
+  'Shift+Backspace', // Stop All: it has to work from an agent session's terminal
+  'Tab', 'Shift+Tab', 'Comma',
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `Digit${n}`),
+  'Shift+KeyF', 'Shift+KeyL', 'Shift+KeyT', 'Shift+KeyI',
+]);
+
+/**
+ * Whether a key in a focused terminal belongs to the app menu instead. xterm turns
+ * every Ctrl chord into a control character and cancels the event, so the menu's
+ * accelerator never fires unless the terminal leaves it alone.
+ * @param {{ ctrlKey: boolean, shiftKey: boolean, altKey: boolean, metaKey: boolean, code: string }} e
+ */
+export function appKey(e) {
+  if (!e.ctrlKey || e.altKey || e.metaKey) return false;
+  return APP_KEYS.has(`${e.shiftKey ? 'Shift+' : ''}${e.code}`);
+}
+
 /**
  * Checked in main before the menu is built. `&` is doubled because a Windows menu
  * reads a single one as a mnemonic and hides it.

@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { layoutPrefs, prefChange } from '../src/shared/prefs.js';
+import { layoutPrefs, prefChange, terminalStart } from '../src/shared/prefs.js';
 
 const ctx = { shells: ['pwsh', 'cmd'], remoteHub: false };
 
 test('layoutPrefs falls back to the defaults for missing or hand-broken values', () => {
-  assert.deepEqual(layoutPrefs({}), { theme: 'system', startTab: 'restore', startTerminal: true, defaultShell: '', tabLabels: 'both', dotsFirst: false, startCards: ['advisories', 'approvals', 'runs', 'highlights'] });
-  assert.deepEqual(layoutPrefs({ theme: 'dark', startTab: 'start', startTerminal: false, defaultShell: 'cmd', tabLabels: 'both', dotsFirst: true, startCards: ['runs', 'junk', 'advisories'] }), { theme: 'dark', startTab: 'start', startTerminal: false, defaultShell: 'cmd', tabLabels: 'both', dotsFirst: true, startCards: ['advisories', 'runs'] });
-  assert.deepEqual(layoutPrefs({ theme: 'neon', startTab: 'x', startTerminal: 'no', defaultShell: 3, tabLabels: 'big', dotsFirst: 'yes' }), { theme: 'system', startTab: 'restore', startTerminal: true, defaultShell: '', tabLabels: 'both', dotsFirst: false, startCards: ['advisories', 'approvals', 'runs', 'highlights'] });
+  assert.deepEqual(layoutPrefs({}), { theme: 'system', startTab: 'restore', startTerminal: true, defaultShell: '', tabLabels: 'both', menuBar: 'alt', terminalFolder: '', dotsFirst: false, startCards: ['advisories', 'approvals', 'runs', 'highlights'] });
+  assert.deepEqual(layoutPrefs({ theme: 'dark', startTab: 'start', startTerminal: false, defaultShell: 'cmd', tabLabels: 'both', menuBar: 'alt', terminalFolder: '', dotsFirst: true, startCards: ['runs', 'junk', 'advisories'] }), { theme: 'dark', startTab: 'start', startTerminal: false, defaultShell: 'cmd', tabLabels: 'both', menuBar: 'alt', terminalFolder: '', dotsFirst: true, startCards: ['advisories', 'runs'] });
+  assert.deepEqual(layoutPrefs({ theme: 'neon', startTab: 'x', startTerminal: 'no', defaultShell: 3, tabLabels: 'big', menuBar: 'hidden', dotsFirst: 'yes' }), { theme: 'system', startTab: 'restore', startTerminal: true, defaultShell: '', tabLabels: 'both', menuBar: 'alt', terminalFolder: '', dotsFirst: false, startCards: ['advisories', 'approvals', 'runs', 'highlights'] });
 });
 
 test('prefChange sends each window choice to layout.json, checked', () => {
@@ -16,6 +16,9 @@ test('prefChange sends each window choice to layout.json, checked', () => {
   assert.deepEqual(prefChange('defaultShell', 'cmd', ctx), { file: 'layout', key: 'defaultShell', value: 'cmd' });
   assert.deepEqual(prefChange('tabLabels', 'names', ctx), { file: 'layout', key: 'tabLabels', value: 'names' });
   assert.throws(() => prefChange('tabLabels', 'huge', ctx), /icons, names, both/);
+  for (const mode of ['alt', 'always', 'never']) assert.deepEqual(prefChange('menuBar', mode, ctx), { file: 'layout', key: 'menuBar', value: mode });
+  assert.throws(() => prefChange('menuBar', 'hidden', ctx), /alt, always, never/);
+  assert.deepEqual(layoutPrefs({ menuBar: 'never' }).menuBar, 'never');
   assert.deepEqual(prefChange('dotsFirst', true, ctx), { file: 'layout', key: 'dotsFirst', value: true });
   assert.throws(() => prefChange('dotsFirst', 'yes', ctx), /on or off/);
   assert.deepEqual(prefChange('startCards', ['runs', 'approvals'], ctx), { file: 'layout', key: 'startCards', value: ['approvals', 'runs'] });
@@ -53,4 +56,24 @@ test('prefChange refuses anything that is not a preference', () => {
   for (const key of ['grants', 'hardDenies', 'stopAll', 'mcpUrl', 'chatKey', '__proto__', 'layout']) {
     assert.throws(() => prefChange(key, true, ctx), /can't be changed from Settings/, key);
   }
+});
+
+test('terminalFolder: the sidebar first folder by default, home, or an absolute folder path', () => {
+  assert.deepEqual(prefChange('terminalFolder', 'D:\\AI\\Projects', ctx), { file: 'layout', key: 'terminalFolder', value: 'D:\\AI\\Projects' });
+  assert.deepEqual(prefChange('terminalFolder', 'D:/AI/Projects', ctx), { file: 'layout', key: 'terminalFolder', value: 'D:/AI/Projects' });
+  assert.deepEqual(prefChange('terminalFolder', 'home', ctx), { file: 'layout', key: 'terminalFolder', value: 'home' });
+  assert.deepEqual(prefChange('terminalFolder', '', ctx), { file: 'layout', key: 'terminalFolder', value: undefined });
+  for (const bad of ['\\\\server\\share', '//server/share', 'relative\\dir', 'D:\\a\\..\\b', 'D:\\a\nb', 3, null]) {
+    assert.throws(() => prefChange('terminalFolder', bad, ctx), /absolute folder path/, String(bad));
+  }
+  assert.equal(layoutPrefs({}).terminalFolder, '');
+  assert.equal(layoutPrefs({ terminalFolder: 'home' }).terminalFolder, 'home');
+  assert.equal(layoutPrefs({ terminalFolder: '\\\\server\\share' }).terminalFolder, '');
+
+  const roots = [{ dir: 'D:/AI/Projects' }, { dir: 'D:/AI/Documents' }];
+  const home = 'C:\\Users\\dev';
+  assert.equal(terminalStart('', roots, home), 'D:/AI/Projects');
+  assert.equal(terminalStart('', [], home), home);
+  assert.equal(terminalStart('home', roots, home), home);
+  assert.equal(terminalStart('D:/AI/Documents', roots, home), 'D:/AI/Documents');
 });
