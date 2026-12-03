@@ -12,7 +12,6 @@ import { profileBase } from './profile.js';
 import { createEngine } from './projecthub/engine.js';
 import { hubAuth } from '../shared/settings.js';
 import { feedSse } from '../shared/events.js';
-import { toggleFavorite } from '../shared/favorites.js';
 import { hubFolderChange, scanDepthChange } from '../shared/hubsettings.js';
 
 // settings.json's hubUrl, or ACC_HUB_URL (src/shared/settings.js), and ACC_HUB_TOKEN from .env as a bearer
@@ -69,9 +68,6 @@ async function hubFetch(path, init = {}, read = (res) => res.json()) {
     clearTimeout(timer);
   }
 }
-
-/** The favorite toggle in flight; the next one waits for it (each reads, edits and PUTs the whole list). */
-let favoriteQueue = Promise.resolve();
 
 export const hub = {
   get url() { return builtIn() ? 'built in' : hubConf().url; },
@@ -152,35 +148,11 @@ export const hub = {
     }
   },
 
-  /** Hub's own favorites (paths and links Mike starred in Hub). */
+  /** Hub's own favorites: read once, on the first run, to become Houston's first bookmark collection (src/main/bookmarks.js). */
   async favorites() {
     return hubFetch('/api/favorites');
   },
 
-  /**
-   * Toggle a web page in Hub's favorites: read the list, add or remove the page, and
-   * PUT the whole list back (Hub's endpoint replaces it). Returns the new roots and
-   * whether the page is now starred. Toggles run one at a time, so two quick clicks
-   * can't both read the old list and lose one change. (Another Hub client editing at the
-   * same moment still can; Hub has no revision check to stop that.)
-   * @param {string} url
-   * @param {string} name
-   * @returns {Promise<{ starred: boolean, roots: unknown }>}
-   */
-  favorite(url, name) {
-    const run = favoriteQueue.then(async () => {
-      const { roots } = await this.favorites();
-      const next = toggleFavorite(roots, { url, name });
-      await hubFetch('/api/favorites', {
-        method: 'PUT',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ roots: next.roots }),
-      }, drain);
-      return next;
-    });
-    favoriteQueue = run.then(() => {}, () => {});
-    return run;
-  },
 
   /**
    * A file as HTML, the way Hub's own viewer shows it: Markdown rendered and sanitized

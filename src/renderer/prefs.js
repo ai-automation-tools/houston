@@ -325,6 +325,7 @@ export function createPrefs({ api, onOpen, onClose, openUrl, openHome, onSaved, 
       ]),
       section('browser', 'Browser', [
         toggle('adBlock', 'Block ads and trackers', "Ghostery's filter lists on every tab; applies at once."),
+        toggle('browserBookmarks', 'Show browser bookmarks', "Chrome, Edge and Brave's bookmarks in the Bookmarks tab, read-only, to copy into your own collections. Off: only your collections, and Houston doesn't read the browsers' bookmark files."),
       ]),
       section('files', 'Files', [
         toggle('dotsFirst', 'Dot-folders first', 'On: .claude, .github and dot-files sort to the top of their folder, as in Windows Explorer. Off: they come after the other folders and files.'),

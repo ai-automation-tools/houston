@@ -40,9 +40,9 @@ Each card's link on the right (**Agents tab ›**, **Feed tab ›** and so on) o
 - Right-click a tab for Reload, Duplicate, Copy address, Close, Close other tabs and Close tabs to the right (the pinned Cronsole tab is left open).
 - Right-click a page for back, forward, reload, Save page as… and Print… (web pages only), and the link and extension items. The address bar, the search box, the chat box and Settings' fields have Cut, Copy, Paste and Select all.
 - The address bar takes a URL, a `D:\` path, `localhost:3000`, or anything else as a search.
-- As you type, it lists matching pages from Recent and your bookmarks (Project Hub's favorites and the Bookmarks tab's source). ↑ and ↓ pick one, Enter opens it, Escape closes the list; with none picked, Enter goes to what you typed.
+- As you type, it lists matching pages from Recent and your bookmarks (every collection of yours, and the browser bookmarks the Bookmarks tab shows). ↑ and ↓ pick one, Enter opens it, Escape closes the list; with none picked, Enter goes to what you typed.
 - Links open as tabs. A sign-in pop-up such as "Sign in with Google" gets its own small window, so it can hand the login back.
-- ☆ in the address bar adds the page to Project Hub's favorites; click again to remove it.
+- ☆ in the address bar (or Ctrl+D) bookmarks the page where your last bookmark went, and opens a small form to rename it, put it in another folder or collection, or remove it. ★ means the page is bookmarked; click it to edit the bookmark. **More…** opens the bookmark manager at its folder.
 - Chrome Web Store installs work in a tab. **Extensions** in the menu bar (Alt shows it) lists them, with Options, Web Store page and Remove.
 - **Downloads** go to your Downloads folder, under a new name if one is taken (`report (1).pdf`), so nothing is overwritten. A note in the corner says when one starts and how it ended, with **Show in folder** once it's done, and it's listed in Recent (⬇), where a click shows it in Explorer. Houston never opens or runs a downloaded file, and Windows still knows it came from the internet.
 - **Save page as…** (Ctrl+S, the File menu or a web page's right-click menu) saves the page with a folder of its images and styles where you pick, and lists it in Recent the same way.
@@ -98,8 +98,30 @@ A profile keeps one workstream apart from another: its own agent identities, MCP
 
 ## 🔖 Bookmarks, 🕘 Recent and 🔍 Search
 
-- **Bookmarks:** your Chrome, Edge or Brave bookmarks (Hub reads them from disk), or Hub's own favorites. Right-click one to open it in a new or background tab or your default browser, or to copy its address. Editing them stays with the browser they came from.
-- **Recent:** pages, files and terminals you've opened. Right-click a page for the same menu as a bookmark, a folder or terminal for Open terminal here and Copy path, a file for Open in VS Code and Copy Hub ID.
+- **Bookmarks:** Houston's own, in named **collections** (Work, Research, whatever you like), kept in the profile's `bookmarks.json`. The picker at the top shows the open collection and its count. Click it for a menu, in the 🧭 workspace menu's look, that lists:
+  - your collections, each with ✎ to rename it and × to delete it (two clicks)
+  - each browser's bookmarks
+  - **＋ New collection…** at the bottom: type a name and press Enter
+  - The first run copies Project Hub's favorites into the first collection, **Bookmarks**. Hub's own file isn't changed.
+  - **⋯** next to the picker opens a menu for what's showing:
+    - **Bookmark this page** into this collection (Ctrl+D)
+    - **New folder**
+    - **Expand all folders** and **Collapse all folders**
+    - **Rename collection**, and **Delete collection** (two clicks; never the last one)
+    - **Bookmark manager** (Ctrl+Shift+O)
+    - for a browser, **Copy all to "…"**
+  - Drag a bookmark or folder to reorder it, onto a folder's middle to put it inside, or onto the empty space below to move it to the end.
+  - Right-click one to open it (new tab, background tab, default browser), copy its address, rename it, edit its address, make a folder or delete it. F2 renames and Del deletes. A deleted bookmark comes back with **Undo** in the note that follows.
+  - Your Chrome, Edge or Brave bookmarks (Hub reads them from disk) stay read-only: right-click one, or a whole folder, and **Copy to "…"** puts a copy in a collection. ⋯ copies all of them at once. They're listed by default; **Settings › Browser › Show browser bookmarks** turns them off, and then Houston doesn't read the browsers' bookmark files at all.
+- **Bookmark manager** (Ctrl+Shift+O, ⋯, or the File menu): a page like Settings, with every collection and folder on the left and the open folder's contents on the right. You can:
+  - search every collection
+  - add a bookmark or a folder
+  - rename one, or edit its address, in place
+  - tick several to **Move to…** or **Delete** them together
+  - drag one onto a folder on the left
+  - **Copy from browser…** to bring a browser's bookmarks into the open folder
+- Only http and https addresses can be bookmarks.
+- **Recent:** pages, files and terminals you've opened. Right-click a page for the same menu as a bookmark, plus **Add to bookmarks**; a folder or terminal for Open terminal here and Copy path, a file for Open in VS Code and Copy Hub ID.
 - **Search** (Ctrl+Shift+F): one box across files, bookmarks and Recent.
 
 ## 📰 News

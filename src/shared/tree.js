@@ -238,9 +238,6 @@ export function faviconEntry(pageUrl, icon) {
   return ok ? [u.origin, icon] : null;
 }
 
-/** Bookmark source id for Project Hub's own favorites rather than a browser profile. */
-export const HUB_FAVORITES = '@hub-favorites';
-
 /**
  * The sidebar's one search box, and the `sidebar_search` MCP tool: every word must
  * appear in a file's name or trail, a bookmark's name, URL or folder, or a recent

@@ -463,3 +463,65 @@ button.linkish { margin-top: 16px; background: none; border: 0; padding: 0; colo
   #star.starred { color: #d97706; }
   #terminal-panel { background: #0b0d10; }
 }
+
+/* ---- bookmarks: the sidebar's collections, the ☆ form and the manager page ---- */
+#panel-bookmarks .panel-tools { display: flex; gap: 4px; align-items: center; }
+/* The collection picker: a button that looks like the old select and opens #bm-sources. */
+.bm-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); text-align: left; cursor: pointer; outline: none; anchor-name: --bm-pick; }
+.bm-pick:hover, .bm-pick:focus-visible { border-color: var(--accent); }
+.bm-pick::after { content: '⌄'; margin-left: auto; position: relative; top: -3px; color: var(--text-3); }
+.bm-pick-icon { flex: none; }
+.bm-pick-name { min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bm-pick-sub { flex: none; padding: 0 6px; border-radius: 999px; background: var(--panel-2); color: var(--text-3); font-size: 11px; }
+/* Both bookmark menus open under the picker, in the 🧭 menu's look (.space-menu, .sm-*). */
+.space-menu.bm-menu { position-anchor: --bm-pick; width: 300px; }
+.sm-icon { width: 20px; flex: none; text-align: center; color: var(--text-2); }
+.sm-kbd { flex: none; padding: 1px 6px; border: 1px solid var(--line-2); border-radius: 4px; color: var(--text-3); font: 11px "Cascadia Mono", Consolas, monospace; }
+.sm-row.danger .sm-item:hover .sm-name, .sm-row.danger .sm-item.armed .sm-name { color: var(--bad); }
+.sm-x + .sm-x { margin-left: -4px; }
+.sm-row .bm-edit { flex: 1; width: auto; margin: 4px 6px; height: 30px; }
+.space-menu > .bm-edit { display: block; width: calc(100% - 12px); margin: 6px; height: 30px; }
+.bm-edit { width: 100%; min-width: 0; background: var(--bg); border: 1px solid var(--accent); border-radius: 4px; padding: 2px 6px; outline: none; }
+.row .bm-edit { flex: 1; height: 22px; }
+.row.dragging, .bmgr-row.dragging { opacity: .45; }
+.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+.drop-into { background: color-mix(in srgb, var(--accent) 18%, transparent) !important; outline: 1px solid var(--accent); outline-offset: -1px; }
+
+.star-menu { position-anchor: --star; inset: auto; top: anchor(bottom); right: anchor(right); margin: 6px 0 0; width: 320px; padding: 14px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel); color: var(--text); box-shadow: 0 16px 48px #000a; }
+#star { anchor-name: --star; }
+.star-form { display: flex; flex-direction: column; gap: 10px; }
+.star-head { font-weight: 600; }
+.star-row { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 8px; color: var(--text-2); font-size: 12px; }
+.star-row input, .star-row select { min-width: 0; width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; color: var(--text); outline: none; }
+.star-row input:focus, .star-row select:focus { border-color: var(--accent); }
+.star-buttons { display: flex; gap: 6px; justify-content: flex-end; }
+.star-buttons button, .bmgr-tools button, .bmgr-add button { background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 5px; padding: 5px 12px; cursor: pointer; }
+.star-buttons button:first-child { margin-right: auto; }
+.star-buttons .primary, .bmgr-add .primary { border-color: var(--accent); }
+button.danger:hover { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 50%, transparent); }
+
+.bmgr-search { flex: 1; max-width: 420px; margin-left: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; outline: none; }
+.bmgr-search:focus { border-color: var(--accent); }
+.bmgr-tools select { width: auto; max-width: 260px; }
+.bmgr-nav { width: 240px; overflow-y: auto; }
+.bmgr-place { display: block; width: 100%; padding: 6px 10px; border: 0; border-radius: 5px; background: none; color: var(--text-2); text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bmgr-place.top { margin-top: 8px; font-weight: 600; color: var(--text); }
+.bmgr-place:hover { background: var(--panel-2); }
+.bmgr-place.current { background: var(--panel-2); color: var(--accent); }
+.bmgr-tools { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 0; background: var(--bg); }
+.bmgr-crumbs { flex: 1; min-width: 160px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bmgr-add { display: flex; gap: 6px; margin-bottom: 8px; }
+.bmgr-add input { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; outline: none; }
+.bmgr-add input:focus { border-color: var(--accent); }
+.bmgr-list { min-height: 200px; }
+.bmgr-row { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.bmgr-row:hover, .bmgr-row:focus-visible { background: var(--panel-2); outline: none; }
+.bmgr-row .icon { width: 16px; flex: none; text-align: center; }
+.bmgr-row .icon .favicon { width: 16px; height: 16px; vertical-align: middle; }
+.bmgr-row .name { flex: 0 1 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.bmgr-row .sub { flex: 1; min-width: 0; color: var(--text-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.bmgr-row .acts { display: none; gap: 4px; flex: none; }
+.bmgr-row:hover .acts, .bmgr-row:focus-within .acts { display: flex; }
+.bmgr-row .acts button { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0 8px; height: 24px; cursor: pointer; color: var(--text-2); font-size: 12px; }
+.bmgr-row .bm-edit { flex: 1; }

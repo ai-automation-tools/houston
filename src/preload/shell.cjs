@@ -29,12 +29,15 @@ contextBridge.exposeInMainWorld('acc', {
     hub: invoke('prefs:hub'), hubFolder: invoke('prefs:hub-folder'), hubDepth: invoke('prefs:hub-depth'),
   },
 
+  bookmarks: {
+    get: invoke('bookmarks:get'),
+    do: invoke('bookmarks:do'),
+  },
+
   hub: {
     health: invoke('hub:health'),
     scan: invoke('hub:scan'),
     webmarks: invoke('hub:webmarks'),
-    favorites: invoke('hub:favorites'),
-    favorite: invoke('hub:favorite'),
     open: invoke('hub:open'),
     onChanged: listen('hub:changed'),
   },

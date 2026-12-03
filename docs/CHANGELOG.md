@@ -21,6 +21,16 @@ Everything since 0.1.0, newest first within each group: Phase 2 (done 2026-10-04
 
 **Changed**
 
+- **Bookmarks you can manage** (2026-12-03). Houston keeps its own bookmarks now, in the profile's `bookmarks.json`, in named collections of folders and links. Every change is an operation main checks (`applyOp()` in `src/shared/bookmarks.js`).
+  - The first run copies Project Hub's favorites into the first collection; Hub's own file isn't changed. The ☆ no longer writes to Hub (`PUT /api/favorites` and `src/shared/favorites.js` are gone).
+  - ☆ or Ctrl+D bookmarks the page where the last one went and opens a form to rename it, pick its folder or remove it. ★ edits it.
+  - The Bookmarks tab's picker opens a menu in the 🧭 workspace menu's look: your collections (✎ rename, × delete), each browser's bookmarks (read-only, with **Copy to "…"**), and **＋ New collection…** at the bottom. ⋯ opens a menu of the same kind: bookmark this page, new folder, expand or collapse all, rename or delete the collection, and the bookmark manager. Both replace a native select and a Windows menu.
+  - In a collection, drag to reorder or into a folder. Right-click or F2 and Del to open, copy, rename, edit an address, make a folder or delete. Deletes have **Undo**.
+  - **Bookmark manager** (Ctrl+Shift+O): every collection and folder, search across them, add, rename and edit in place, multi-select to move or delete, and copy a browser's bookmarks in.
+  - **Settings › Browser › Show browser bookmarks**, on by default (`browserBookmarks` in `layout.json`). Off: the Bookmarks tab, its menus and the manager list only your collections, and the browsers' bookmark files aren't read.
+  - MCP's `sidebar_search` and the address-bar suggestions read the collections.
+  - Fixed: anything shown over the page (the ☆ form, Settings, the workspace menu) now takes the keyboard from it. Typing went to the hidden page before.
+
 - **Terminal settings** (2026-12-03). **Settings › Startup** is now **Settings › Terminal**: the three terminal options it held, plus seven new ones saved in `layout.json` and applied to open terminals at once.
   - **Right-click with nothing selected:** *Show a menu* (as before), *Paste* (Windows Terminal's way, asking first before more than one line if that's on) or *Paste without asking*, which never asks. Shift+right-click always shows the menu, and a selection is copied either way.
   - **Copy on select.**

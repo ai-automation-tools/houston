@@ -31,7 +31,7 @@ export const TERM_DEFAULTS = Object.freeze({ termRightClick: 'menu', termCopyOnS
 export const PANE_ROWS = new Set(['Close to tray', 'Ad blocking', 'Project Hub', 'Quick links', 'News sources', 'Feed index']);
 
 /** @typedef {{ termRightClick: typeof TERM_RIGHT_CLICKS[number], termCopyOnSelect: boolean, termConfirmPaste: boolean, termFontSize: number, termCursor: typeof TERM_CURSORS[number], termCursorBlink: boolean, termScrollback: number }} TermPrefs */
-/** @typedef {{ theme: typeof THEMES[number], startTab: typeof START_TABS[number], startTerminal: boolean, defaultShell: string, tabLabels: typeof TAB_LABELS[number], menuBar: typeof MENU_BARS[number], terminalFolder: string, dotsFirst: boolean, homeSections: string[] } & TermPrefs} LayoutPrefs */
+/** @typedef {{ theme: typeof THEMES[number], startTab: typeof START_TABS[number], startTerminal: boolean, defaultShell: string, tabLabels: typeof TAB_LABELS[number], menuBar: typeof MENU_BARS[number], terminalFolder: string, dotsFirst: boolean, browserBookmarks: boolean, homeSections: string[] } & TermPrefs} LayoutPrefs */
 
 /**
  * layout.json's preference keys, each checked on read, so a hand-edited file can't break the app.
@@ -48,6 +48,8 @@ export function layoutPrefs(d) {
     menuBar: MENU_BARS.includes(d.menuBar) ? d.menuBar : 'alt',
     terminalFolder: d.terminalFolder === 'home' ? 'home' : folderPath(d.terminalFolder) ?? '',
     dotsFirst: d.dotsFirst === true,
+    // Chrome, Edge and Brave's bookmarks in the Bookmarks tab, read through Hub: on unless turned off.
+    browserBookmarks: d.browserBookmarks !== false,
     // Every section unless a list was saved; an empty list (all turned off) stays empty.
     homeSections: Array.isArray(d.homeSections) ? SECTION_IDS.filter((id) => d.homeSections.includes(id)) : [...SECTION_IDS],
     termRightClick: TERM_RIGHT_CLICKS.includes(d.termRightClick) ? d.termRightClick : TERM_DEFAULTS.termRightClick,
@@ -126,6 +128,7 @@ export function prefChange(key, value, ctx) {
     case 'adBlock':
     case 'startTerminal':
     case 'dotsFirst':
+    case 'browserBookmarks':
     case 'termCopyOnSelect':
     case 'termConfirmPaste':
     case 'termCursorBlink':
