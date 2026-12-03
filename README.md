@@ -113,6 +113,8 @@ npm start
 | Ctrl+, | Settings: every control and its scope |
 | F12 / Ctrl+Shift+I | Page devtools / shell devtools |
 
+In a focused terminal, Ctrl+letter keys go to the shell (so Ctrl+K, Ctrl+B, Ctrl+T, Ctrl+W, Ctrl+F and Ctrl+S don't reach Houston there); the rest of the table still works.
+
 ## 🧪 Checks
 
 ```powershell

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { absPath, defaultAction, faviconEntry, faviconUrls, fileMenu, flatten, flattenBookmarks, isContainer, search, terminalDir } from '../src/shared/tree.js';
+import { absPath, defaultAction, faviconEntry, faviconUrls, fileMenu, flatten, flattenBookmarks, isContainer, rootFolders, search, terminalDir } from '../src/shared/tree.js';
 
 const scan = { base: 'D:/work', home: 'C:/Users/dev' };
 
@@ -106,4 +106,24 @@ test('faviconEntry keeps http(s) pages with http(s) or small data: icons', () =>
   assert.equal(faviconEntry('https://example.com/p', 'chrome-extension://x/i.png'), null);
   assert.equal(faviconEntry('acc://shell/index.html', 'https://example.com/i.png'), null);
   assert.equal(faviconEntry('https://example.com/p', ''), null);
+});
+
+test('rootFolders lists the sidebar top-level folders, a path-less group standing for its children shared folder', () => {
+  const tree = [
+    { id: '@projects', name: 'Projects', kind: 'projects', children: [{ id: 'Projects/a', name: 'a', kind: 'root' }, { id: 'Projects/b', name: 'b', kind: 'root' }] },
+    { id: 'Documents', name: 'Documents', kind: 'docroot', children: [] },
+    { id: '~/.claude/Routines', name: 'Automations', kind: 'root', children: [] },
+    { id: '~', name: 'User CLIs', kind: 'userroot', children: [] },
+    { id: '@mixed', name: 'Mixed', kind: 'projects', children: [{ id: 'x/a', name: 'a', kind: 'root' }, { id: 'y/b', name: 'b', kind: 'root' }] },
+    { id: '@empty', name: 'Empty', kind: 'projects', children: [] },
+    { id: 'notes.md', name: 'notes.md', kind: 'md' },
+    { id: 'Documents', name: 'Documents again', kind: 'docroot', children: [] },
+  ];
+  assert.deepEqual(rootFolders({ ...scan, tree }), [
+    { name: 'Projects', dir: 'D:/work/Projects' },
+    { name: 'Documents', dir: 'D:/work/Documents' },
+    { name: 'Automations', dir: 'C:/Users/dev/.claude/Routines' },
+    { name: 'User CLIs', dir: 'C:/Users/dev' },
+  ]);
+  assert.deepEqual(rootFolders({ ...scan, tree: [] }), []);
 });

@@ -99,6 +99,27 @@ export function fileMenu(node) {
 }
 
 /**
+ * The Files tree's top-level folders, in the sidebar's order, for "Terminals open in". A
+ * grouping with no path of its own (Hub's `@projects`) stands for the folder its children
+ * share, and is left out if they don't share one.
+ * @param {{ base: string, home: string, tree: HubNode[] }} scan
+ * @returns {{ name: string, dir: string }[]}
+ */
+export function rootFolders(scan) {
+  /** @type {{ name: string, dir: string }[]} */
+  const out = [];
+  for (const node of scan.tree || []) {
+    let dir = isContainer(node) ? absPath(node.id, scan) : null;
+    if (!dir && node.id?.startsWith('@')) {
+      const parents = new Set((node.children || []).map((c) => absPath(c.id, scan)).filter((p) => p !== null).map((p) => p.slice(0, p.lastIndexOf('/'))));
+      dir = parents.size === 1 ? [...parents][0] : null;
+    }
+    if (dir && !out.some((r) => r.dir === dir)) out.push({ name: node.name, dir });
+  }
+  return out;
+}
+
+/**
  * The folder a terminal should start in for this node: the node itself when it's a
  * container, otherwise its parent.
  * @param {HubNode} node

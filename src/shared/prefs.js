@@ -13,10 +13,12 @@ export const THEMES = /** @type {const} */ (['system', 'light', 'dark']);
 export const START_TABS = /** @type {const} */ (['restore', 'start']);
 /** How the sidebar's tab buttons show: icon only, name only, or both. */
 export const TAB_LABELS = /** @type {const} */ (['icons', 'names', 'both']);
+/** The window's menu bar: shown while Alt is held (Windows' usual for a hidden menu), always, or never. */
+export const MENU_BARS = /** @type {const} */ (['alt', 'always', 'never']);
 /** The rows of scopes.js's controls() that the pane edits, so its read-only list leaves them out. */
 export const PANE_ROWS = new Set(['Close to tray', 'Ad blocking', 'Project Hub', 'Quick links', 'News sources', 'Feed index']);
 
-/** @typedef {{ theme: typeof THEMES[number], startTab: typeof START_TABS[number], startTerminal: boolean, defaultShell: string, tabLabels: typeof TAB_LABELS[number], dotsFirst: boolean, startCards: string[] }} LayoutPrefs */
+/** @typedef {{ theme: typeof THEMES[number], startTab: typeof START_TABS[number], startTerminal: boolean, defaultShell: string, tabLabels: typeof TAB_LABELS[number], menuBar: typeof MENU_BARS[number], terminalFolder: string, dotsFirst: boolean, startCards: string[] }} LayoutPrefs */
 
 /**
  * layout.json's preference keys, each checked on read, so a hand-edited file can't break the app.
@@ -30,10 +32,33 @@ export function layoutPrefs(d) {
     startTerminal: d.startTerminal !== false,
     defaultShell: typeof d.defaultShell === 'string' ? d.defaultShell : '',
     tabLabels: TAB_LABELS.includes(d.tabLabels) ? d.tabLabels : 'both',
+    menuBar: MENU_BARS.includes(d.menuBar) ? d.menuBar : 'alt',
+    terminalFolder: d.terminalFolder === 'home' ? 'home' : folderPath(d.terminalFolder) ?? '',
     dotsFirst: d.dotsFirst === true,
     // Every card unless a list was saved; an empty list (all turned off) stays empty.
     startCards: Array.isArray(d.startCards) ? CARD_IDS.filter((id) => d.startCards.includes(id)) : [...CARD_IDS],
   };
+}
+
+/**
+ * An absolute folder path on a drive of this machine, or null: no network path, no `..`.
+ * @param {unknown} value
+ */
+function folderPath(value) {
+  const f = typeof value === 'string' ? value.trim() : '';
+  return f.length <= 400 && /^[a-z]:[\\/][^\0-\x1f]*$/i.test(f) && !/(^|[\\/])\.\.([\\/]|$)/.test(f) ? f : null;
+}
+
+/**
+ * Where a new terminal starts when nothing names a folder (layout.json's terminalFolder):
+ * '' is the sidebar's first folder, 'home' the home folder, anything else that path.
+ * @param {string} pref
+ * @param {{ dir: string }[]} roots the sidebar's top-level folders (rootFolders())
+ * @param {string} home
+ */
+export function terminalStart(pref, roots, home) {
+  if (pref === 'home') return home;
+  return pref || roots[0]?.dir || home;
 }
 
 /**
@@ -84,6 +109,16 @@ export function prefChange(key, value, ctx) {
     case 'tabLabels':
       if (!TAB_LABELS.includes(/** @type {any} */ (value))) throw new Error(`Sidebar tabs show one of ${TAB_LABELS.join(', ')}`);
       return layout(value);
+    case 'menuBar':
+      if (!MENU_BARS.includes(/** @type {any} */ (value))) throw new Error(`Menu bar is one of ${MENU_BARS.join(', ')}`);
+      return layout(value);
+    case 'terminalFolder': {
+      if (value === '' || value === undefined) return layout(undefined);
+      if (value === 'home') return layout('home');
+      const f = folderPath(value);
+      if (!f) throw new Error('An absolute folder path on this machine, like D:\\Projects');
+      return layout(f);
+    }
     case 'startCards':
       if (!Array.isArray(value) || value.some((v) => !CARD_IDS.includes(v)) || new Set(value).size !== value.length) {
         throw new Error(`Start page cards are some of ${CARD_IDS.join(', ')}`);

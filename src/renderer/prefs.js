@@ -284,6 +284,22 @@ export function createPrefs({ api, onOpen, onClose, openUrl, onSaved, resetLayou
     return [el('p', { class: 'pref-hint', text: "These are set by the Houston Core, the command line (npm run ctl) or .env, never by a switch here: a checkbox can't enforce anything. Each says where it's changed." }), ...groups, full];
   }
 
+  /** "Terminals open in": the sidebar's first folder (the default), each top-level folder, home. */
+  function terminalFolders() {
+    const win = (/** @type {string} */ d) => d.replaceAll('/', '\\');
+    /** @type {{ name: string, dir: string }[]} */
+    const roots = p.terminalFolders;
+    const first = roots[0];
+    /** @type {[string, string][]} */
+    const options = [
+      ['', first ? `The sidebar's first folder (${first.name}, ${win(first.dir)})` : "The sidebar's first folder"],
+      ...roots.map((r) => /** @type {[string, string]} */ ([r.dir, `${r.name} (${win(r.dir)})`])),
+      ['home', `Home folder (${p.home})`],
+    ];
+    if (p.terminalFolder && !options.some(([v]) => v === p.terminalFolder)) options.push([p.terminalFolder, win(p.terminalFolder)]);
+    return options;
+  }
+
   function render() {
     const hubNote = p.hubFromEnv
       ? `Set by ACC_HUB_URL in .env (${p.hubNow}), which wins over this field.`
@@ -304,6 +320,7 @@ export function createPrefs({ api, onOpen, onClose, openUrl, onSaved, resetLayou
         toggle('closeToTray', 'Close to tray', 'Closing the window hides Houston to the system tray; terminals, dev servers and the MCP server keep running.'),
         choice('theme', 'Theme', [['system', 'Follow Windows'], ['light', 'Light'], ['dark', 'Dark']], 'The window, its own pages and the theme web pages are told to use.'),
         choice('tabLabels', 'Sidebar tabs', [['icons', 'Icons'], ['names', 'Names'], ['both', 'Icons and names']], "How the tab buttons across the top of the sidebar show. Tabs that don't fit go behind »."),
+        choice('menuBar', 'Menu bar', [['alt', 'Show when Alt is pressed'], ['always', 'Always show'], ['never', 'Never show']], 'File, View and Extensions across the top of the window. Their shortcuts and the command palette (Ctrl+K) work either way.'),
       ]),
       section('browser', 'Browser', [
         toggle('adBlock', 'Block ads and trackers', "Ghostery's filter lists on every tab; applies at once."),
@@ -315,6 +332,7 @@ export function createPrefs({ api, onOpen, onClose, openUrl, onSaved, resetLayou
       ]),
       section('startup', 'Startup', [
         toggle('startTerminal', 'Open the terminal panel', 'Off: Houston starts with the terminal panel closed and no shell running until you open it.'),
+        choice('terminalFolder', 'Terminals open in', terminalFolders(), "Where a new terminal (+ or Ctrl+Shift+`) starts. A workspace with its own folder opens its terminals there instead, and Terminal here opens one in the folder you picked."),
         choice('defaultShell', 'Default shell', p.shells.map((/** @type {{ id: string, label: string }} */ s) => [s.id, s.label]), 'What a new terminal (+) runs. Only shells found on this machine are listed.'),
       ]),
       section('sources', 'Sources', [

@@ -34,7 +34,7 @@ import { docPage, escapeHtml, runLogPage } from '../shared/docs.js';
 import { cleanOutput } from '../shared/output.js';
 import { Activity, activityRows } from '../shared/activity.js';
 import { menuItems } from '../shared/menu.js';
-import { HUB_FAVORITES } from '../shared/tree.js';
+import { HUB_FAVORITES, rootFolders } from '../shared/tree.js';
 import { isPermissionAllowed } from '../shared/permissions.js';
 import { mergeNews, parseNews } from '../shared/news.js';
 import { addWorkspace, drivePath, removeWorkspace, saveWorkspace, workspaceSummary } from '../shared/workspaces.js';
@@ -43,7 +43,7 @@ import { core } from './core.js';
 import { coreSettings, createAgents, identitiesPage, integrations, transcriptPage } from './agents.js';
 import { feed, startPage } from './feed.js';
 import { controls, settingsBody } from '../shared/scopes.js';
-import { PANE_ROWS, prefChange } from '../shared/prefs.js';
+import { PANE_ROWS, prefChange, terminalStart } from '../shared/prefs.js';
 import { DEFAULT_HUB_URL } from '../shared/settings.js';
 import { bundleName, coreHealthRows, diagnosticsBundle, healthBody } from '../shared/health.js';
 import { tailLines } from '../../core/health.js';
@@ -130,6 +130,17 @@ function setCloseToTray(on) {
   const item = Menu.getApplicationMenu()?.getMenuItemById('close-to-tray');
   if (item) item.checked = on;
   tray?.setContextMenu(trayMenu());
+}
+
+/**
+ * Shows or hides the window's menu bar (layout.json's menuBar). Hidden or not, the menu stays
+ * set, so its shortcuts keep working; only Alt's showing it changes.
+ * @param {import('../shared/prefs.js').LayoutPrefs['menuBar']} mode
+ */
+function applyMenuBar(mode) {
+  if (!win) return;
+  win.setAutoHideMenuBar(mode === 'alt');
+  win.setMenuBarVisibility(mode === 'always');
 }
 
 function trayMenu() {
@@ -312,7 +323,7 @@ function buildMenu(extensions = [{ label: 'Loading…', enabled: false }]) {
 
 async function createWindow() {
   const layout = store.layout();
-  win = new BaseWindow({ width: 1500, height: 950, minWidth: 800, minHeight: 480, title: 'Houston', autoHideMenuBar: true, backgroundColor: '#0b0d10' });
+  win = new BaseWindow({ width: 1500, height: 950, minWidth: 800, minHeight: 480, title: 'Houston', autoHideMenuBar: layout.menuBar === 'alt', backgroundColor: '#0b0d10' });
 
   shellView = new WebContentsView({
     webPreferences: {
@@ -331,6 +342,7 @@ async function createWindow() {
     shellView.setBounds({ x: 0, y: 0, width, height });
   };
   win.on('resize', fit);
+  applyMenuBar(layout.menuBar);
   fit();
 
   // Nothing in the shell navigates away or opens windows; links go to tabs.
@@ -826,7 +838,22 @@ async function createWindow() {
   handle('layout:save', (patch) => store.saveLayout(patch));
 
   handle('hub:health', () => hub.health());
-  handle('hub:scan', (fresh) => hub.scan(Boolean(fresh)));
+  // The Files tree's top-level folders, from the sidebar's last scan, for where a terminal
+  // starts. Before the first scan comes back, Hub gets two seconds; then it's the home folder.
+  /** @type {{ name: string, dir: string }[]} */
+  let sidebarRoots = [];
+  const sidebarFolders = async () => {
+    if (!sidebarRoots.length) {
+      const s = await Promise.race([hub.scan(false), new Promise((resolve) => setTimeout(resolve, 2000, null))]).catch(() => null);
+      if (s) sidebarRoots = rootFolders(s);
+    }
+    return sidebarRoots;
+  };
+  handle('hub:scan', async (fresh) => {
+    const s = await hub.scan(Boolean(fresh));
+    sidebarRoots = rootFolders(s);
+    return s;
+  });
   handle('hub:webmarks', (source) => hub.webmarks(typeof source === 'string' ? source : undefined));
   handle('hub:favorites', () => hub.favorites());
   handle('hub:favorite', (url, name) => hub.favorite(String(url || ''), String(name || url || '')));
@@ -878,8 +905,10 @@ async function createWindow() {
     if (/^https?:/i.test(u)) return shell.openExternal(u);
   });
 
-  handle('term:create', (opts) => {
-    const t = terminals.create({ ...opts, shell: opts?.shell ?? store.layout().defaultShell, ws: spaces.active });
+  handle('term:create', async (opts) => {
+    // No folder named (a workspace without one): Settings › Startup › Terminals open in.
+    const cwd = opts?.cwd || terminalStart(store.layout().terminalFolder, await sidebarFolders(), os.homedir());
+    const t = terminals.create({ ...opts, cwd, shell: opts?.shell ?? store.layout().defaultShell, ws: spaces.active });
     send('recent:changed', store.addRecent({ type: 'terminal', target: t.cwd, label: t.cwd }));
     return t;
   });
@@ -991,9 +1020,10 @@ async function createWindow() {
     const raw = store.rawSettings();
     const s = store.settings();
     return {
-      closeToTray: l.closeToTray, adBlock: l.adBlock, theme: l.theme, startTab: l.startTab, startTerminal: l.startTerminal, tabLabels: l.tabLabels, dotsFirst: l.dotsFirst, startCards: l.startCards,
+      closeToTray: l.closeToTray, adBlock: l.adBlock, theme: l.theme, startTab: l.startTab, startTerminal: l.startTerminal, tabLabels: l.tabLabels, menuBar: l.menuBar, dotsFirst: l.dotsFirst, startCards: l.startCards,
       defaultShell: terminals.list().some((t) => t.id === l.defaultShell) ? l.defaultShell : terminals.list()[0]?.id ?? '',
       shells: terminals.list(),
+      terminalFolder: l.terminalFolder, terminalFolders: await sidebarFolders(), home: os.homedir(),
       hubUrl: typeof raw.hubUrl === 'string' ? raw.hubUrl : '', hubDefault: DEFAULT_HUB_URL, hubFromEnv: Boolean(env.ACC_HUB_URL), hubNow: hub.url,
       quickLinks: Array.isArray(raw.quickLinks) ? s.quickLinks : [],
       quickLinksShown: s.quickLinks,
@@ -1009,6 +1039,7 @@ async function createWindow() {
     else if (c.key === 'closeToTray') setCloseToTray(Boolean(c.value));
     else store.saveLayout({ [c.key]: c.value });
     if (c.key === 'theme') nativeTheme.themeSource = store.layout().theme;
+    if (c.key === 'menuBar') applyMenuBar(store.layout().menuBar);
     if (c.key === 'adBlock') {
       if (c.value) blocker?.enableBlockingInSession(browseSession);
       else blocker?.disableBlockingInSession(browseSession);

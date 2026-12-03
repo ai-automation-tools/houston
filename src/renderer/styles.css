@@ -334,7 +334,7 @@ details.fold > summary:focus-visible { outline: 1px solid var(--accent); outline
 .pref-check + .pref-hint { margin-left: 25px; }
 .pref-error { margin: 4px 0 0; color: var(--bad); font-size: 12px; }
 .pref-error:empty { display: none; }
-.pref select { width: auto; min-width: 220px; }
+.pref select { width: auto; min-width: 220px; max-width: 100%; text-overflow: ellipsis; }
 .pref-row { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
 .pref-row:first-of-type { margin-top: 0; }
 .pref input[type="text"] { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; outline: none; }
