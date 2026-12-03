@@ -783,7 +783,8 @@ const ACTIONS = [
   ['Toggle sidebar', 'Ctrl+B', 'toggle-sidebar'],
   ['Toggle chat', 'Ctrl+Shift+L', 'toggle-chat'],
   ['Settings: every control and its scope', 'Ctrl+,', 'settings'],
-  ['Health: every check, and the diagnostics bundle', 'View menu', 'health'],
+  ['Health: every check, and the diagnostics bundle', 'Help menu', 'health'],
+  ['Add a workspace…', 'pick a folder', 'add-workspace'],
   ['Search everything', 'Ctrl+Shift+F', 'focus-search'],
   ['Open Cronsole', 'pinned tab', 'open-cronsole'],
   ['Connections', 'Hub, Cronsole, shells, chat, MCP', 'connections'],
@@ -950,6 +951,8 @@ function runAction(action) {
   if (action === 'find') openFind();
   if (action === 'devtools') api.tabs.command('devtools');
   if (action === 'reopen-tab') api.tabs.command('reopen');
+  if (action === 'back' || action === 'forward') api.tabs.command(action);
+  if (action === 'add-workspace') sidebar.pickWorkspace();
   if (action.startsWith('zoom-')) api.tabs.command(action);
   if (action === 'next-tab' || action === 'prev-tab') {
     const id = cycleTab(tabOrder(), activeTab, action === 'next-tab' ? 1 : -1);

@@ -69,10 +69,15 @@ export function cleanWorkspaces(raw, legacy = {}) {
   return { version: WORKSPACES_VERSION, active, list };
 }
 
-/** @param {unknown} raw */
+/**
+ * A workspace's saved terminal folders. '' is a terminal that opened where terminals open by
+ * default, and reopens there (Settings › Startup › Terminals open in), whatever that is then.
+ * @param {unknown} raw
+ * @returns {string[]}
+ */
 export function cleanFolders(raw) {
   if (!Array.isArray(raw)) return [];
-  return raw.map(drivePath).filter(Boolean).slice(0, TERMINALS_MAX);
+  return raw.map((f) => (f === '' ? '' : drivePath(f) || null)).filter((f) => f !== null).slice(0, TERMINALS_MAX);
 }
 
 /**

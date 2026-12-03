@@ -67,8 +67,9 @@ export class Terminals {
   }
 
   /**
-   * @param {{ cwd?: string, cols?: number, rows?: number, shell?: string, ws?: string, run?: string }} opts
-   *   ws: the workspace it opens in; run: a confirmed terminal_run command, which main passes
+   * @param {{ cwd?: string, cols?: number, rows?: number, shell?: string, ws?: string, run?: string, auto?: boolean }} opts
+   *   ws: the workspace it opens in; auto: no folder was named, so it's saved as '' and reopens
+   *   wherever terminals open then (Settings › Startup), not in today's folder; run: a confirmed terminal_run command, which main passes
    *   and no IPC message can: the session runs that and ends (shared/runs.js RUN_SCRIPT)
    * @returns {{ id: number, cwd: string, shell: string, profile: string, powershell: boolean, ws: string, run: boolean }}
    */
@@ -92,7 +93,7 @@ export class Terminals {
     p.onExit(({ exitCode }) => this.exited(id, exitCode));
     this.sessions.set(id, p);
     const info = { id, cwd, shell: path.basename(profile.file), profile: profile.id, powershell: profile.powershell, ws: opts.ws || '', run };
-    this.meta.set(id, { ...info, exited: false });
+    this.meta.set(id, { ...info, exited: false, auto: Boolean(opts.auto) });
     this.output.set(id, '');
     return info;
   }
@@ -170,7 +171,7 @@ export class Terminals {
 
   /** The starting folders of a workspace's running terminals, oldest first. @param {string} ws */
   folders(ws) {
-    return [...this.meta.values()].filter((m) => m.ws === ws && !m.exited).map((m) => m.cwd);
+    return [...this.meta.values()].filter((m) => m.ws === ws && !m.exited).map((m) => (/** @type {any} */ (m).auto ? '' : m.cwd));
   }
 
   /** @param {number} id @param {string} data */

@@ -31,7 +31,7 @@ import { savePage } from './downloads.js';
  * @param {Tabs} tabs
  * @param {Terminals} terminals
  * @param {Electron.Session} browseSession
- * @param {(() => Promise<string>) | null} [saveDiagnostics] View › Save diagnostics bundle, without the Explorer window
+ * @param {(() => Promise<string>) | null} [saveDiagnostics] Help › Save Diagnostics Bundle, without the Explorer window
  */
 export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics = null) {
   const live = process.env.ACC_SMOKE_LIVE === '1';
@@ -1176,7 +1176,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         }
         agentRun.settingsKey = Menu.getApplicationMenu()?.items.flatMap((m) => m.submenu?.items ?? []).find((m) => m.label === 'Settings')?.accelerator ?? null;
 
-        // Health: View › Health opens every check with this Core's own; the bundle is scrubbed JSON.
+        // Health: Help › Health opens every check with this Core's own; the bundle is scrubbed JSON.
         Menu.getApplicationMenu()?.items.flatMap((m) => m.submenu?.items ?? []).find((m) => m.label === 'Health')?.click();
         for (let i = 0; i < 40 && !tabs.list().some((x) => x.url.startsWith('acc://health/')); i++) await wait(250);
         const hTab = tabs.list().find((x) => x.url.startsWith('acc://health/'));
@@ -1344,7 +1344,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           && st.rows['Agent identities and grants']?.startsWith('2 identities, 3 grants (2 ask)') && st.rows.Folder?.toLowerCase() === ws.toLowerCase()
           && agentRun.settingsKey === 'CmdOrCtrl+,'), { ...st, key: agentRun?.settingsKey });
       const hl = agentRun?.health;
-      check('View › Health shows every check with the Core\'s audit chain and storage; the diagnostics bundle holds them with the user folder scrubbed',
+      check('Help › Health shows every check with the Core\'s audit chain and storage; the diagnostics bundle holds them with the user folder scrubbed',
         Boolean(hl && hl.scripts === 0 && hl.rows['Houston Core'] === '✓' && hl.rows['Audit chain'] === '✓' && hl.rows['Core storage'] === '✓' && hl.rows['MCP server'] === '✓'
           && agentRun.bundle?.checks > 5 && agentRun.bundle.coreLog && agentRun.bundle.home === false), { ...hl, bundle: agentRun?.bundle });
       const ig = agentRun?.integrations;

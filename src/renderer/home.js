@@ -12,6 +12,8 @@ const RECENT_ICONS = { url: '🌐', file: '📄', folder: '📁', terminal: '�
 const NEWS_TTL = 10 * 60_000;
 /** The Core's and the feed's part: asked again at most this often, or on Refresh. */
 const INFO_TTL = 30_000;
+/** Space between Home's cards, across and down; styles.css's .home-grid column-gap matches. */
+const CARD_GAP = 16;
 
 /**
  * @typedef {{ icon?: string, dot?: string, name: string, sub?: string, title?: string, open?: () => void, acts?: [string, () => void, string?][] }} Item
@@ -78,6 +80,12 @@ export function createHome(o) {
     news: card('News', ['News tab', () => o.showPanel('news')]),
   };
   grid.append(...Object.values(cards).map((c) => c.el));
+  // Cards stack without gaps: the grid's rows are 1px, and each card spans its own height plus
+  // the gap, so the card under a short one moves up to it. Order still reads across, then down.
+  const fit = new ResizeObserver((entries) => {
+    for (const e of entries) /** @type {HTMLElement} */ (e.target).style.gridRowEnd = `span ${Math.ceil(e.borderBoxSize[0].blockSize) + CARD_GAP}`;
+  });
+  for (const c of Object.values(cards)) fit.observe(c.el);
   inner.append(head, attention, linkRow, grid);
   host.replaceChildren(inner);
 
