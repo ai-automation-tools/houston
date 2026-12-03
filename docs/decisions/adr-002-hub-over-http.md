@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/status-accepted-2ea44f?style=for-the-badge" alt="Status: accepted">
+  <a href="adr-005-project-hub-built-in.md"><img src="https://img.shields.io/badge/status-superseded_by_ADR--005-6B7280?style=for-the-badge" alt="Status: superseded by ADR-005"></a>
   <img src="https://img.shields.io/badge/door-two--way-2ea44f?style=for-the-badge" alt="Two-way door">
   <a href="README.md"><img src="https://img.shields.io/badge/↩-decisions-6B7280?style=for-the-badge" alt="Back to decisions"></a>
 </p>

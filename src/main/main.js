@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { appendLog, logCrashes, logError } from './applog.js';
-import { hub, subscribeHubEvents } from './hub.js';
+import { builtIn, hub, subscribeHubEvents } from './hub.js';
 import { chat } from './chat.js';
 import { cronsole } from './cronsole.js';
 import { mcpLog, startMcp } from './mcp.js';
@@ -1144,6 +1144,7 @@ app.on('quit', () => {
   mcp?.close();
   cron.close();
   stopEvents?.();
+  builtIn()?.stop();
   // process.exitCode: the smoke run's verdict; 0 otherwise.
   setImmediate(() => app.exit(Number(process.exitCode ?? 0)));
 });

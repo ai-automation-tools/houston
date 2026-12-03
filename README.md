@@ -140,7 +140,7 @@ How to contribute: [contributing.md](docs/guide/contributing.md).
 
 ## ⚖️ Licence
 
-GPL-3.0-or-later, because the Chrome extension library is GPL. See [LICENSE](LICENSE) and [ADR-001](docs/decisions/adr-001-electron-shell.md#consequences).
+GPL-3.0-or-later, because the Chrome extension library is GPL. Project Hub's engine in `src/main/projecthub/` is MIT, with its notice there. See [LICENSE](LICENSE) and [ADR-001](docs/decisions/adr-001-electron-shell.md#consequences).
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
