@@ -16,6 +16,7 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 ## Unreleased
 
 - **The user docs moved to the site** (2026-12-04). `docs/guide/` and `docs/mcp-server.md` are now pages at <https://houston.ai-automation-tools.dev/docs/>, with a sidebar, an outline and search; their source is the `houston-site` repo. Every link here points there, and AGENTS.md says a change that makes a page untrue opens a PR in that repo too. The roadmap, changelog and decisions stay here.
+- **The app links to its docs** (2026-12-04). **Help › Houston Docs** (F1) opens houston.ai-automation-tools.dev/docs/ in a tab; **Docs** at the bottom right of the sidebar opens the section for the sidebar tab showing; a **?** in Settings, the bookmark manager, the terminal bar, the chat bar and Connections opens that part's section; the palette lists each section as **Docs: …**. One map, `src/shared/helpdocs.js`, holds every link, and its test checks each section id against a `../houston-site` clone. The Core's not-running message reads its link from the same map.
 - **AGENTS.md has a *Docs site* section** (2026-12-04): which changes need a docs update (features, behaviour, fixes the docs mention, settings, commands, shortcuts, MCP tools, the security model), a map from each part of the app to its page, how to ship the site PR alongside, and a `Docs site:` line in every PR body. *Done means* now counts the site's pages.
 - `CLAUDE.md` is gone: Claude Code reads `AGENTS.md` directly, and its Claude-only notes are the closing *Claude Code only* section of `AGENTS.md`.
 

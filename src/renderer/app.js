@@ -17,6 +17,7 @@ import { describeAsk, secondsLeft } from './shared/approvals.js';
 import { createPrefs } from './prefs.js';
 import { createHome } from './home.js';
 import { HEALTH_URL } from './shared/health.js';
+import { DOC_TOPICS, docsUrl, panelTopic } from './shared/helpdocs.js';
 import { profileRows } from './shared/profiles.js';
 
 /** @type {any} */
@@ -860,6 +861,29 @@ spaceMenu.addEventListener('keydown', (e) => {
   btns[(i + (e.key === 'ArrowDown' ? 1 : -1) + btns.length) % btns.length]?.focus();
 });
 
+// ---- links to the docs -----------------------------------------------------------
+
+// The sidebar footer's Docs opens the section for the panel showing; a [data-docs] button opens
+// its own topic. Both open a tab here, closing the dialog they sit in first.
+function shownPanel() {
+  if (!$('panel-search').hidden) return 'search';
+  return /** @type {HTMLElement | null} */ (document.querySelector('.side-tabs [aria-selected="true"]'))?.dataset.panel;
+}
+const docsOpen = $('docs-open');
+const docsTitle = () => {
+  const t = panelTopic(shownPanel());
+  docsOpen.title = t === 'docs' ? 'Open the docs (F1)' : `Docs: ${DOC_TOPICS[t][1]} (F1 opens the docs)`;
+};
+docsOpen.addEventListener('pointerenter', docsTitle);
+docsOpen.addEventListener('focus', docsTitle);
+docsOpen.addEventListener('click', () => openUrl(docsUrl(panelTopic(shownPanel()))));
+document.addEventListener('click', (e) => {
+  const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest?.('[data-docs]'));
+  if (!b?.dataset.docs) return;
+  b.closest('dialog')?.close();
+  openUrl(docsUrl(b.dataset.docs));
+});
+
 // ---- shortcuts and the command palette -------------------------------------------
 
 /** What the palette lists as actions: label, shortcut, and the action runAction takes. */
@@ -881,6 +905,8 @@ const ACTIONS = [
   ['Toggle chat', 'Ctrl+Shift+L', 'toggle-chat'],
   ['Settings: every control and its scope', 'Ctrl+,', 'settings'],
   ['Health: every check, and the diagnostics bundle', 'Help menu', 'health'],
+  ['Docs: Houston documentation', 'F1', 'docs'],
+  ...Object.entries(DOC_TOPICS).filter(([k]) => k !== 'docs').map(([k, [, label]]) => [`Docs: ${label}`, 'opens in a tab', `docs:${k}`]),
   ['Add a workspace…', 'pick a folder', 'add-workspace'],
   ['Bookmark this page', 'Ctrl+D', 'bookmark-page'],
   ['Bookmark manager', 'Ctrl+Shift+O', 'bookmark-manager'],
@@ -1055,6 +1081,7 @@ function runAction(action) {
   if (action === 'bookmark-page') bookmarkPage().catch((err) => toast(markError(err)));
   if (action === 'bookmark-manager') bookmarkManager.open();
   if (action === 'health') openUrl(HEALTH_URL);
+  if (action === 'docs' || action.startsWith('docs:')) openUrl(docsUrl(action.slice(5) || 'docs'));
   if (action === 'open-cronsole') openCronsole();
   if (action.startsWith('panel-')) {
     appEl.classList.remove('no-sidebar');

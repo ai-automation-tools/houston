@@ -11,6 +11,7 @@ import { attachSession, dataDir } from '../../core/client.js';
 import { SHELL_COMMAND, agentRows } from '../shared/agents.js';
 import { backendRows, memoryDecision, memoryId, memoryRows, runtimeRows, secretRows, serverName, serverRows, standingId, standingRows, toolsHashArg } from '../shared/integrations.js';
 import { toolchainPath } from '../shared/toolchain.js';
+import { docsUrl } from '../shared/helpdocs.js';
 import { docPage, escapeHtml } from '../shared/docs.js';
 import { identitiesBody } from '../shared/identities.js';
 import { logFilter, sessionChoices, transcriptBody, transcriptIdFromUrl } from '../shared/logs.js';
@@ -20,7 +21,7 @@ import { activeProfile } from './profile.js';
 /** Why a call to the Core failed, in words for the tab. @param {unknown} e */
 function why(e) {
   const err = /** @type {Error & { code?: string }} */ (e);
-  return err.code === 'ENOENT' ? 'The Houston Core is not running. Start it: see https://houston.ai-automation-tools.dev/docs/core-at-logon.html' : err.message;
+  return err.code === 'ENOENT' ? `The Houston Core is not running. Start it: see ${docsUrl('core')}` : err.message;
 }
 
 /**

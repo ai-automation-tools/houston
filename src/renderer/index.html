@@ -121,6 +121,7 @@
       <section id="panel-search" class="panel" role="region" aria-label="Search results" hidden></section>
       <footer class="side-foot">
         <button id="settings-open" class="side-foot-btn" title="Settings (Ctrl+,)" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>Settings</button>
+        <button id="docs-open" class="side-foot-btn" title="Docs for this panel (F1 opens the docs)" aria-label="Docs for this panel"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h.01"/></svg>Docs</button>
       </footer>
     </aside>
 
@@ -158,6 +159,7 @@
           <header class="prefs-head">
             <h1 id="prefs-title">Settings</h1>
             <span id="prefs-status" class="prefs-status" role="status" aria-live="polite"></span>
+            <button class="icon-btn" data-docs="settings" title="Settings in the docs" aria-label="Settings in the docs">?</button>
             <button id="prefs-close" class="icon-btn" title="Close (Esc)" aria-label="Close settings">✕</button>
           </header>
           <div class="prefs-body">
@@ -178,6 +180,7 @@
           <header class="prefs-head">
             <h1 id="bmgr-title">Bookmarks</h1>
             <input id="bmgr-search" class="bmgr-search" type="search" placeholder="Search every collection" aria-label="Search bookmarks" spellcheck="false" autocomplete="off">
+            <button class="icon-btn" data-docs="bookmarks" title="Bookmarks in the docs" aria-label="Bookmarks in the docs">?</button>
             <button id="bmgr-close" class="icon-btn" title="Close (Esc)" aria-label="Close the bookmark manager">✕</button>
           </header>
           <div class="prefs-body">
@@ -193,6 +196,7 @@
           <div id="term-tabs" role="tablist" aria-label="Terminals"></div>
           <button id="term-new" class="icon-btn" title="New terminal (Ctrl+Shift+`)" aria-label="New terminal">＋</button>
           <button id="term-shells" class="icon-btn" title="New terminal with…" aria-label="Choose a shell for a new terminal" aria-haspopup="menu">⌄</button>
+          <button class="icon-btn" data-docs="terminal" title="Terminals in the docs" aria-label="Terminals in the docs">?</button>
           <button id="term-toggle" class="icon-btn" title="Hide terminal (Ctrl+`)" aria-label="Hide terminal">▾</button>
         </div>
         <div id="confirm-bar" role="alertdialog" aria-labelledby="confirm-label" aria-describedby="confirm-cmd" hidden>
@@ -221,6 +225,7 @@
         <div id="chat-convs-bar">
           <button type="button" id="chat-conv-title" aria-expanded="false" aria-controls="chat-convs" title="This workspace's conversations">New conversation</button>
           <button type="button" id="chat-new" title="Start a new conversation; this one stays in the list">New</button>
+          <button type="button" class="icon-btn" data-docs="chat" title="The Chat tab in the docs" aria-label="The Chat tab in the docs">?</button>
           <button type="button" id="chat-hide" class="icon-btn" title="Hide chat (Ctrl+Shift+L)" aria-label="Hide chat">×</button>
         </div>
         <div id="chat-convs" hidden>
@@ -249,6 +254,7 @@
     <div class="conn-head">
       <h2 id="connections-title">Connections</h2>
       <button type="button" id="connections-recheck">Check all</button>
+      <button type="button" data-docs="connections" title="Connections in the docs" aria-label="Connections in the docs">?</button>
       <button type="button" id="connections-close" aria-label="Close">×</button>
     </div>
     <div id="connections-list"></div>
