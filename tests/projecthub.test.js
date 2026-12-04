@@ -93,3 +93,99 @@ test('Connections names the built-in Hub, and points at Settings when it fails',
   assert.equal(bad.state, 'bad');
   assert.match(bad.fix ?? '', /Settings › Sources/);
 });
+
+/** A throwaway library: a Notes folder with a README and a JSON file, an Extra folder, and an acme workspace, under a profile-like projecthub folder. */
+function library() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'houston-hubcalls-'));
+  const fwd = (/** @type {string} */ p) => p.replaceAll('\\', '/');
+  const notes = path.join(root, 'Notes');
+  const extra = path.join(root, 'Extra');
+  const acme = path.join(root, 'acme');
+  for (const d of [notes, extra, acme]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(notes, 'README.md'), '# Notes\n\nHello <b>there</b>.\n');
+  fs.writeFileSync(path.join(notes, 'data.json'), '{ "a": "<x>" }\n');
+  const configDir = path.join(root, 'projecthub', 'config');
+  fs.mkdirSync(configDir, { recursive: true });
+  const configFile = path.join(configDir, 'hub.config.json');
+  fs.writeFileSync(configFile, JSON.stringify({ name: 'Test', base: fwd(root), sharedRoots: [{ name: 'Notes', dir: fwd(notes) }] }));
+  const projectFile = path.join(root, 'projecthub', 'projects', 'acme', 'hub.config.json');
+  fs.mkdirSync(path.dirname(projectFile), { recursive: true });
+  fs.writeFileSync(projectFile, JSON.stringify({ name: 'acme', dir: fwd(acme) }));
+  return { root, notes, extra, configFile, projectFile };
+}
+
+/** @param {any[]} nodes @param {(n: any) => boolean} test @returns {any} */
+const findNode = (nodes, test) => {
+  for (const n of nodes) {
+    if (test(n)) return n;
+    const hit = findNode(n.children || [], test);
+    if (hit) return hit;
+  }
+  return null;
+};
+
+test("the built-in Hub answers settings, folders and depths from its worker, and saves them to its config", async () => {
+  const { root, extra, configFile, projectFile } = library();
+  const engine = createEngine({ configFile, git: { file: null, env: {} } });
+  const read = (/** @type {string} */ f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+  try {
+    const before = /** @type {any} */ (await engine.call('settings'));
+    assert.deepEqual(before.folders.map((/** @type {any} */ f) => f.name), ['Notes']);
+    assert.equal(before.defaultDepth, 10);
+    assert.deepEqual(before.workspaces, [{ name: 'acme', maxDepth: null, effectiveDepth: 10 }]);
+
+    assert.deepEqual(await engine.call('addRoot', { name: 'Extra', dir: extra }), { ok: true });
+    assert.deepEqual(read(configFile).sharedRoots.map((/** @type {any} */ r) => r.name), ['Notes', 'Extra'], 'saved to the config');
+    let changed = 0;
+    engine.onChange(() => { changed++; });
+    await engine.refresh();
+    assert.equal(changed, 1, 'whoever shows the tree reloads');
+    assert.ok((await engine.scan()).sharedRoots.some((/** @type {any} */ r) => r.name === 'Extra'), 'the next scan has it');
+    await assert.rejects(engine.call('addRoot', { name: 'Again', dir: extra }), /already in the sidebar/);
+    await assert.rejects(engine.call('addRoot', { name: 'Nowhere', dir: path.join(root, 'missing') }), /No folder at/);
+
+    assert.deepEqual(await engine.call('removeRoot', { name: 'Extra' }), { ok: true });
+    assert.deepEqual(read(configFile).sharedRoots.map((/** @type {any} */ r) => r.name), ['Notes']);
+    await assert.rejects(engine.call('removeRoot', { name: 'Extra' }), /no folder by that name/);
+
+    await engine.call('scanDepth', { maxDepth: 3 });
+    await engine.call('scanDepth', { workspace: 'acme', maxDepth: 5 });
+    assert.equal(read(configFile).maxDepth, 3);
+    assert.equal(read(projectFile).maxDepth, 5);
+    const after = /** @type {any} */ (await engine.call('settings'));
+    assert.equal(after.defaultDepth, 3);
+    assert.deepEqual(after.workspaces, [{ name: 'acme', maxDepth: 5, effectiveDepth: 5 }]);
+    await engine.call('scanDepth', { workspace: 'acme', maxDepth: null });
+    assert.equal(read(projectFile).maxDepth, undefined, 'null puts the workspace back on the default');
+    await assert.rejects(engine.call('scanDepth', { workspace: 'nope', maxDepth: 2 }), /Not a workspace/);
+    await assert.rejects(engine.call('scanDepth', { maxDepth: 99 }), /1–32/);
+    await assert.rejects(engine.call('format'), /can't format/, 'only the calls worker.js names');
+  } finally {
+    engine.stop();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the built-in Hub serves a file or a path to open only for an id inside its folders', async () => {
+  const { root, configFile } = library();
+  const engine = createEngine({ configFile, git: { file: null, env: {} } });
+  try {
+    const scan = await engine.scan();
+    const readme = findNode(scan.tree, (n) => n.name === 'README.md');
+    const json = findNode(scan.tree, (n) => n.name === 'data.json');
+    assert.ok(readme && json, 'both files are in the tree');
+    const doc = /** @type {any} */ (await engine.call('file', { id: readme.id }));
+    assert.match(doc.html, /<h1[^>]*>Notes<\/h1>/);
+    assert.match(/** @type {any} */ (await engine.call('file', { id: json.id })).html, /^<pre class="code"><code>\{ "a": "&lt;x&gt;" \}/);
+    const opened = /** @type {string} */ (await engine.call('open', { id: readme.id }));
+    // The real path: a temp folder may be under a short 8.3 name (RUNNER~1) that the scanner resolves.
+    assert.equal(opened.toLowerCase(), fs.realpathSync.native(path.join(root, 'Notes', 'README.md')).replaceAll('\\', '/').toLowerCase());
+    for (const id of ['../../Windows/win.ini', 'C:/Windows/win.ini', '', 42]) {
+      await assert.rejects(engine.call('file', { id }), /isn't in a folder Project Hub shows/, String(id));
+      await assert.rejects(engine.call('open', { id }), /isn't in a folder Project Hub shows/, String(id));
+    }
+  } finally {
+    engine.stop();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

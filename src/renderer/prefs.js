@@ -302,9 +302,6 @@ export function createPrefs({ api, onOpen, onClose, openUrl, openHome, onSaved, 
   }
 
   function render() {
-    const hubNote = p.hubFromEnv
-      ? `Set by ACC_HUB_URL in .env (${p.hubNow}), which wins over this field.`
-      : `Empty uses ${p.hubDefault}. Must be on this machine unless ACC_HUB_REMOTE=1 is set. Takes effect when Houston restarts.`;
     const restart = el('button', { type: 'button', class: 'primary', text: 'Restart Houston now', hidden: '' });
     const hubBox = el('div', { class: 'pref-hub' });
     restart.addEventListener('click', () => api.prefs.restart());
@@ -345,8 +342,16 @@ export function createPrefs({ api, onOpen, onClose, openUrl, openHome, onSaved, 
         choice('termScrollback', 'Scrollback', TERM_SCROLLBACKS.map((n) => [String(n), `${n.toLocaleString()} lines`]), 'How many lines of output each terminal keeps to scroll back and search through. More uses more memory per terminal.'),
       ]),
       section('sources', 'Sources', [
-        text('hubUrl', 'Project Hub address', p.hubDefault, hubNote, { disabled: p.hubFromEnv, after: (ok) => { if (ok) restart.hidden = false; } }),
-        restart,
+        // Until the profile has its own Project Hub (ADR-005), a one-time import from a separate Hub's config.
+        ...(p.hubBuiltIn ? [] : [
+          action('Import from Project Hub…', `Houston runs Project Hub itself. Pick your Hub's hub.config.json to bring in its folders, workspaces, scan depth, folder icons and favorites, once; Hub's own files stay as they are. Until then Houston reads the Hub running at ${p.hubNow}.`, async () => {
+            const r = await api.prefs.hubImport();
+            if (r.canceled) return 'Nothing imported';
+            restart.hidden = false;
+            return `Imported ${r.folders} ${r.folders === 1 ? 'folder' : 'folders'}, ${r.projects} ${r.projects === 1 ? 'workspace' : 'workspaces'}${r.favorites ? ' and the favorites' : ''}. Restart Houston to use it.`;
+          }),
+          restart,
+        ]),
         list('newsSources', 'News sources', 'https://…/feed.xml or D:\\notes\\digest.md', 'RSS, Atom or Markdown over http(s), or an absolute path to a local .md file; up to 12.'),
         text('feedIndex', 'Feed index file', 'D:\\feeds\\index.json', 'The index.json a scheduled job writes, for the Feed tab and the start page. Empty turns the Feed off.'),
       ]),

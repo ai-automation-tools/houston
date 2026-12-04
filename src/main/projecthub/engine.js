@@ -1,7 +1,8 @@
 // The built-in Project Hub (ADR-005): Hub's scanner on a worker thread, started against
 // the profile's own config, with Hub's watcher rules for when to scan again. What Hub's
-// server did over HTTP for Houston (/api/scan, /api/health, /api/events) is answered here
-// in-process; src/main/hub.js keeps the same methods in front of it.
+// server did over HTTP for Houston (/api/scan, /api/health, /api/events, and through
+// call(), its settings, folders, files and paths to open) is answered here in-process;
+// src/main/hub.js keeps the same methods in front of it.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,6 +33,9 @@ export function createEngine({ configFile, git }) {
   let worker = null;
   /** Scan replies come back in the order asked; the worker runs one message at a time. @type {{ resolve: (m: any) => void, reject: (e: Error) => void }[]} */
   let pending = [];
+  /** Calls waiting for their { reply }, by id. @type {Map<number, { resolve: (v: any) => void, reject: (e: Error) => void }>} */
+  const calls = new Map();
+  let callId = 0;
   /** @type {{ data: any, ms: number, errs: number, sig: string } | null} */
   let cached = null;
   /** @type {Promise<NonNullable<typeof cached>> | null} */
@@ -55,6 +59,13 @@ export function createEngine({ configFile, git }) {
     w.on('message', (m) => {
       if (stopped) return;
       if (m && typeof m.changed === 'string') return changed(m.touched);
+      if (m && typeof m.reply === 'number') {
+        const call = calls.get(m.reply);
+        calls.delete(m.reply);
+        if (m.error) call?.reject(new Error(m.error));
+        else call?.resolve(m.value);
+        return;
+      }
       const next = pending.shift();
       if (!next) return;
       if (m?.error) next.reject(new Error(m.error));
@@ -63,8 +74,9 @@ export function createEngine({ configFile, git }) {
     const lost = (/** @type {Error} */ err) => {
       if (worker === w) worker = null;
       lastError = `Project Hub's scanner stopped: ${err.message}`;
-      for (const p of pending) p.reject(err);
+      for (const p of [...pending, ...calls.values()]) p.reject(err);
       pending = [];
+      calls.clear();
     };
     w.on('error', lost);
     w.on('exit', (code) => lost(new Error(`exit code ${code}`)));
@@ -130,7 +142,29 @@ export function createEngine({ configFile, git }) {
     if (after && after.sig !== before) for (const fn of listeners) fn();
   }
 
+  /** Scan now, not after the watcher's wait, once any scan in flight (which predates the change) is done, and tell every listener. */
+  async function refresh() {
+    if (scanning) await scanning.catch(() => {});
+    await rescan(false).catch(() => {});
+    for (const fn of listeners) fn();
+  }
+
   return {
+    /**
+     * One of the worker's calls (worker.js `calls`): settings, addRoot, removeRoot, scanDepth, file, open.
+     * @param {string} name @param {Record<string, unknown>} [args]
+     */
+    call(name, args = {}) {
+      if (stopped) return Promise.reject(new Error('Project Hub has stopped'));
+      const w = worker ?? start();
+      const id = ++callId;
+      return new Promise((resolve, reject) => {
+        calls.set(id, { resolve, reject });
+        w.postMessage({ call: { fn: name, args, id } });
+      });
+    },
+    /** After a change to the folders or depths: scan again now and reload whoever shows the tree. */
+    refresh,
     /** The last scan, or a new one when there is none yet or `fresh` asks for it. @param {boolean} [fresh] */
     async scan(fresh = false) {
       if (cached && !fresh) return cached.data;

@@ -25,8 +25,9 @@ contextBridge.exposeInMainWorld('acc', {
   // The Settings pane: main checks every change (src/shared/prefs.js) before it's saved.
   prefs: {
     get: invoke('prefs:get'), set: invoke('prefs:set'), restart: invoke('prefs:restart'),
-    // Project Hub's folders and scan depth, through Hub's API (src/shared/hubsettings.js checks them).
-    hub: invoke('prefs:hub'), hubFolder: invoke('prefs:hub-folder'), hubDepth: invoke('prefs:hub-depth'),
+    // Project Hub's folders and scan depth (src/shared/hubsettings.js checks them), and the one-time
+    // import of a separate Hub's config, whose file main asks for in Windows' own dialog.
+    hub: invoke('prefs:hub'), hubFolder: invoke('prefs:hub-folder'), hubDepth: invoke('prefs:hub-depth'), hubImport: invoke('prefs:hub-import'),
   },
 
   bookmarks: {

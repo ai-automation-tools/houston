@@ -75,8 +75,8 @@ function readConfigJson(file) {
 export function loadConfig(file) {
   const j = readConfigJson(file);
   if (j.maxDepth !== undefined) validateScanDepth(j.maxDepth);
-  if (!j.port) throw new Error(`${file} is missing required key "port"`);
-  if (!Number.isInteger(j.port) || j.port < 1024 || j.port > 65535) {
+  // Houston runs no Hub server, so an imported config has no port (ADR-005); one that has one is still checked.
+  if (j.port !== undefined && (!Number.isInteger(j.port) || j.port < 1024 || j.port > 65535)) {
     throw new Error(`${file}: "port" must be an integer 1024-65535, got ${JSON.stringify(j.port)}`);
   }
   if (!j.base) throw new Error(`${file} is missing required key "base" (the workspace drive root, e.g. "D:/Work")`);
@@ -1549,7 +1549,18 @@ if (SCAN_WORKER) {
     queue = queue.then(() => onWorkerMessage(m)).catch((e) => console.error('scan worker message failed:', e.message));
   });
 }
-async function onWorkerMessage({ fresh, touched, mount, unmount }) {
+// Houston (ADR-005): main's other requests (settings, folders, depth, a file, a path to
+// open) are answered by worker.js, in this same queue, so none changes the roots under a scan.
+let callHandler = null;
+/** Set the function that answers main's `{ call }` messages; its result or error goes back as `{ reply }`. */
+export function answerCalls(fn) { callHandler = fn; }
+
+async function onWorkerMessage({ fresh, touched, mount, unmount, call }) {
+  if (call) {
+    try { parentPort.postMessage({ reply: call.id, value: await callHandler(call) }); }
+    catch (e) { parentPort.postMessage({ reply: call.id, error: e.message }); }
+    return;
+  }
   if (mount) return mountSharedRoot(mount);
   if (unmount) return unmountSharedRoot(unmount);
   try {
