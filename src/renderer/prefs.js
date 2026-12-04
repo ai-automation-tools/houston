@@ -342,9 +342,10 @@ export function createPrefs({ api, onOpen, onClose, openUrl, openHome, onSaved, 
         choice('termScrollback', 'Scrollback', TERM_SCROLLBACKS.map((n) => [String(n), `${n.toLocaleString()} lines`]), 'How many lines of output each terminal keeps to scroll back and search through. More uses more memory per terminal.'),
       ]),
       section('sources', 'Sources', [
-        // Until the profile has its own Project Hub (ADR-005), a one-time import from a separate Hub's config.
-        ...(p.hubBuiltIn ? [] : [
-          action('Import from Project Hub…', `Houston runs Project Hub itself. Pick your Hub's hub.config.json to bring in its folders, workspaces, scan depth, folder icons and favorites, once; Hub's own files stay as they are. Until then Houston reads the Hub running at ${p.hubNow}.`, async () => {
+        // A one-time import from a separate Project Hub's config (ADR-005), offered only while one
+        // answers and the profile hasn't its own yet: someone who never ran Project Hub doesn't see it.
+        ...(p.hubBuiltIn || !p.hubFound ? [] : [
+          action('Import folders and workspaces…', `Bring in the folders, workspaces, scan depths, folder icons and favorites from the Project Hub you ran before: pick its hub.config.json. Once; its own files stay as they are. Until then Houston reads it at ${p.hubNow}.`, async () => {
             const r = await api.prefs.hubImport();
             if (r.canceled) return 'Nothing imported';
             restart.hidden = false;

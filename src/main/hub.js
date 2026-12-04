@@ -92,6 +92,22 @@ export const hub = {
     }
   },
 
+  /**
+   * Whether a separate Hub answers at its address within 2 s. The Settings pane offers the
+   * import only then (owner's call 2026-12-04), so someone who never ran Project Hub doesn't see it.
+   */
+  async answers() {
+    if (builtIn()) return false;
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(() => resolve(false), 2_000); });
+    try {
+      return await Promise.race([hubFetch('/api/health').then(() => true, () => false), late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  },
+
   /** @param {boolean} [fresh] */
   async scan(fresh = false) {
     const local = builtIn();
