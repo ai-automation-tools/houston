@@ -90,7 +90,7 @@ installed Electron is the lockfile's (`npm run smoke` warns when it isn't).
 - **Nothing personal in tracked files.** Per-machine values (the Hub URL, the quick links) live in `%APPDATA%\ai-command-center\settings.json`, read with neutral defaults by `src/shared/settings.js`. Tests use `example.com` hosts.
 - **Logic goes in `src/shared/`, with a test.** Main and renderer code stays thin enough to be covered by the smoke run.
 - **Keyboard.** Ctrl+L and Ctrl+R belong to PowerShell when the terminal has focus. Don't add them to the app menu. Everything else a browser expects (Ctrl+T/W/F, Ctrl+Tab, Ctrl+1 to 9, zoom) is in the menu. A focused terminal keeps every Ctrl+letter key but Ctrl+K and Ctrl+T (owner's call 2026-12-03); the menu shortcuts it lets through, Stop All's included, are `appKey()` in `src/shared/menu.js`.
-- **Docs move with code.** Update `docs/guide/`, `README.md`, `src/README.md`, the rest of `docs/` and this file when a change makes them untrue. Keep the root README short: one-line descriptions, commands and tables; detail goes in `docs/guide/`. Every ticked roadmap item gets a `docs/CHANGELOG.md` line in the same commit, tagged with its phase in italics.
+- **Docs move with code.** Update `README.md`, `src/README.md`, `docs/` and this file when a change makes them untrue. The user docs (setup, every feature, the security model, the MCP server) live on the site, in the `ai-automation-tools/houston-site` repo's `docs/` (cloned beside this one as `../houston-site`): a change that makes a page there untrue opens a PR there too, as the diagram build does, and links the two PRs. Keep the root README short: one-line descriptions, commands and tables; detail goes in the site's docs. Every ticked roadmap item gets a `docs/CHANGELOG.md` line in the same commit, tagged with its phase in italics.
 - **Commits:** plain imperative sentences, no Conventional Commit prefixes.
 - **Licence:** GPL-3.0-or-later. A new runtime dependency must have a GPL-3.0-compatible licence (MIT, BSD, Apache-2.0, LGPL, GPL); say which in the PR body.
 - **Never commit** `.env*`, `node_modules/`, `.smoke/`, or any absolute local path (a user profile or workspace drive path). The repo was public and is meant to be again, so treat anything committed as published.
@@ -127,4 +127,4 @@ dated note.
 
 ## Claude Code only
 
-To try the app's MCP server from Claude Code, see [docs/mcp-server.md](docs/mcp-server.md).
+To try the app's MCP server from Claude Code, see [MCP server](https://houston.ai-automation-tools.dev/docs/mcp-server.html) in the docs.
