@@ -1094,7 +1094,7 @@ async function createWindow() {
       defaultShell: terminals.list().some((t) => t.id === l.defaultShell) ? l.defaultShell : terminals.list()[0]?.id ?? '',
       shells: terminals.list(),
       terminalFolder: l.terminalFolder, terminalFolders: await sidebarFolders(), home: os.homedir(),
-      hubUrl: typeof raw.hubUrl === 'string' ? raw.hubUrl : '', hubDefault: DEFAULT_HUB_URL, hubFromEnv: Boolean(env.ACC_HUB_URL), hubNow: hub.url, hubBuiltIn: Boolean(builtIn()),
+      hubUrl: typeof raw.hubUrl === 'string' ? raw.hubUrl : '', hubDefault: DEFAULT_HUB_URL, hubFromEnv: Boolean(env.ACC_HUB_URL), hubNow: hub.url, hubBuiltIn: Boolean(builtIn()), hubFound: await hub.answers(),
       quickLinks: Array.isArray(raw.quickLinks) ? s.quickLinks : [],
       quickLinksShown: s.quickLinks,
       newsSources: s.newsSources,
