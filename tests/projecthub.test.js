@@ -178,7 +178,8 @@ test('the built-in Hub serves a file or a path to open only for an id inside its
     assert.match(doc.html, /<h1[^>]*>Notes<\/h1>/);
     assert.match(/** @type {any} */ (await engine.call('file', { id: json.id })).html, /^<pre class="code"><code>\{ "a": "&lt;x&gt;" \}/);
     const opened = /** @type {string} */ (await engine.call('open', { id: readme.id }));
-    assert.equal(opened.toLowerCase(), path.join(root, 'Notes', 'README.md').replaceAll('\\', '/').toLowerCase());
+    // The real path: a temp folder may be under a short 8.3 name (RUNNER~1) that the scanner resolves.
+    assert.equal(opened.toLowerCase(), fs.realpathSync.native(path.join(root, 'Notes', 'README.md')).replaceAll('\\', '/').toLowerCase());
     for (const id of ['../../Windows/win.ini', 'C:/Windows/win.ini', '', 42]) {
       await assert.rejects(engine.call('file', { id }), /isn't in a folder Project Hub shows/, String(id));
       await assert.rejects(engine.call('open', { id }), /isn't in a folder Project Hub shows/, String(id));
