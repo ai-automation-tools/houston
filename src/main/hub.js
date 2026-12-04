@@ -1,16 +1,21 @@
 // Project Hub for the rest of Houston. The built-in engine (ADR-005, src/main/projecthub/)
-// answers when the profile has its own Project Hub config; until then a separate Hub is
-// called over HTTP from the main process, where Node's fetch sends no Sec-Fetch-Site header,
+// answers when the profile has its own Project Hub config, which importHub() brings in once
+// from a separate Hub (Settings › Sources); browser bookmarks are always read here. Until
+// then a separate Hub is called over HTTP from the main process, where Node's fetch sends no Sec-Fetch-Site header,
 // so Hub's same-origin guard lets it through the same way it lets curl through. The renderer
 // never talks to Hub directly.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { childEnv, env, onPath } from './env.js';
 import { store } from './store.js';
 import { profileBase } from './profile.js';
 import { createEngine } from './projecthub/engine.js';
+import { launchNative } from './projecthub/open-native.mjs';
+import { browserDirs, listSources, loadFavorites, readSource } from './projecthub/webmarks.mjs';
 import { hubAuth } from '../shared/settings.js';
+import { shellProfiles } from '../shared/shells.js';
 import { feedSse } from '../shared/events.js';
 import { hubFolderChange, scanDepthChange } from '../shared/hubsettings.js';
 
@@ -25,6 +30,9 @@ const RETRY_MS = 3_000; // Hub's /api/events stream advertises retry: 3000
 
 /** The built-in Project Hub's config: projecthub/config/hub.config.json in the profile's folder, its projects in projecthub/projects. */
 export const builtInConfig = () => path.join(profileBase(), 'projecthub', 'config', 'hub.config.json');
+
+/** The built-in Project Hub's favorites, imported from a separate Hub's beside its config. */
+const builtInFavorites = () => path.join(path.dirname(builtInConfig()), 'favorites.json');
 
 /** @type {ReturnType<typeof createEngine> | null | undefined} undefined: not looked for yet; null: no config, so Hub over HTTP */
 let engine;
@@ -91,10 +99,15 @@ export const hub = {
     return { base: d.base, home: d.home, tree: d.tree, scannedAt: d.scannedAt, nodes: d.nodes };
   },
 
-  /** Browser bookmarks Hub reads from Chrome, Edge and Brave profiles on disk. */
-  /** @param {string} [source] */
+  /**
+   * Browser bookmarks from Chrome, Edge and Brave profiles on disk, read here as Hub read
+   * them. The source id is matched against the profiles found, never turned into a path.
+   * @param {string} [source]
+   */
   async webmarks(source) {
-    return hubFetch(`/api/webmarks${source ? `?source=${encodeURIComponent(source)}` : ''}`);
+    const sources = listSources(browserDirs({ home: os.homedir(), localAppData: process.env.LOCALAPPDATA }));
+    const src = sources.find((s) => s.id === source) || sources[0];
+    return { sources: sources.map(({ id, label }) => ({ id, label })), source: src?.id || '', roots: src ? readSource(src) : [] };
   },
 
   /**
@@ -103,7 +116,9 @@ export const hub = {
    * @returns {Promise<{ folders: { name: string, dir: string }[], defaultDepth: number, workspaces: { name: string, maxDepth: number | null, effectiveDepth: number }[] }>}
    */
   async settings() {
-    const [scan, depth] = await Promise.all([builtIn()?.scan() ?? hubFetch('/api/scan'), hubFetch('/api/scan-settings')]);
+    const local = builtIn();
+    if (local) return /** @type {any} */ (await local.call('settings'));
+    const [scan, depth] = await Promise.all([hubFetch('/api/scan'), hubFetch('/api/scan-settings')]);
     return {
       folders: (scan.sharedRoots || []).map((/** @type {any} */ r) => ({ name: String(r.name), dir: String(r.dir) })),
       defaultDepth: depth.defaultDepth,
@@ -121,6 +136,13 @@ export const hub = {
    */
   async folder(input) {
     const { method, body } = hubFolderChange(input);
+    const local = builtIn();
+    if (local) {
+      const out = /** @type {{ ok: true } | { ask: string }} */ (await local.call(method === 'POST' ? 'addRoot' : 'removeRoot', body));
+      // Answered once the folder is in or out; the scan that shows it takes as long as a whole scan.
+      if ('ok' in out) local.refresh();
+      return out;
+    }
     try {
       await hubFetch('/api/roots', { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, drain);
       return { ok: true };
@@ -137,6 +159,13 @@ export const hub = {
    * @param {unknown} input
    */
   async scanDepth(input) {
+    const local = builtIn();
+    if (local) {
+      const now = /** @type {{ workspaces: { name: string }[] }} */ (await local.call('settings'));
+      await local.call('scanDepth', scanDepthChange(input, now.workspaces.map((w) => w.name)));
+      local.refresh();
+      return;
+    }
     const now = await hubFetch('/api/scan-settings');
     const body = scanDepthChange(input, (now.workspaces || []).map((/** @type {any} */ w) => String(w.name)));
     try {
@@ -150,6 +179,7 @@ export const hub = {
 
   /** Hub's own favorites: read once, on the first run, to become Houston's first bookmark collection (src/main/bookmarks.js). */
   async favorites() {
+    if (builtIn()) return { roots: loadFavorites(builtInFavorites()) };
     return hubFetch('/api/favorites');
   },
 
@@ -161,6 +191,8 @@ export const hub = {
    * @returns {Promise<{ html: string }>}
    */
   async file(id) {
+    const local = builtIn();
+    if (local) return /** @type {{ html: string }} */ (await local.call('file', { id }));
     return hubFetch(`/api/file?${new URLSearchParams({ path: id })}`);
   },
 
@@ -171,12 +203,39 @@ export const hub = {
    * @param {'code' | 'reveal' | 'default'} how
    */
   async open(id, how) {
+    const local = builtIn();
+    if (local) {
+      const abs = /** @type {string} */ (await local.call('open', { id }));
+      // Windows PowerShell by the full path the terminals use (src/shared/shells.js), never a bare name.
+      const powershell = shellProfiles(process.env, (f) => fs.existsSync(f)).find((s) => s.id === 'powershell')?.file;
+      if (!powershell || !path.isAbsolute(powershell)) throw new Error("Windows PowerShell isn't where Windows keeps it, so Houston can't open that.");
+      return launchNative(abs, how, { powershell, env: childEnv(process.env) });
+    }
     const q = new URLSearchParams({ path: id });
     if (how === 'code') q.set('in', 'code');
     if (how === 'reveal') q.set('reveal', '1');
     await hubFetch(`/api/open?${q}`, {}, drain);
   },
 };
+
+/**
+ * Bring a separate Project Hub's config into this profile, once: its hub.config.json (all
+ * but the server's own keys), the projects beside it and its favorites. `pick` is Windows'
+ * own file dialog, opened by main; nothing the renderer sends names a file. The config is
+ * written last, so a failed import leaves the profile on Hub over HTTP. It takes effect
+ * when Houston restarts.
+ * @param {() => Promise<string | null>} pick the chosen hub.config.json, or null when cancelled
+ * @returns {Promise<{ canceled: true } | { folders: number, projects: number, favorites: boolean }>}
+ */
+export async function importHub(pick) {
+  const target = builtInConfig();
+  if (fs.existsSync(target)) throw new Error('This profile already has its own Project Hub.');
+  const from = await pick();
+  if (!from) return { canceled: true };
+  // Loaded only now: it loads Hub's scanner (inert here, with no --config) to check what comes in.
+  const { importHubConfig } = await import('./projecthub/import.js');
+  return importHubConfig(from, target);
+}
 
 /**
  * Subscribe to Hub's `/api/events` server-sent stream, so a rescan the watcher noticed

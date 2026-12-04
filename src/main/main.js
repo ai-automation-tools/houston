@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { appendLog, logCrashes, logError } from './applog.js';
-import { builtIn, hub, subscribeHubEvents } from './hub.js';
+import { builtIn, hub, importHub, subscribeHubEvents } from './hub.js';
 import { chat } from './chat.js';
 import { cronsole } from './cronsole.js';
 import { mcpLog, startMcp } from './mcp.js';
@@ -1094,7 +1094,7 @@ async function createWindow() {
       defaultShell: terminals.list().some((t) => t.id === l.defaultShell) ? l.defaultShell : terminals.list()[0]?.id ?? '',
       shells: terminals.list(),
       terminalFolder: l.terminalFolder, terminalFolders: await sidebarFolders(), home: os.homedir(),
-      hubUrl: typeof raw.hubUrl === 'string' ? raw.hubUrl : '', hubDefault: DEFAULT_HUB_URL, hubFromEnv: Boolean(env.ACC_HUB_URL), hubNow: hub.url,
+      hubUrl: typeof raw.hubUrl === 'string' ? raw.hubUrl : '', hubDefault: DEFAULT_HUB_URL, hubFromEnv: Boolean(env.ACC_HUB_URL), hubNow: hub.url, hubBuiltIn: Boolean(builtIn()),
       quickLinks: Array.isArray(raw.quickLinks) ? s.quickLinks : [],
       quickLinksShown: s.quickLinks,
       newsSources: s.newsSources,
@@ -1117,12 +1117,19 @@ async function createWindow() {
     }
     return prefs();
   });
-  // Project Hub's own settings (its folders and scan depth), changed through Hub's API from
-  // here only; src/shared/hubsettings.js checks each request before Hub checks it again.
+  // Project Hub's own settings (its folders and scan depth), changed from here only, by the
+  // built-in engine or through a separate Hub's API; src/shared/hubsettings.js checks each
+  // request first, and the scanner checks it again.
   handle('prefs:hub', () => hub.settings());
   handle('prefs:hub-folder', (input) => hub.folder(input));
   handle('prefs:hub-depth', (input) => hub.scanDepth(input));
-  // A new Project Hub address is read at start (src/main/hub.js), so the pane offers a restart.
+  // The one-time import of a separate Hub's config (ADR-005): the renderer only clicks; main
+  // opens the file dialog, and nothing the renderer sends names a file.
+  handle('prefs:hub-import', () => importHub(async () => {
+    const r = await dialog.showOpenDialog(/** @type {any} */ (win), { title: "Import Project Hub's config", properties: ['openFile'], filters: [{ name: 'Project Hub config', extensions: ['json'] }] });
+    return r.canceled ? null : r.filePaths[0] ?? null;
+  }));
+  // An imported Project Hub is started at launch (src/main/hub.js), so the pane offers a restart.
   handle('prefs:restart', () => { app.relaunch(); app.quit(); });
 
   if (process.env.ACC_SMOKE_DIR) smoke(process.env.ACC_SMOKE_DIR, shellView.webContents, tabs, terminals, browseSession, saveDiagnostics);

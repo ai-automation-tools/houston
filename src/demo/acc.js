@@ -354,7 +354,7 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
   const prefs = {
     closeToTray: true, adBlock: true, theme: demoTheme?.get() ?? 'system', startTab: 'restore', startTerminal: true, defaultShell: 'pwsh', tabLabels: 'both', menuBar: 'alt', dotsFirst: false, browserBookmarks: true, homeSections: HOME_SECTIONS.map(([id]) => id), ...TERM_DEFAULTS, shells: SHELLS,
     terminalFolder: '', terminalFolders: [{ name: 'Projects', dir: 'D:/work/projects' }, { name: 'Notes', dir: 'D:/work/notes' }], home: 'C:\\Users\\dev',
-    hubUrl: '', hubDefault: 'http://127.0.0.1:4273', hubFromEnv: false, hubNow: 'http://127.0.0.1:4273',
+    hubUrl: '', hubDefault: 'http://127.0.0.1:4273', hubFromEnv: false, hubNow: 'http://127.0.0.1:4273', hubBuiltIn: true,
     quickLinks: [{ label: 'Project Hub demo', url: 'https://project-hub.ai-automation-tools.dev' }],
     quickLinksShown: [{ label: 'Project Hub demo', url: 'https://project-hub.ai-automation-tools.dev' }],
     newsSources: [{ label: 'Team digest', url: 'D:\\work\\notes\\digest.md' }, { label: 'Release notes', url: 'https://example.com/releases.xml' }],
@@ -402,6 +402,8 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
           w.effectiveDepth = w.maxDepth ?? hubSettings.defaultDepth;
         }
       },
+      // The demo's Project Hub is already built in, so the pane never offers the import.
+      hubImport: async () => ({ canceled: true }),
     },
 
     bookmarks: {
