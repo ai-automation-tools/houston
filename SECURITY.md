@@ -12,7 +12,7 @@ The repository has been private since 2026-11-12. If you have access, the route 
 ## What the app promises
 
 The full model, with file references, is in the README's
-[security model](docs/guide/security-model.md) page and in `AGENTS.md`'s
+[security model](https://houston.ai-automation-tools.dev/docs/security-model.html) page and in `AGENTS.md`'s
 security invariants, which every change has to keep. In short:
 
 - **Web pages are untrusted.** Browser tabs run sandboxed with context isolation.

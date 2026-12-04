@@ -20,7 +20,7 @@ import { activeProfile } from './profile.js';
 /** Why a call to the Core failed, in words for the tab. @param {unknown} e */
 function why(e) {
   const err = /** @type {Error & { code?: string }} */ (e);
-  return err.code === 'ENOENT' ? 'The Houston Core is not running. Start it: see docs/guide/core-at-logon.md.' : err.message;
+  return err.code === 'ENOENT' ? 'The Houston Core is not running. Start it: see https://houston.ai-automation-tools.dev/docs/core-at-logon.html' : err.message;
 }
 
 /**
