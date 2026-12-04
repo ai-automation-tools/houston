@@ -16,6 +16,7 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 ## Unreleased
 
 - **The user docs moved to the site** (2026-12-04). `docs/guide/` and `docs/mcp-server.md` are now pages at <https://houston.ai-automation-tools.dev/docs/>, with a sidebar, an outline and search; their source is the `houston-site` repo. Every link here points there, and AGENTS.md says a change that makes a page untrue opens a PR in that repo too. The roadmap, changelog and decisions stay here.
+- **AGENTS.md has a *Docs site* section** (2026-12-04): which changes need a docs update (features, behaviour, fixes the docs mention, settings, commands, shortcuts, MCP tools, the security model), a map from each part of the app to its page, how to ship the site PR alongside, and a `Docs site:` line in every PR body. *Done means* now counts the site's pages.
 - `CLAUDE.md` is gone: Claude Code reads `AGENTS.md` directly, and its Claude-only notes are the closing *Claude Code only* section of `AGENTS.md`.
 
 Everything since 0.1.0, newest first within each group: Phase 2 (done 2026-10-04), the public-release gates (all closed 2026-10-18, when the repo went public), Phase 2b, the Integrations, Milestone A (2026-10-20), Milestone B (2026-10-21), and the starts of Milestones C and D.
