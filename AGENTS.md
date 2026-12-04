@@ -90,10 +90,44 @@ installed Electron is the lockfile's (`npm run smoke` warns when it isn't).
 - **Nothing personal in tracked files.** Per-machine values (the Hub URL, the quick links) live in `%APPDATA%\ai-command-center\settings.json`, read with neutral defaults by `src/shared/settings.js`. Tests use `example.com` hosts.
 - **Logic goes in `src/shared/`, with a test.** Main and renderer code stays thin enough to be covered by the smoke run.
 - **Keyboard.** Ctrl+L and Ctrl+R belong to PowerShell when the terminal has focus. Don't add them to the app menu. Everything else a browser expects (Ctrl+T/W/F, Ctrl+Tab, Ctrl+1 to 9, zoom) is in the menu. A focused terminal keeps every Ctrl+letter key but Ctrl+K and Ctrl+T (owner's call 2026-12-03); the menu shortcuts it lets through, Stop All's included, are `appKey()` in `src/shared/menu.js`.
-- **Docs move with code.** Update `README.md`, `src/README.md`, `docs/` and this file when a change makes them untrue. The user docs (setup, every feature, the security model, the MCP server) live on the site, in the `ai-automation-tools/houston-site` repo's `docs/` (cloned beside this one as `../houston-site`): a change that makes a page there untrue opens a PR there too, as the diagram build does, and links the two PRs. Keep the root README short: one-line descriptions, commands and tables; detail goes in the site's docs. Every ticked roadmap item gets a `docs/CHANGELOG.md` line in the same commit, tagged with its phase in italics.
+- **Docs move with code.** Update `README.md`, `src/README.md`, `docs/` and this file when a change makes them untrue, and the user docs on the site too ([Docs site](#docs-site) below). Keep the root README short: one-line descriptions, commands and tables; detail goes in the site's docs. Every ticked roadmap item gets a `docs/CHANGELOG.md` line in the same commit, tagged with its phase in italics.
 - **Commits:** plain imperative sentences, no Conventional Commit prefixes.
 - **Licence:** GPL-3.0-or-later. A new runtime dependency must have a GPL-3.0-compatible licence (MIT, BSD, Apache-2.0, LGPL, GPL); say which in the PR body.
 - **Never commit** `.env*`, `node_modules/`, `.smoke/`, or any absolute local path (a user profile or workspace drive path). The repo was public and is meant to be again, so treat anything committed as published.
+
+## Docs site
+
+The user docs live at [houston.ai-automation-tools.dev/docs/](https://houston.ai-automation-tools.dev/docs/), in the
+`ai-automation-tools/houston-site` repo's `docs/` (cloned beside this one as `../houston-site`). This repo has no user
+guide any more, so a change a user can see is not finished until the page that describes it is true.
+
+**A change needs a docs update when it** adds a feature or changes how one behaves; fixes a bug the docs describe,
+work around or list as a known limit; adds, renames or removes a setting, `.env` variable, file location, command,
+keyboard shortcut, menu item, MCP tool or tool argument; or changes what the security model allows. A refactor,
+a test or a change no user can notice needs none.
+
+| The change touches | Page in `houston-site/docs/` |
+|:---|:---|
+| Install, the launcher, `settings.json`, where files and logs live | `setup.html` |
+| Registering the MCP server with an agent CLI | `claude-code.html` |
+| The browser, terminals, workspaces, palette, Files, Bookmarks, Recent, search | `features.html` |
+| The Chat tab | `chat.html` |
+| The Cron tab and Cronsole runs | `cronsole.html` |
+| What a page, an agent or the app's processes may do | `security-model.html` |
+| The Core running at logon, `core.log` | `core-at-logon.html` |
+| MCP tools, their arguments and the variables they read | `mcp-server.html` (and the tool list in `claude-code.html`) |
+| Branches, checks, the roadmap routine | `contributing.html` |
+
+**How:**
+
+1. Edit the page's HTML by hand in `../houston-site` on a `docs/<topic>` branch. A new `h2`/`h3` needs an `id`,
+   `tabindex="-1"` and an entry in the page's "On this page" list; a new page goes in every page's sidebar (that
+   repo's `AGENTS.md`, and the `docs-site` skill where it's installed, say how).
+2. Open the site PR, link it from this repo's PR and back, and merge it when this one merges, not before: the
+   docs describe `main`.
+3. Every PR here says **`Docs site:`** in its body: the site PR's link, or `no change` with the reason.
+   A scheduled run that can't reach `../houston-site` lists the pages and what to change under that line instead,
+   and leaves the item `- [ ]` with a note, so the docs update isn't lost.
 
 ## Won't
 
@@ -122,7 +156,8 @@ change gets `- [!]` with the reason, for Mike to install by hand.
 ## Done means
 
 A roadmap item is done when its code is in, `npm run lint` and `npm test` pass, the docs
-it made untrue are fixed, the changelog has its line, and the item is `- [x]` with a
+it made untrue are fixed (the site's pages included, with the PR's `Docs site:` line filled
+in; see [Docs site](#docs-site)), the changelog has its line, and the item is `- [x]` with a
 dated note.
 
 ## Claude Code only
