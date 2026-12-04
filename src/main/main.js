@@ -355,6 +355,8 @@ function buildMenu(extensions = [{ label: 'Loading…', enabled: false }]) {
     {
       label: 'Help',
       submenu: [
+        item('Houston Docs', 'F1', 'docs'),
+        { type: 'separator' },
         item('Connections', undefined, 'connections'),
         item('Health', undefined, 'health'),
         {
