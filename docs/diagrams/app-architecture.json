@@ -10,7 +10,7 @@
       "url": "https://github.com/ai-automation-tools/houston.git",
       "provider": "github",
       "link_mode": "web",
-      "revision": "e5886e7d24f63a9445e75f554f34bb8c3aa92703"
+      "revision": "b267bad2cf4dc96f668ebb88fc97a06e072bfbe3"
     }
   },
   "components": [
@@ -46,20 +46,20 @@
       "sources": [
         {
           "path": "src/main/main.js",
-          "line": 304,
-          "end_line": 328,
+          "line": 378,
+          "end_line": 403,
           "label": "shell WebContentsView"
         },
         {
           "path": "src/preload/shell.cjs",
           "line": 22,
-          "end_line": 192,
+          "end_line": 216,
           "label": "window.acc preload"
         },
         {
           "path": "src/renderer/app.js",
-          "line": 139,
-          "end_line": 241,
+          "line": 148,
+          "end_line": 250,
           "label": "confirm bar, approval inbox, run tabs"
         }
       ]
@@ -81,20 +81,20 @@
       "sources": [
         {
           "path": "src/main/main.js",
-          "line": 184,
-          "end_line": 209,
+          "line": 209,
+          "end_line": 234,
           "label": "handle() refuses other senders"
         },
         {
           "path": "src/main/main.js",
-          "line": 801,
-          "end_line": 904,
+          "line": 899,
+          "end_line": 1032,
           "label": "IPC channels"
         },
         {
           "path": "src/main/main.js",
-          "line": 141,
-          "end_line": 162,
+          "line": 166,
+          "end_line": 187,
           "label": "Stop All: navbar, hotkey, tray"
         }
       ]
@@ -116,20 +116,20 @@
       "sources": [
         {
           "path": "src/main/tabs.js",
-          "line": 82,
-          "end_line": 100,
+          "line": 86,
+          "end_line": 104,
           "label": "sandboxed view"
         },
         {
           "path": "src/main/tabs.js",
-          "line": 22,
-          "end_line": 39,
+          "line": 24,
+          "end_line": 41,
           "label": "navigation guard"
         },
         {
           "path": "src/main/main.js",
-          "line": 330,
-          "end_line": 347,
+          "line": 415,
+          "end_line": 432,
           "label": "deny-by-default permissions, file: guard"
         }
       ]
@@ -150,27 +150,21 @@
       "sources": [
         {
           "path": "src/main/hub.js",
-          "line": 76,
-          "end_line": 207,
+          "line": 111,
+          "end_line": 200,
           "label": "scan, webmarks, favorites"
         },
         {
           "path": "src/main/hub.js",
-          "line": 218,
-          "end_line": 261,
+          "line": 256,
+          "end_line": 308,
           "label": "change events"
         },
         {
           "path": "src/main/projecthub/engine.js",
           "line": 1,
-          "end_line": 162,
+          "end_line": 196,
           "label": "built-in engine, worker thread"
-        },
-        {
-          "path": "src/main/docs.js",
-          "line": 1,
-          "end_line": 12,
-          "label": "acc:// pages"
         }
       ]
     },
@@ -206,7 +200,7 @@
       "id": "userdata",
       "type": "database",
       "label": "Profile JSON",
-      "sublabel": "settings, workspaces, chats, runs",
+      "sublabel": "settings, bookmarks, chats, runs",
       "pos": [
         760,
         40
@@ -219,7 +213,7 @@
         {
           "path": "src/main/store.js",
           "line": 1,
-          "end_line": 60,
+          "end_line": 79,
           "label": "atomic JSON files"
         },
         {
@@ -230,8 +224,8 @@
         },
         {
           "path": "src/main/store.js",
-          "line": 84,
-          "end_line": 92,
+          "line": 110,
+          "end_line": 118,
           "label": "runs.json history"
         }
       ]
@@ -258,8 +252,8 @@
         },
         {
           "path": "src/main/main.js",
-          "line": 689,
-          "end_line": 708,
+          "line": 787,
+          "end_line": 806,
           "label": "chat IPC"
         }
       ]
@@ -309,8 +303,8 @@
       "sources": [
         {
           "path": "src/main/terminal.js",
-          "line": 62,
-          "end_line": 90,
+          "line": 70,
+          "end_line": 99,
           "label": "pty.spawn: a shell or a run"
         },
         {
@@ -356,8 +350,8 @@
         },
         {
           "path": "src/main/main.js",
-          "line": 561,
-          "end_line": 658,
+          "line": 655,
+          "end_line": 756,
           "label": "tools over app sources"
         }
       ]
@@ -378,8 +372,8 @@
       "sources": [
         {
           "path": "src/main/main.js",
-          "line": 649,
-          "end_line": 654,
+          "line": 747,
+          "end_line": 752,
           "label": "MCP address and token in terminal env"
         }
       ]
@@ -407,8 +401,8 @@
         },
         {
           "path": "src/main/main.js",
-          "line": 576,
-          "end_line": 640,
+          "line": 674,
+          "end_line": 738,
           "label": "terminal_run, cron_run, tab_click, tab_fill"
         },
         {
@@ -540,8 +534,8 @@
         },
         {
           "path": "src/main/agents.js",
-          "line": 214,
-          "end_line": 228,
+          "line": 215,
+          "end_line": 229,
           "label": "Agents tab asks session.start"
         }
       ]
@@ -569,14 +563,14 @@
         },
         {
           "path": "core/launch.js",
-          "line": 128,
-          "end_line": 147,
+          "line": 147,
+          "end_line": 166,
           "label": "container request, no user env"
         },
         {
           "path": "core/runner.js",
           "line": 342,
-          "end_line": 352,
+          "end_line": 353,
           "label": "spawnWithPty in the container"
         }
       ]
@@ -610,8 +604,8 @@
         },
         {
           "path": "src/renderer/app.js",
-          "line": 171,
-          "end_line": 217,
+          "line": 180,
+          "end_line": 226,
           "label": "approval bar, Deny has focus"
         }
       ]
@@ -968,7 +962,7 @@
       "dot": "amber",
       "title": "Optional parts",
       "items": [
-        "Without Project Hub the browser and terminals still work; Files and Bookmarks offer Retry. With its config in the profile, Hub's engine runs on a worker thread in the app (ADR-005)",
+        "Without Project Hub the browser and terminals still work; Files and Bookmarks offer Retry. With its config in the profile, Hub's engine runs on a worker thread in the app (ADR-005); Settings › Sources imports a separate Hub's config into the profile once",
         "ACC_HUB_TOKEN from .env goes to Project Hub as a bearer header on every request when Hub asks for one",
         "The chat needs ACC_CHAT_API_KEY and ACC_CHAT_MODEL; there is no default model",
         "Cronsole starts only when ACC_CRONSOLE_MCP names its server script",
