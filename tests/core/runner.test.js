@@ -153,6 +153,81 @@ test('a session that exits by itself is recorded with its exit code', { skip: !W
   assert.equal(s.events().at(-1).outcome.status, 'ok');
 });
 
+test('a learning run: denial capture in block mode, a proxy for refused hosts, draft grants as grant.proposed events, nothing granted', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
+  const s = setup(t);
+  const session = await s.runner.start({ identity: 'local:dev', workspace: s.ws, command: 'cmd /c python -m pytest', attended: false, learn: true });
+  const { request, term } = s.sdk.calls[0];
+  const folder = path.dirname(request.environment.TEMP);
+  assert.deepEqual(request.containment.config.captureDenials, { mode: 'block', outputPath: path.join(folder, 'denials.json') });
+  assert.ok(request.network.runtimeConfig.networkProxy, 'a proxy even with no net grant');
+  assert.equal(s.events().find((e) => e.type === 'session.start').launch.learn, true);
+
+  // The proxy refuses a host no grant allows.
+  const port = Number(/:(\d+)$/.exec(request.network.runtimeConfig.networkProxy)[1]);
+  const answer = await new Promise((resolve) => {
+    const sock = net.connect(port, '127.0.0.1', () => sock.write('CONNECT pypi.example.com:443 HTTP/1.1\r\nHost: pypi.example.com:443\r\n\r\n'));
+    sock.once('data', (d) => { resolve(String(d)); sock.destroy(); });
+  });
+  assert.match(answer, /^HTTP\/1\.1 403/);
+
+  // MXC 1.1.0 names the report itself, beside the path it was given, and on a PTY says where only in the terminal.
+  // A report in the temp folder, which the agent can write, is not read.
+  fs.writeFileSync(path.join(request.environment.TEMP, 'denials.2_ff.json'), JSON.stringify({ denials: [{ resource: 'D:\\forged\\a', resourceType: 'file', accessType: 'read' }] }));
+  fs.writeFileSync(path.join(folder, 'denials.1_ab.verbose.json'), '{}');
+  const at = path.join(folder, 'denials.1_ab.json');
+  fs.writeFileSync(at, `\uFEFF${JSON.stringify({ denials: [
+    { resource: 'C:\\Python312\\python.exe', resourceType: 'file', accessType: 'execute' },
+    { resource: 'C:\\Users\\nobody-here\\.ssh\\config', resourceType: 'file', accessType: 'read' },
+    { resource: 'Handles', resourceType: 'ui', accessType: 'unknown' },
+  ] })}`);
+  term.exit(1);
+  const end = await session.done;
+  assert.deepEqual(end.proposals, [
+    { resource: 'file:C:/Python312/**', permission: 'read', effect: 'allow', evidence: ['C:/Python312/python.exe'] },
+    { resource: 'net:pypi.example.com:443', permission: 'connect', effect: 'allow', evidence: ['pypi.example.com:443'] },
+  ]);
+  assert.deepEqual(end.ignored, { 'under a global deny or the users folder': 1, 'ui denials': 1 });
+  assert.equal(end.truncated, false);
+  assert.ok(!fs.existsSync(folder), 'the report goes with the session folder');
+  const proposed = s.events().filter((e) => e.type === 'grant.proposed');
+  assert.deepEqual(proposed.map((e) => [e.resource.id, e.session_id, e.decision.result]), [['file:C:/Python312/**', session.id, 'deny'], ['net:pypi.example.com:443', session.id, 'deny']]);
+  assert.equal(s.events().at(-1).type, 'session.end');
+  assert.deepEqual(s.db.prepare("SELECT id FROM grants WHERE identity_id = 'local:dev'").all().map((r) => r.id), ['ws']);
+});
+
+test('a learning run with no report, or one outside its folder, says so and proposes no file', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
+  const s = setup(t);
+  const a = await s.runner.start({ identity: 'local:dev', workspace: s.ws, command: 'x', learn: true });
+  s.sdk.calls[0].term.outputMetadata = { captureDenialsError: { message: 'trace failed', etlPath: 'D:\\x.etl' } };
+  s.sdk.calls[0].term.exit(0);
+  assert.deepEqual(((e) => [e.proposals, e.captureError])(await a.done), [[], 'trace failed']);
+  // Where the SDK does give the path (a run without a PTY), that is the one read, and it must be in the session's folder.
+  const m = await s.runner.start({ identity: 'local:dev', workspace: s.ws, command: 'x', learn: true });
+  const named = path.join(path.dirname(s.sdk.calls[1].request.environment.TEMP), 'report.json');
+  fs.writeFileSync(named, JSON.stringify({ denials: [{ resource: 'D:\\data\\a.csv', resourceType: 'file', accessType: 'read' }] }));
+  s.sdk.calls[1].term.outputMetadata = { captureDenials: { outputPath: named, deniedResourcesTruncated: true } };
+  s.sdk.calls[1].term.exit(0);
+  assert.deepEqual(((e) => [e.proposals.map((p) => p.resource), e.truncated])(await m.done), [['file:D:/data/**'], true]);
+  s.sdk.calls.splice(1, 1);
+  const b = await s.runner.start({ identity: 'local:dev', workspace: s.ws, command: 'x', learn: true });
+  s.sdk.calls[1].term.outputMetadata = { captureDenials: { outputPath: path.join(s.ws, 'denials.json') } };
+  s.sdk.calls[1].term.exit(0);
+  assert.match((await b.done).captureError, /outside the session's folder/);
+  const c = await s.runner.start({ identity: 'local:dev', workspace: s.ws, command: 'x', learn: true });
+  s.sdk.calls[2].term.exit(0);
+  assert.equal((await c.done).captureError, 'the container wrote no denial report');
+  // A plain session's end carries none of it.
+  const d = await s.runner.start({ identity: 'local:dev', workspace: s.ws, command: 'x' });
+  s.sdk.calls[3].term.exit(0);
+  assert.deepEqual(await d.done, { reason: 'exit 0', exitCode: 0 });
+});
+
+test('a learning run of a broad-access identity is refused: it has no container to watch', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
+  const s = setup(t, { containment: 'unconfined' });
+  await assert.rejects(s.runner.start({ identity: 'local:dev', workspace: s.ws, command: 'x', learn: true }), (e) => e instanceof RunnerError && /broad-access/.test(e.message));
+  assert.equal(s.sdk.calls.length, 0);
+});
+
 test('start refuses, and writes a session.start deny, for each thing that would make the launch unsafe', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
   const cases = [
     [{ status: 'suspended' }, {}, /identity is suspended/],

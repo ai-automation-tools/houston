@@ -33,6 +33,7 @@ It prints one JSON line (`core.start`, with the data folder, the schema versions
 | [**policy.js**](policy.js) | The policy check: global denies, explicit denies, the narrowest allow or ask, default deny. |
 | [**egress.js**](egress.js) | The egress proxy: `CONNECT` tunnels, and plain `GET` for revocation lists, to the hosts a session's policy allows, and only to public addresses. |
 | [**identities.js**](identities.js) | The identity registry: the operator, agent identities through their lifecycle, and their grants. |
+| [**learn.js**](learn.js) | A learning run's findings as draft grants: each file the container's denial capture recorded and each host the proxy refused, minus anything a global deny, the users folder or one of the identity's grants already settles. Grants nothing. |
 | [**delegate.js**](delegate.js) | Sub-agents: the gateway's `harness.delegate` tool, the intersection of what a child asks for with what its parent holds, and the child's identity from start to retirement. |
 | [**hostpty.js**](hostpty.js) | A broad-access session's terminal: the command on the host in a ConPTY, shaped like the container SDK's, ending its whole process tree when stopped. |
 | [**runtimes.js**](runtimes.js) | Local model runtimes: finding the ones answering on this machine and what APIs each serves, and the relay a session reaches one through. |
@@ -436,6 +437,30 @@ identity.get                                 retired, lastUsedAt set, retiredAt 
 
 Every step, refusals included, is in the audit log: 16 events.
 
+### 🎓 Learning runs
+
+An identity's grant list no longer has to be found by hand, as S1's was. `identity.learn` runs its command once as a normal session (contained, its grants enforced the whole time, never permissive or uncontained, unattended so an `ask` is a deny) with two additions: the container's denial capture in `block` mode, and an egress proxy even when it has no `net:` grant. When the command ends (or its budget, `minutes`, 1 to 60, default 5, runs out), [`learn.js`](learn.js) turns what was refused into draft grants:
+
+- A refused file under `Program Files` or `Program Files (x86)` proposes that program's top folder (`file:C:/Program Files/nodejs/**`), since a run in block mode stops at the first refusal and the program reads the rest of its files next; any other file proposes its own folder, and one at a drive's root proposes only itself. A write proposes `write`, anything else `read`.
+- A host the proxy refused proposes `net:<host>:<port>` with `connect`.
+- Never proposed: anything that overlaps a global deny (the profiles folder included) or is under the users folder, anything one of the identity's grants already decides (a deny, an ask, or an allow; a write allow covers reads, as it does in a container), a folder above a granted one (the launch's enumerate gives those names), and registry, UI and capability denials. Each is counted in `ignored`, by why.
+
+Nothing is granted. Each proposal is a `grant.proposed` audit event, with the refused paths as its evidence, between the session's `session.start` (whose `launch` says `learn: true`) and `session.end`. In a terminal, `ctl` then asks about each one; a `y` adds it through `grant.add`, with every check that applies there, and anything else adds nothing. Piped, it adds none and says so.
+
+```powershell
+npm run ctl -- identity.learn identity=local:dev-shell workspace=D:\work\app command="cmd /d /c C:\Python312\python.exe -m pytest"
+```
+
+```text
+read file:C:/Python312/**
+  refused: C:/Python312/python.exe
+Add this grant to local:dev-shell? [y/N]
+```
+
+The capture reports some refusals inside folders that are granted (S1's commands pass with them), which is why anything a grant covers is left out. On a terminal, MXC 1.1.0 writes the report but doesn't give its path in the process's `outputMetadata`; it prints the path into the terminal, where the agent could print one too. So the runner reads the report from the session's own folder, which the container can't write (only the `tmp` folder inside it is granted).
+
+Checked on this machine on 2026-12-06 with [`spikes/h7-learn.mjs`](../spikes/h7-learn.mjs), through a real Core's Control API, on an identity granted only its workspace ([result](../docs/decisions/spikes/2026-12-06-h7-learning-run.md)): `node --test` proposed `C:/Program Files/nodejs/**` and `python -m pytest` proposed `C:/Python312/**`, two of S1's three hand-found read paths; `git status` proposed nothing, because Windows lets every app container read `C:\Program Files\Git`, so S1's grant there was never needed. With the Python grant added, pytest passed and proposed nothing; `curl` proposed `net:pypi.org:443`.
+
 ## ✋ Approval inbox
 
 [`approvals.js`](approvals.js) is where a policy `ask` waits for the operator (SEC-05). The Core holds the request; Houston shows it as a card and sends back an answer, so nothing a session does can answer for the operator, and a closed window means the card times out as a deny.
@@ -726,6 +751,7 @@ A named pipe, `\\.\pipe\houston-core-<32 random hex digits>`, new at every start
 | `identity.suspend`, `identity.retire` | `id`; optional `reason` | `{ identity, stopped }`: its running sessions are stopped |
 | `identity.allowStanding` | `id`, `allowed` (true or false) | the identity; a broad-access (unconfined) one only ([Broad-access identities](#-broad-access-identities)) |
 | `identity.review` | `id`; optional `days` (1 to 366, default 90) | the identity, with `reviewedAt` now and `reviewBy` that many days on |
+| `identity.learn` | as `session.start` but `attended` and `size`; optional `minutes` (1 to 60, default 5) | when it ends: `{ session, identity, workspace, reason, exitCode, proposals, ignored, truncated }`, and `captureError` when no report could be read. Each proposal is `{ resource, permission, effect, evidence }`; none is granted ([Learning runs](#-learning-runs)) |
 | `identity.reach` | `id` | what its grants open now: `types` (live grants by type and effect), `expired`, `notApplied`, `alwaysDenied`, `backend` (with `missingHosts`), `standing`, `enforced` ([Identity registry](#-identity-registry)) |
 | `grant.add` | `identity`, `resource`, `permission`; optional `effect` (default `allow`), `expiresAt` | the grant, with its id |
 | `grant.remove` | `id` | the grant removed |

@@ -20,6 +20,7 @@ import { systemEnv } from './launch.js';
 import { LaunchError, launchFailure, launchRequest } from './launch.js';
 import { PathError, canonicalPath, pathKey, resolvePath } from './paths.js';
 import { decide, globalDenies, policyVersion } from './policy.js';
+import { draftGrants } from './learn.js';
 
 export class RunnerError extends Error {
   /** @param {string} message */
@@ -124,6 +125,9 @@ export function compileGrants(grants, now = new Date()) {
  *   for its agent CLI, reached through the session's proxy at /runtime/; the identity needs a net:127.0.0.1:<port> connect grant
  * @property {string} [parentSession]  a sub-agent's parent (delegate.js): it must be running; the child gets the parent's program
  *   folders and its CLI home, ends no later than the parent, and is stopped when the parent ends. Depth is capped at MAX_DEPTH
+ * @property {boolean} [learn]  a learning run (`identity.learn`): contained and enforced as any session, with the container's
+ *   denial capture on in `block` mode and a proxy that refuses every host no grant allows. Its `done` also gives the draft grants
+ *   (learn.js), each written as a `grant.proposed` event. Nothing is granted.
  */
 
 /** How deep sub-agents nest: a child (1) and a grandchild (2), no further (H5). */
@@ -160,7 +164,7 @@ export function createRunner({
    * @returns {Promise<Session>}
    * @throws {RunnerError} with a session.start deny event written first
    */
-  async function start({ identity, workspace, command, attended = true, program = {}, size, timeoutMs = 24 * 60 * 60_000, standingGrant, prompt, parentSession, runtime }) {
+  async function start({ identity, workspace, command, attended = true, program = {}, size, timeoutMs = 24 * 60 * 60_000, standingGrant, prompt, parentSession, runtime, learn = false }) {
     if (typeof identity !== 'string' || !identity) throw new RunnerError('identity is an id like local:dev-codex');
     const id = crypto.randomUUID();
     const version = policyVersion(db, globals);
@@ -186,6 +190,7 @@ export function createRunner({
     if (who.containment === 'restricted-token') throw refuse('the restricted-token rung is not built yet (H7)');
     // A broad-access identity (H5): on the host, unconfined. Its grants don't bind it; the gateway, its token and the audit log still apply.
     const unconfined = who.containment === 'unconfined';
+    if (learn && unconfined) throw refuse('a learning run watches a container, and a broad-access identity runs in none');
 
     // A backend identity runs its manifest's command, with its CLI home; anything else names its command.
     let backend = null;
@@ -228,6 +233,8 @@ export function createRunner({
     const temp = canonicalPath(path.join(win(root), id, 'tmp'));
     /** @type {Awaited<ReturnType<typeof startEgressProxy>> | null} */
     let proxy = null;
+    /** @type {string[]} a learning run's refused hosts */
+    const refusedHosts = [];
     // The session's view of the MCP gateway, served on its proxy port; its token dies with it.
     const gw = gateway?.forSession({ id, identity, profile: who.profile_id, workspace: ws, attended, policy });
     const cleanup = async () => {
@@ -245,7 +252,8 @@ export function createRunner({
       // Kept between sessions: the CLI's sign-in, settings and history for this identity.
       if (backend) fs.mkdirSync(backend.home, { recursive: true });
       if (backend && skills) skillSet.skipped.push(...skills.link(backend.home, skillSet.mounted));
-      if (compiled.net.length || askHosts.length || gw) {
+      // A learning run always gets a proxy, so a host it tries is refused there and can be proposed.
+      if (compiled.net.length || askHosts.length || gw || learn) {
         const toRuntime = runtime && gw ? relay({
           port: runtime.port, token: gw.token,
           onEvent: (e) => audit.append({
@@ -267,12 +275,15 @@ export function createRunner({
             });
             return { ...d, decision: o.result, reasons: [o.reason], approval: true };
           },
-          onEvent: (e) => audit.append({
-            type: 'egress.connect', action: 'net.connect', identity: { subject: identity, containment: who.containment }, session_id: id,
-            resource: { type: 'Host', id: `${e.host}:${e.port}` },
-            decision: { result: e.decision, policy_version: version, policy_ids: e.policy?.determining_policies ?? [], reasons: [e.reason] },
-            egress: { scheme: e.scheme, method: e.method ?? null, address: e.address ?? null },
-          }),
+          onEvent: (e) => {
+            if (learn && e.decision === 'deny') refusedHosts.push(`${e.host}:${e.port}`);
+            audit.append({
+              type: 'egress.connect', action: 'net.connect', identity: { subject: identity, containment: who.containment }, session_id: id,
+              resource: { type: 'Host', id: `${e.host}:${e.port}` },
+              decision: { result: e.decision, policy_version: version, policy_ids: e.policy?.determining_policies ?? [], reasons: [e.reason] },
+              egress: { scheme: e.scheme, method: e.method ?? null, address: e.address ?? null },
+            });
+          },
         });
       }
       const mcp = gw && proxy ? { HOUSTON_MCP_URL: `http://127.0.0.1:${proxy.port}/mcp`, HOUSTON_MCP_TOKEN: gw.token } : {};
@@ -305,6 +316,9 @@ export function createRunner({
         }),
         containerName: containerName(id),
       };
+      // Block mode: what no grant covers stays refused and is only recorded. MXC 1.1.0 writes the report beside
+      // this path under a name of its own and says where in the process's outputMetadata (spike, 2026-12-02).
+      if (learn) req.containment.config.captureDenials = { mode: 'block', outputPath: path.win32.join(win(root), id, 'denials.json') };
     } catch (e) {
       await cleanup();
       throw refuse(e instanceof LaunchError || e instanceof PathError ? e.message : `launch failed: ${/** @type {Error} */ (e).message}`);
@@ -317,6 +331,7 @@ export function createRunner({
         : { container: req.containerName, readwrite: req.filesystem.readwritePaths, readonly: req.filesystem.readonlyPaths, denied: req.filesystem.deniedPaths }),
       network: proxy ? { proxy: true, hosts: compiled.net.map((g) => g.resource.slice(4)), ...(askHosts.length ? { ask: askHosts } : {}), ...(gw ? { gateway: true } : {}) } : { proxy: false },
       skipped: compiled.skipped,
+      ...(learn ? { learn: true } : {}),
       ...(runtime ? { runtime: { id: runtime.id, port: runtime.port, model: runtime.model } } : {}),
       ...(skillSet.mounted.length || skillSet.skipped.length ? { skills: { mounted: skillSet.mounted.map((s) => s.name), skipped: skillSet.skipped } } : {}),
       // Hosts the manifest needs that no allow grant covers: the session will be refused them.
@@ -327,8 +342,44 @@ export function createRunner({
     db.prepare('UPDATE identities SET last_used_at = ? WHERE id = ?').run(startedAt, identity);
     event('session.start', identity, id, { result: 'allow', policy_version: version, policy_ids: onWs.determining_policies, reasons: ['started'] }, { launch, ...(standingGrant ? { standing_grant: standingGrant } : {}), ...(parentSession ? { parent_session: parentSession } : {}) });
 
-    /** @param {string} reason @param {number | null} exitCode */
-    const finish = async (reason, exitCode) => {
+    /**
+     * A learning run's draft grants, each one a grant.proposed event. Read before cleanup removes the report.
+     * @param {any} term
+     * @returns {ReturnType<typeof draftGrants> & { truncated: boolean, captureError?: string }}
+     */
+    const learned = (term) => {
+      const meta = term?.outputMetadata;
+      // On a PTY, MXC 1.1.0 leaves outputMetadata empty and prints the report's path into the terminal, where the
+      // agent could print one too. So the report is the one in the session's own folder, which only its temp folder
+      // inside is granted to the container (found 2026-12-06).
+      const mine = path.join(win(root), id);
+      /** @type {string[]} */
+      let files = [];
+      try { files = fs.readdirSync(mine); } catch { /* none written */ }
+      const at = meta?.captureDenials?.outputPath
+        ?? files.filter((f) => /^denials\..+\.json$/i.test(f) && !/\.verbose\.json$/i.test(f)).map((f) => path.join(mine, f))[0];
+      let report = null;
+      let captureError;
+      if (typeof at !== 'string') captureError = meta?.captureDenialsError?.message ?? 'the container wrote no denial report';
+      else {
+        try {
+          if (!pathKey(at).startsWith(`${pathKey(mine)}/`)) throw new Error('it is outside the session\'s folder');
+          report = JSON.parse(fs.readFileSync(at, 'utf8').replace(/^﻿/, ''));
+        } catch (e) { captureError = `the denial report can't be read: ${/** @type {Error} */ (e).message}`; }
+      }
+      const draft = draftGrants(report, refusedHosts, { grants, globals, denied: [path.win32.dirname(win(canonicalPath(home)))], policyVersion: version });
+      for (const p of draft.proposals) {
+        audit.append({
+          type: 'grant.proposed', action: 'grant.propose', identity: { subject: identity, containment: 'container' }, session_id: id,
+          resource: { type: 'Grant', id: p.resource }, decision: { result: 'deny', policy_version: version, reasons: ['refused in a learning run; not granted unless the operator adds it'] },
+          proposal: p,
+        });
+      }
+      return { ...draft, truncated: meta?.captureDenials?.deniedResourcesTruncated === true, ...(captureError ? { captureError } : {}) };
+    };
+
+    /** @param {string} reason @param {number | null} exitCode @param {object} [extra] what a learning run found, in its result */
+    const finish = async (reason, exitCode, extra = {}) => {
       db.prepare('UPDATE sessions SET ended_at = ?, end_reason = ? WHERE id = ? AND ended_at IS NULL').run(now().toISOString(), reason, id);
       event('session.end', identity, id, { result: 'allow', policy_version: version }, { outcome: { status: exitCode === 0 ? 'ok' : 'error', error_code: exitCode == null ? reason : String(exitCode) } });
       live.delete(id);
@@ -336,7 +387,7 @@ export function createRunner({
       // Its sub-agents end with it.
       await Promise.all([...live.values()].filter((c) => c.parent === id).map((c) => c.stop()));
       await cleanup();
-      return { reason, exitCode };
+      return { reason, exitCode, ...extra };
     };
 
     let term;
@@ -362,7 +413,7 @@ export function createRunner({
     const done = term.wait().then(
       (/** @type {{ exitCode: number, timedOut: boolean }} */ r) => {
         const timedOut = overBudget || r.timedOut;
-        return finish(timedOut ? 'timeout' : stopping ? 'stopped' : `exit ${r.exitCode}`, timedOut || stopping ? null : r.exitCode);
+        return finish(timedOut ? 'timeout' : stopping ? 'stopped' : `exit ${r.exitCode}`, timedOut || stopping ? null : r.exitCode, learn ? learned(term) : {});
       },
       (/** @type {Error} */ e) => finish(`lost: ${e.message}`, null),
     ).finally(() => { clearTimeout(budget); try { term.dispose(); } catch { /* already gone */ } });
