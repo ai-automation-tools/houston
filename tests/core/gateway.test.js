@@ -308,6 +308,31 @@ test('disable refuses calls at once; a session\'s servers stop with it', { skip:
   await s.gw.close();
 });
 
+test('remove refuses calls at once, drops the server\'s grants and suspends it; the name comes back fresh', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
+  const { gateway, registry, agent, session, pinnedStub, events } = await setup(t);
+  await pinnedStub();
+  registry.addGrant({ identity: 'local:mcp/stub', resource: 'secret:github-token', permission: 'use' }, OPERATOR);
+  agent('local:dev', [['tool:stub/*', 'call']]);
+  const s = await session('local:dev');
+  assert.deepEqual(gateway.remove('stub'), { name: 'stub', removed: true });
+  assert.match((await s.rpc('tools/call', { name: 'stub.echo', arguments: { text: 'x' } })).body.result.content[0].text, /no MCP server named 'stub'/);
+  assert.deepEqual(gateway.list().map((x) => x.name), []);
+  const who = registry.get('local:mcp/stub');
+  assert.deepEqual([who.status, who.grants], ['suspended', []]);
+  assert.equal(events().filter((e) => e.action === 'mcp.remove').length, 1);
+  assert.throws(() => gateway.remove('stub'), /stub/);
+
+  // Registered again the same way: active, discovered, no grants, nothing pinned.
+  assert.throws(() => gateway.add({ name: 'stub', transport: 'host', command: 'node stub.js' }), /register it again the same way/);
+  const back = gateway.add({ name: 'stub', command: 'node stub.js' });
+  assert.deepEqual([back.state, back.toolsHash, registry.get('local:mcp/stub').status, registry.get('local:mcp/stub').grants], ['discovered', null, 'active', []]);
+  // A retired identity's name stays taken.
+  gateway.remove('stub');
+  registry.setStatus('local:mcp/stub', 'retired', OPERATOR);
+  assert.throws(() => gateway.add({ name: 'stub', command: 'node stub.js' }), /retired/);
+  await s.gw.close();
+});
+
 test('a host server starts unconfined, outside any container, with its secret and none of the Core\'s environment', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
   const { gateway, vault, registry, agent, session, sdk, events } = await setup(t);
   vault.set('github-token', TOKEN_VALUE);

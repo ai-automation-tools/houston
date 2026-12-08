@@ -1290,8 +1290,9 @@ export class Sidebar {
 
   /**
    * The Integrations tab: the gateway's MCP servers, with the full command or address and the
-   * tools a pin would serve; the vault's secret names; the agent backends. Install, pin and
-   * disable go to the Core by name. Registering a server and setting a secret are `ctl`'s.
+   * tools a pin would serve; the vault's secret names; the agent backends. Install, pin, disable
+   * and remove go to the Core by name, as do deleting a secret and revoking a standing grant; the
+   * ones that can't be undone take a second click. Registering a server and setting a secret are `ctl`'s.
    */
   async loadIntegrations() {
     let info;
@@ -1327,7 +1328,7 @@ export class Sidebar {
     for (const r of /** @type {import('./shared/integrations.js').ServerRow[]} */ (info.servers)) {
       const row = line(r.tone, '10px', r.icon, r.name, r.sub, [`${r.name} · ${r.where} · ${r.state.replace('_', ' ')}`, `Runs: ${r.runs}`, ...r.env].join('\n'));
       for (const a of r.actions) {
-        q(row, '.acts').append(button(a.label, a.title, () => {
+        q(row, '.acts').append((a.act === 'remove' ? confirmButton : button)(a.label, a.title, () => {
           const all = [...row.querySelectorAll('button')];
           all.forEach((b) => { b.disabled = true; });
           if (a.act === 'install') toast(`Reading ${r.name}'s tools…`);
@@ -1354,7 +1355,13 @@ export class Sidebar {
 
     group('secrets', `Secrets (${info.secrets.length})`);
     if (!info.secrets.length) host.append(note('The vault is empty. Set one with npm run ctl -- secret.set name=<name>, which reads the value from stdin. Values never come back out.'));
-    for (const s of info.secrets) host.append(line('idle', '10px', '🔑', s.name, s.sub, `${s.name}\nA server gets it only with a secret:${s.name} use grant.`));
+    for (const s of info.secrets) {
+      const row = line('idle', '10px', '🔑', s.name, s.sub, `${s.name}\nA server gets it only with a secret:${s.name} use grant.`);
+      q(row, '.acts').append(confirmButton('Delete', `Delete ${s.name} from the vault for good; a server that names it gets nothing until it's set again`, () => {
+        this.api.integrations.deleteSecret(s.name).then(() => this.loadIntegrations(), (/** @type {unknown} */ err) => toast(errText(err)));
+      }));
+      host.append(row);
+    }
 
     // Standing grants (H4): what scheduled tasks run under. Stop All pauses them all; Resume brings one back.
     if (info.standing) {
@@ -1363,8 +1370,8 @@ export class Sidebar {
       for (const g of info.standing) {
         const row = line(g.tone, '10px', g.icon, g.id, g.sub, g.title);
         for (const a of g.actions) {
-          q(row, '.acts').append(button(a.label, a.title, () => {
-            const call = a.act === 'resume' ? this.api.integrations.resumeGrant(g.id) : this.api.integrations.pauseGrant(g.id);
+          q(row, '.acts').append((a.act === 'revoke' ? confirmButton : button)(a.label, a.title, () => {
+            const call = this.api.integrations[`${a.act}Grant`](g.id);
             call.then(() => this.loadIntegrations(), (/** @type {unknown} */ err) => toast(errText(err)));
           }));
         }
@@ -1788,6 +1795,24 @@ function button(label, title, fn) {
   b.title = title;
   b.setAttribute('aria-label', title);
   b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
+  return b;
+}
+
+/**
+ * A button for what can't be undone: the first click turns it into "<label>?" for 4 s, the second acts.
+ * @param {string} label @param {string} title @param {() => void} fn
+ */
+function confirmButton(label, title, fn) {
+  let armed = 0;
+  const b = button(label, title, () => {
+    if (Date.now() - armed > 4000) {
+      armed = Date.now();
+      b.textContent = `${label}?`;
+      setTimeout(() => { b.textContent = label; }, 4000);
+      return;
+    }
+    fn();
+  });
   return b;
 }
 

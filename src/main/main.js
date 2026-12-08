@@ -1013,8 +1013,11 @@ async function createWindow() {
   handle('integrations:install', (name) => integrations.install(name));
   handle('integrations:pin', (name, hash) => integrations.pin(name, hash));
   handle('integrations:disable', (name) => integrations.disable(name));
+  handle('integrations:remove', (name) => integrations.remove(name));
+  handle('integrations:deleteSecret', (name) => integrations.deleteSecret(name));
   handle('integrations:pauseGrant', (id) => integrations.pauseGrant(id));
   handle('integrations:resumeGrant', (id) => integrations.resumeGrant(id));
+  handle('integrations:revokeGrant', (id) => integrations.revokeGrant(id));
   handle('integrations:reviewMemory', (id, decision) => integrations.reviewMemory(id, decision));
   // The Core's approval inbox: what's waiting, and the operator's answer (approvals.js).
   const approvals = watchApprovals(send);

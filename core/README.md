@@ -491,6 +491,7 @@ A disk error stops that transcript, not the session. Checked by `npm run smoke` 
 | Accept that list, by its hash | `mcp.pin` | `pinned`: sessions get its tools |
 | Its tools change (found when it next starts) | | `needs_review`: calls refused until it is installed and pinned again |
 | Switch it off | `mcp.disable` | `disabled`: calls refused at once |
+| Take it off the list | `mcp.remove` | gone: calls refused at once, its identity's grants removed and the identity suspended. `mcp.add` with the same name, transport and profile brings it back as `discovered`, with no grants |
 
 ```powershell
 npm run ctl -- mcp.add name=github command='"C:\Program Files\nodejs\node.exe" D:\mcp\github\dist\index.js' env='{"GITHUB_PERSONAL_ACCESS_TOKEN":"secret:github-token"}' pathDirs='["C:\\Program Files\\nodejs"]'
@@ -735,6 +736,7 @@ A named pipe, `\\.\pipe\houston-core-<32 random hex digits>`, new at every start
 | `mcp.install` | `name` | runs it once (in its container, on the host, or over http) and reads its tools: `installed` (or `needs_review` if it was pinned and the list changed) |
 | `mcp.pin` | `name`, `hash` (the `toolsHash` the operator read) | `pinned`: sessions get its tools. `conflict` when the hash isn't the list as last read |
 | `mcp.disable` | `name` | `disabled`: calls are refused at once; `mcp.pin` enables it again |
+| `mcp.remove` | `name` | `{ name, removed }`: the registration goes, its identity's grants are removed and the identity suspended, each with its audit event. `mcp.add` with the same name reactivates the identity (same transport and profile only; a retired one keeps the name taken) |
 | `secret.set` | `name`, `value`; optional `profile` | `{ name, profile, created_at, updated_at, last_used_at }`, never the value. `ctl` reads the value from stdin ([Vault](#-vault)) |
 | `secret.list` | optional `profile` | names, profiles and dates |
 | `secret.delete` | `name` | `{ name, deleted }` |
