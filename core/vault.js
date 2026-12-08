@@ -32,6 +32,22 @@ const MAX_VALUE = 16 * 1024;
 const MIN_REDACT = 8;
 
 /**
+ * A line with the pieces of known secrets at its edges replaced: a secret's tail at its start, or
+ * its head at its end, at least MIN_REDACT characters. A terminal wraps a long line where it likes,
+ * and ConPTY repaints the screen row by row, so a secret can come back split across two lines, or
+ * as only the tail left on screen once its head has scrolled off (the 2026-12-08 smoke run).
+ * @param {string} line @param {Iterable<[string, string]>} secrets [value, marker] pairs
+ */
+export function redactEdges(line, secrets) {
+  let out = line;
+  for (const [v, marker] of secrets) {
+    for (let n = Math.min(v.length - 1, out.length); n >= MIN_REDACT; n--) if (out.startsWith(v.slice(-n))) { out = marker + out.slice(n); break; }
+    for (let n = Math.min(v.length - 1, out.length); n >= MIN_REDACT; n--) if (out.endsWith(v.slice(0, n))) { out = out.slice(0, -n) + marker; break; }
+  }
+  return out;
+}
+
+/**
  * @typedef {{ seal: (plain: Buffer) => Buffer, open: (sealed: Buffer) => Buffer }} Sealer
  */
 
@@ -189,10 +205,11 @@ export async function openVault({ db, dir, audit, sealer, now = () => new Date()
 
     /**
      * Replace every stored value in `text` with `[REDACTED:secret:<name>]`, longest first so
-     * one value inside another goes whole. Values under 8 characters are left alone.
-     * @param {string} text
+     * one value inside another goes whole. Values under 8 characters are left alone. With edges, a
+     * piece of one at the text's start or end goes too (redactEdges): a transcript's line from a wrapped row.
+     * @param {string} text @param {{ edges?: boolean }} [opts]
      */
-    redact(text) {
+    redact(text, { edges = false } = {}) {
       if (!known) {
         known = new Map();
         for (const { name } of /** @type {any[]} */ (db.prepare('SELECT name FROM secrets').all())) {
@@ -201,7 +218,7 @@ export async function openVault({ db, dir, audit, sealer, now = () => new Date()
       }
       let out = text;
       for (const [name, v] of [...known].sort((a, b) => b[1].length - a[1].length)) if (out.includes(v)) out = out.split(v).join(`[REDACTED:secret:${name}]`);
-      return out;
+      return edges ? redactEdges(out, [...known].map(([name, v]) => [v, `[REDACTED:secret:${name}]`])) : out;
     },
   };
 }

@@ -112,7 +112,13 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         const r = el.getBoundingClientRect();
         if (r.right > innerWidth + 1 || (tall && r.bottom > innerHeight + 1) || r.left < -1) bad.push(name + ' off screen ' + Math.round(r.left) + ',' + Math.round(r.right) + ',' + Math.round(r.bottom));
       };
-      const across = (el, name) => { if (el && el.offsetParent && el.scrollWidth > el.clientWidth + 1) bad.push(name + ' scrolls sideways ' + el.scrollWidth + '>' + el.clientWidth); };
+      // Names the widest thing poking out, so a failure says what to fix.
+      const across = (el, name) => {
+        if (!el || !el.offsetParent || el.scrollWidth <= el.clientWidth + 1) return;
+        const edge = el.getBoundingClientRect().left + el.clientWidth;
+        const out = [...el.querySelectorAll('*')].filter((c) => c.offsetParent && c.getBoundingClientRect().right > edge + 1).sort((x, y) => y.getBoundingClientRect().width - x.getBoundingClientRect().width)[0];
+        bad.push(name + ' scrolls sideways ' + el.scrollWidth + '>' + el.clientWidth + (out ? ' (' + out.tagName.toLowerCase() + (out.id ? '#' + out.id : '') + (out.className ? '.' + String(out.className).split(' ')[0] : '') + ' ' + Math.round(out.getBoundingClientRect().width) + 'px)' : ''));
+      };
       const stop = document.getElementById('stop-all');
       out(stop, 'Stop All');
       if (stop && stop.scrollWidth > stop.clientWidth + 1) bad.push('Stop All label clipped');
@@ -823,7 +829,8 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
     // A workspace round trip: its own tabs and terminal, and everything back on return.
     const spaceRun = await wc.executeJavaScript(`(async () => {
       const seen = () => ({
-        tabs: document.querySelectorAll('#tab-list .tab').length,
+        // Page tabs only: Home, Settings and Bookmarks sit in the strip too (data-id is a page tab's).
+        tabs: document.querySelectorAll('#tab-list .tab[data-id]').length,
         terms: [...document.querySelectorAll('#term-tabs .term-tab')].filter((t) => !t.hidden).map((t) => t.title),
       });
       // Poll rather than guess: a fresh shell can take a few seconds to start on a busy machine.
@@ -1336,7 +1343,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       const st = agentRun?.settings;
       const pn = agentRun?.pane;
       check('Settings opens a pane: a checkbox saves through main and a bad value is refused with the reason; the agent controls are read-only there',
-        Boolean(pn && pn.h2.join() === 'Start and new tab,General,Browser,Files,Startup,Sources,Project Hub,Agents and security' && pn.off === false && pn.savedOff && pn.on === true && pn.savedOn
+        Boolean(pn && pn.h2.join() === 'Start and new tab,General,Browser,Files,Terminal,Sources,Project Hub,Agents and security' && pn.off === false && pn.savedOff && pn.on === true && pn.savedOn
           && /absolute path/.test(pn.refused) && pn.readOnly.includes('Hard denies') && !pn.readOnly.includes('Close to tray') && pn.closed), pn);
       check('the pane\'s link opens every control under its scope (global, profile, workspace, session) with its value now, the Core\'s from the Core; Ctrl+, on the menu',
         Boolean(st && st.scripts === 0 && st.h2.join() === 'Global,Profile: Default,Workspace: Agents smoke,Session'
