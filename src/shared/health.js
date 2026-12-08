@@ -64,7 +64,7 @@ export function healthBody({ app, rows }, esc) {
   const warn = rows.filter((r) => r.state === 'warn').length;
   const summary = bad || warn ? [bad && `${bad} failing`, warn && `${warn} to look at`].filter(Boolean).join(', ') : 'everything checked is working';
   return `<h1>Health</h1><p class="note">Checked when this page opened: ${esc(summary)}. Reload it to check again. `
-    + 'View › Save diagnostics bundle writes all of this and the newest log lines to a file on this machine, for a bug report: your user folder is written as %USERPROFILE% and secret values are left out.</p>'
+    + 'Help › Save Diagnostics Bundle writes all of this and the newest log lines to a file on this machine, for a bug report: your user folder is written as %USERPROFILE% and secret values are left out.</p>'
     + '<h2>This install</h2><table><tbody>'
     + Object.entries(app).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')
     + '</tbody></table><h2>Checks</h2><table><thead><tr><th></th><th>What</th><th>Now</th><th>To fix</th></tr></thead><tbody>'

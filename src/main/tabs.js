@@ -111,8 +111,7 @@ export class Tabs {
     wc.on('did-start-loading', report);
     wc.on('did-stop-loading', () => {
       report();
-      const u = wc.getURL();
-      if (/^(https?|file):/i.test(u)) this.onVisit(u, wc.getTitle());
+      this.onVisit(wc.getURL(), wc.getTitle());
     });
     wc.on('did-navigate', report);
     wc.on('did-navigate-in-page', report);

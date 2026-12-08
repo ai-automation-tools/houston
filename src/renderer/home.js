@@ -4,10 +4,10 @@
 // hold up the rest. Text from files, the feed and the web is set as text, never as markup.
 
 import { ago, greeting, needsYou, runTime } from './shared/home.js';
+import { recentIcon } from './shared/recent.js';
 import { transcriptUrl } from './shared/logs.js';
 
 /** @type {Record<string, string>} */
-const RECENT_ICONS = { url: '🌐', file: '📄', folder: '📁', terminal: '💻', download: '⬇' };
 /** Headlines come from the web: fetched again at most this often, or on Refresh. */
 const NEWS_TTL = 10 * 60_000;
 /** The Core's and the feed's part: asked again at most this often, or on Refresh. */
@@ -125,7 +125,7 @@ export function createHome(o) {
     const c = cards.recent;
     try {
       const rows = /** @type {any[]} */ (await api.recent.list()).slice(0, 8);
-      c.fill(rows.map((r) => ({ icon: RECENT_ICONS[r.type] || '•', name: r.label, sub: ago(r.at, Date.now()), title: r.target, open: () => o.openRecent(r) })),
+      c.fill(rows.map((r) => ({ icon: recentIcon(r), name: r.label, sub: ago(r.at, Date.now()), title: r.target, open: () => o.openRecent(r) })),
         'Files, pages and terminals you open show up here.');
     } catch (err) {
       c.fail(err);

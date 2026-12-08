@@ -361,7 +361,7 @@ const PROJECT_HOOK_SOURCES = {
 };
 
 const SKIP_DIRS = new Set([
-  'node_modules', '.venv', 'venv', '__pycache__', 'dist', 'build', '.next',
+  'node_modules', '.venv', 'venv', 'site-packages', '__pycache__', 'dist', 'build', '.next',
   'target', '.cache', '.pytest_cache', '.ruff_cache', '.turbo', 'coverage',
   '.playwright-mcp', '.svelte-kit', 'vendor', '.gradle', 'bin', 'obj',
 ]);
