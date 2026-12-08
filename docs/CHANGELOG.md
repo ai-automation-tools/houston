@@ -15,7 +15,7 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
-- **Health: copy the summary for a bug report** (2026-12-08). *Daily use, round 2.* The Health page ends with the same checks as plain text, one line each with what to do. A click selects it all and Ctrl+C copies it. It is scrubbed as the diagnostics bundle is: your user folder becomes %USERPROFILE% and the app's own keys are left out.
+- **Health: copy the summary for a bug report** (2026-12-08). *Later.* The Health page ends with the same checks as plain text, one line each with what to do. A click selects it all and Ctrl+C copies it. It is scrubbed as the diagnostics bundle is: your user folder becomes %USERPROFILE% and the app's own keys are left out.
 
 - **Smoke checks the right-click menus** (2026-12-08). *UI/UX audit.* In a smoke run, every context menu records its items instead of drawing a native menu nothing could click. A new check right-clicks the terminal (its Paste item previews a two-line clipboard and pastes nothing until picked), a tab, a Bookmarks row, a Recent row and the address bar, and checks what each offers. The smoke profile is seeded with one bookmark for it.
 
