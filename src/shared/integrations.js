@@ -6,11 +6,21 @@
 // Registering a server and setting a secret stay with `npm run ctl`: no command line or secret
 // value travels through the window (core/README.md, MCP gateway and Vault).
 
+/**
+ * A tool whole, as text for its fold in the Integrations tab: the description and the input
+ * schema, which the sidebar's one-line row clips. Shown as text, never as HTML.
+ * @param {Tool} tool
+ */
+export function toolDetail(tool) {
+  const schema = tool.inputSchema === undefined ? 'none given' : JSON.stringify(tool.inputSchema, null, 2);
+  return `${tool.description?.trim() || '(no description)'}\n\nInput schema: ${schema}`;
+}
+
 /** A server's name, as core/gateway.js SERVER_NAME. */
 const NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 
 /**
- * @typedef {{ name: string, description?: string }} Tool
+ * @typedef {{ name: string, description?: string, inputSchema?: unknown }} Tool
  * @typedef {{ name: string, identity: string, transport: 'container' | 'host' | 'http', command: string | null, url?: string,
  *   env: Record<string, string>, pathDirs: string[], state: string, tools: Tool[] | null, toolsHash: string | null, pinnedHash: string | null }} Server
  * @typedef {'install' | 'pin' | 'disable' | 'remove'} Act

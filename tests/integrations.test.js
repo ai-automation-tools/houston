@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backendRows, secretName, secretRows, serverName, serverRows, standingId, standingRows, toolsHashArg, memoryDecision, memoryId, memoryRows, runtimeRows } from '../src/shared/integrations.js';
+import { backendRows, toolDetail, secretName, secretRows, serverName, serverRows, standingId, standingRows, toolsHashArg, memoryDecision, memoryId, memoryRows, runtimeRows } from '../src/shared/integrations.js';
 
 const tools = [{ name: 'echo', description: 'Echo it.\nSecond line.' }, { name: 'env' }];
 /** @param {object} o */
@@ -113,4 +113,12 @@ test('a standing grant of a broad-access identity is marked unconfined', () => {
 test('secretName takes a vault name and refuses anything else', () => {
   assert.equal(secretName('houston-mcp'), 'houston-mcp');
   for (const bad of ['', 'Has Caps', '../x', 'a'.repeat(64), 5, null]) assert.throws(() => secretName(bad), /secret name/);
+});
+
+test('toolDetail shows a tool whole: its full description and its input schema, as text', () => {
+  const schema = { type: 'object', required: ['url'], properties: { url: { type: 'string' } } };
+  const text = toolDetail({ name: 'open_tab', description: 'Open a URL.\nIt asks first.', inputSchema: schema });
+  assert.ok(text.startsWith('Open a URL.\nIt asks first.\n\nInput schema: {'));
+  assert.deepEqual(JSON.parse(text.slice(text.indexOf('{'))), schema);
+  assert.equal(toolDetail({ name: 'x' }), '(no description)\n\nInput schema: none given');
 });

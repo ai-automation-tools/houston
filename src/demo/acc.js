@@ -80,10 +80,10 @@ const DEMO_SPACE = { active: 'default', list: [{ id: 'default', name: 'Default',
 
 /** @param {number} now */
 const tasks = (now) => [
-  { id: 'task-backup', name: 'Nightly backup', platform: 'windows', schedule: 'Daily 02:00', status: 'ACTIVE', nextRunTime: new Date(now + 6 * HOUR).toISOString(), lastRunAt: new Date(now - 18 * HOUR).toISOString(), lastRunStatus: 'Success' },
-  { id: 'task-links', name: 'Docs link check', platform: 'claude', schedule: 'Mon 09:00', status: 'ACTIVE', nextRunTime: new Date(now + 50 * HOUR).toISOString(), lastRunAt: new Date(now - 5 * 24 * HOUR).toISOString(), lastRunStatus: 'Failed' },
-  { id: 'task-roadmap', name: 'Roadmap routine', platform: 'claude', schedule: 'Sun, Wed 20:00', status: 'ACTIVE', nextRunTime: new Date(now + 30 * HOUR).toISOString() },
-  { id: 'task-export', name: 'Old export job', platform: 'windows', schedule: 'Hourly', status: 'DISABLED' },
+  { id: 'task-backup', name: 'Nightly backup', platform: 'WINDOWS_TASK_SCHEDULER', schedule: 'Daily 02:00', status: 'ACTIVE', nextRunTime: new Date(now + 6 * HOUR).toISOString(), lastRunAt: new Date(now - 18 * HOUR).toISOString(), lastRunStatus: 'Success' },
+  { id: 'task-links', name: 'Docs link check', platform: 'CLAUDE_CODE', schedule: 'Mon 09:00', status: 'ACTIVE', nextRunTime: new Date(now + 50 * HOUR).toISOString(), lastRunAt: new Date(now - 5 * 24 * HOUR).toISOString(), lastRunStatus: 'Failed' },
+  { id: 'task-roadmap', name: 'Roadmap routine', platform: 'CLAUDE_CODE', schedule: 'Sun, Wed 20:00', status: 'ACTIVE', nextRunTime: new Date(now + 30 * HOUR).toISOString() },
+  { id: 'task-export', name: 'Old export job', platform: 'WINDOWS_TASK_SCHEDULER', schedule: 'Hourly', status: 'DISABLED' },
 ];
 
 /** Cronsole's recorded runs of a task, newest first. @param {string} taskId @param {number} now */

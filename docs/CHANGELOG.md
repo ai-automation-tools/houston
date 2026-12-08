@@ -15,6 +15,10 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
+- **Cron tab: filter by platform** (2026-12-08). *UI/UX audit.* A select beside **Failed** keeps the tasks on one platform (Windows Task Scheduler, Claude Code, n8n and the rest Cronsole reports), named as Cronsole names them. It lists only the platforms your tasks run on and combines with the name filter, Docs and Failed.
+
+- **Integrations: a tool shown whole** (2026-12-08). *UI/UX audit.* A tool's row clips its description; a click or Enter now opens it whole with its input schema, as text. The Core's `mcp.list` includes each tool's `inputSchema` (restart the Core to get it). A pinned server's tools are listed in a fold too, closed until you click the server's row.
+
 - **The fallback shell runs by its full path** (2026-12-08). *Code health.* When no shell is at its usual place, the terminal used to start a bare `powershell.exe`, which Windows looks for in the starting folder first, so a workspace repo holding its own `powershell.exe` would have run instead. It now takes the one on PATH's absolute entries (`onPath()`, as the Git and Dev tabs do), or the usual path, which fails to start rather than run a stray copy.
 
 - **Enter no longer sends while you're choosing an IME candidate** (2026-12-08). *Modern web platform.* Typing Japanese, Chinese or Korean, the Enter that confirms a candidate used to send the chat message, save a rename or a setting, step the find bar or pick a palette or search result. Every text field with its own Enter handler now ignores Enter while a composition is open (`isComposing`, or `keyCode` 229): the chat box and conversation rename, the find bar, the sidebar search, the palette, the bookmark rename box, Settings fields and the Workspaces form.

@@ -1223,6 +1223,11 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           await until(() => buttons().some((b) => b.textContent.startsWith('Pin')));
           const names = [...document.querySelectorAll('#integrations-list .row .name')].map((n) => n.textContent);
           const read = { buttons: buttons().map((b) => b.textContent), tools: names.filter((n) => ['echo', 'env', 'big'].includes(n)).sort() };
+          // A click on a tool's row shows it whole: description and input schema, as text.
+          const echo = [...document.querySelectorAll('#integrations-list .row')].find((r) => r.querySelector('.name')?.textContent === 'echo');
+          echo?.click();
+          read.detail = echo?.nextElementSibling && !echo.nextElementSibling.hidden ? echo.nextElementSibling.textContent : '';
+          read.expanded = echo?.getAttribute('aria-expanded');
           press('Pin');
           await until(() => /tools served/.test(row()?.querySelector('.sub')?.textContent ?? ''));
           const pinned = row()?.querySelector('.sub')?.textContent ?? '';
@@ -1355,8 +1360,9 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         Boolean(hl && hl.scripts === 0 && hl.rows['Houston Core'] === '✓' && hl.rows['Audit chain'] === '✓' && hl.rows['Core storage'] === '✓' && hl.rows['MCP server'] === '✓'
           && agentRun.bundle?.checks > 5 && agentRun.bundle.coreLog && agentRun.bundle.home === false), { ...hl, bundle: agentRun?.bundle });
       const ig = agentRun?.integrations;
-      check('the Integrations tab shows a registered server\'s command before it runs, installs it, lists the tools a pin would serve, and pins them',
+      check('the Integrations tab shows a registered server\'s command before it runs, installs it, lists the tools a pin would serve, shows one whole on a click, and pins them',
         Boolean(ig?.before?.buttons.join() === 'Install,Remove' && ig.before.runs.includes('stub-mcp-server.js') && ig.read.tools.join() === 'big,echo,env'
+          && ig.read.expanded === 'true' && /^Echo the text back\.\n\nInput schema: \{[\s\S]*"text"/.test(ig.read.detail ?? '')
           && ig.read.buttons[0] === 'Pin 3 tools' && ig.pinned === '3 tools served' && ig.state === 'pinned'
           // Local models depend on the machine, so that group is left out of the comparison.
           && ig.sections.filter((x) => !x.startsWith('Local models')).join() === 'MCP servers (1, ⚠ 1 unconfined),Secrets (0),Standing grants (1),Memory (0 waiting, 1 approved),Agent backends (2)'), ig);

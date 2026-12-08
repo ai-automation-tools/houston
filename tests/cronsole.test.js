@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_UI, cronsoleConfig, docsTasks, exportedTask, failedTasks, filterTasks, grantLine, initialize, isCronsoleUrl, listTasks, runFromUrl, runOutput, runRows, runSummary, runTask, runUrl, standingGrantIn, stdioRpc, taskHistory, taskIdArg, taskRows, taskSummary } from '../src/shared/cronsole.js';
+import { DEFAULT_UI, cronsoleConfig, docsTasks, exportedTask, failedTasks, filterTasks, grantLine, initialize, platformLabel, taskPlatforms, isCronsoleUrl, listTasks, runFromUrl, runOutput, runRows, runSummary, runTask, runUrl, standingGrantIn, stdioRpc, taskHistory, taskIdArg, taskRows, taskSummary } from '../src/shared/cronsole.js';
 
 test('cronsoleConfig reads the server path and the UI origin, http(s) only', () => {
   assert.deepEqual(cronsoleConfig({}), { server: '', ui: DEFAULT_UI });
@@ -154,6 +154,23 @@ test('filterTasks matches every word of the name and combines with Docs and Fail
   assert.deepEqual(ids({ docs: true }), ['a', 'c']);
   assert.deepEqual(ids({ failed: true }), ['a']);
   assert.deepEqual(ids({ query: 'promptbook', failed: true }), []);
+  tasks[1].platform = 'CLAUDE_CODE';
+  tasks[2].platform = 'CLAUDE_CODE';
+  assert.deepEqual(ids({ platform: 'CLAUDE_CODE' }), ['b', 'c']);
+  assert.deepEqual(ids({ platform: 'CLAUDE_CODE', docs: true }), ['c']);
+  assert.deepEqual(ids({ platform: 'N8N' }), []);
+});
+
+test("taskPlatforms lists each platform once by Cronsole's name, and names an unknown one readably", () => {
+  const t = /** @type {import('../src/shared/cronsole.js').CronTask} */ ({ ...TASK });
+  const tasks = [{ ...t, platform: 'WINDOWS_TASK_SCHEDULER' }, { ...t, platform: 'CLAUDE_CODE' }, { ...t, platform: 'WINDOWS_TASK_SCHEDULER' }, { ...t, platform: 'NEW_THING' }];
+  assert.deepEqual(taskPlatforms(tasks), [
+    { value: 'CLAUDE_CODE', label: 'Claude Code' },
+    { value: 'NEW_THING', label: 'New thing' },
+    { value: 'WINDOWS_TASK_SCHEDULER', label: 'Windows Task Scheduler' },
+  ]);
+  assert.equal(platformLabel('N8N'), 'n8n');
+  assert.equal(platformLabel('UNKNOWN'), 'Unknown');
 });
 
 const RUN = { id: 'e1', status: 'FAILURE', triggeredAt: '2026-10-04T02:00:00.000Z', durationMs: 4200, log: '2 broken links', platformRunId: null };

@@ -175,7 +175,7 @@ export function createGateway({
   const shape = (r) => ({
     name: r.name, identity: r.identity_id, transport: r.transport, ...(r.transport === 'http' ? { url: r.command, command: null } : { command: r.command }),
     env: JSON.parse(r.env), pathDirs: JSON.parse(r.path_dirs), state: r.state,
-    tools: r.tools ? JSON.parse(r.tools).map((/** @type {any} */ t) => ({ name: t.name, description: t.description ?? '', annotations: t.annotations })) : null,
+    tools: r.tools ? JSON.parse(r.tools).map((/** @type {any} */ t) => ({ name: t.name, description: t.description ?? '', inputSchema: t.inputSchema, annotations: t.annotations })) : null,
     toolsHash: r.tools_hash, pinnedHash: r.pinned_hash, addedAt: r.added_at, updatedAt: r.updated_at,
   });
   /** @param {string} name @param {string} state @param {object} [cols] */

@@ -43,7 +43,7 @@ const BACKENDS = [
   { name: 'codex', displayName: 'Codex', hosts: ['chatgpt.com:443'], signIn: 'Sign in with ChatGPT in the session, once.', installed: true },
 ];
 const hash = (/** @type {string} */ c) => c.repeat(64);
-const tool = (/** @type {string} */ name, /** @type {string} */ description) => ({ name, description });
+const tool = (/** @type {string} */ name, /** @type {string} */ description) => ({ name, description, inputSchema: { type: 'object', properties: {}, additionalProperties: false } });
 const HOUSTON_TOOLS = [tool('list_tabs', 'The open browser tabs.'), tool('open_tab', 'Open a URL in a new tab.'), tool('terminal_run', 'Run a command in a terminal, after the user clicks Run.')];
 const GITHUB_TOOLS = [tool('list_issues', 'List issues in a repository.'), tool('create_pull_request', 'Open a pull request.')];
 const CRONSOLE_TOOLS = [tool('list_tasks', 'List scheduled tasks.'), tool('run_task', 'Run a task now.'), tool('get_task_history', "A task's recent runs.")];

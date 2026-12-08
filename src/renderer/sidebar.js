@@ -3,7 +3,7 @@
 // the log of calls agents made to the app's MCP server and the run history; Cron, Cronsole's tasks;
 // and News, headlines from the sources settings.json lists.
 
-import { failedTasks, filterTasks, grantLine, runSummary, runUrl, taskSummary } from './shared/cronsole.js';
+import { failedTasks, filterTasks, grantLine, runSummary, runUrl, taskPlatforms, taskSummary } from './shared/cronsole.js';
 import { diffAreas, gitUrl } from './shared/git.js';
 import { devUrl } from './shared/devservers.js';
 import { runLogUrl, runStateText } from './shared/runs.js';
@@ -14,6 +14,7 @@ import { dragRow, dropArea, editInPlace, mk, placesIn, popHead, popMenu, popRow,
 import { pushEntry } from './shared/mcplog.js';
 import { logDay, logRow, transcriptUrl } from './shared/logs.js';
 import { IDENTITIES_URL, identityAnchor } from './shared/identities.js';
+import { toolDetail } from './shared/integrations.js';
 import { absPath, nodeAt, defaultAction, faviconEntry, faviconUrls, fileMenu, flatten, flattenBookmarks, isContainer, orderDots, searchAll, terminalDir } from './shared/tree.js';
 
 const ICONS = {
@@ -163,6 +164,7 @@ export class Sidebar {
       });
     }
     document.getElementById('cron-filter')?.addEventListener('input', () => { if (this.cronTasks) this.renderCron(this.cronTasks); });
+    document.getElementById('cron-platform')?.addEventListener('change', () => { if (this.cronTasks) this.renderCron(this.cronTasks); });
     document.getElementById('git-refresh')?.addEventListener('click', () => this.loadGit());
     document.getElementById('news-refresh')?.addEventListener('click', () => this.loadNews());
     this.newsLoaded = false;
@@ -1339,16 +1341,32 @@ export class Sidebar {
       host.append(row);
       // What it runs, always in view before it first runs.
       host.append(line('idle', '26px', '›', r.where, r.runs, [r.runs, ...r.env].join('\n')));
-      if (r.showTools && r.tools.length) {
-        // Open while a pin waits on them, so what a pin would serve is read before it's served.
+      if (r.tools.length) {
+        // Open while a pin waits on them, so what a pin would serve is read before it's served;
+        // folded otherwise, and a click on the server's row opens it.
         const tools = document.createElement('details');
         tools.className = 'fold';
-        tools.open = r.actions.some((a) => a.act === 'pin');
+        tools.open = r.showTools;
+        row.addEventListener('click', (e) => { if (!(/** @type {HTMLElement} */ (e.target)).closest('button')) tools.open = !tools.open; });
         const s = document.createElement('summary');
         s.className = 'fold-tools';
         s.textContent = `${r.tools.length} tool${r.tools.length === 1 ? '' : 's'}`;
         tools.append(s);
-        for (const t of r.tools) tools.append(line('idle', '26px', '·', t.name, (t.description ?? '').split('\n')[0], t.description ?? ''));
+        for (const t of r.tools) {
+          // A tool's row clips its description; a click (or Enter) shows it whole with its input schema, as text.
+          const tl = line('idle', '26px', '·', t.name, (t.description ?? '').split('\n')[0], t.description ?? '');
+          const detail = document.createElement('pre');
+          detail.className = 'log-detail';
+          detail.hidden = true;
+          detail.textContent = toolDetail(t);
+          tl.tabIndex = 0;
+          tl.setAttribute('role', 'button');
+          tl.setAttribute('aria-expanded', 'false');
+          const flip = () => { detail.hidden = !detail.hidden; tl.setAttribute('aria-expanded', String(!detail.hidden)); };
+          tl.addEventListener('click', flip);
+          tl.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+          tools.append(tl, detail);
+        }
         host.append(tools);
       }
     }
@@ -1491,6 +1509,14 @@ export class Sidebar {
       const tasks = await this.api.cronsole.tasks();
       this.showCronFailures(failedTasks(tasks));
       this.cronTasks = tasks;
+      // The platforms these tasks run on; the choice stays across a Refresh while it still has tasks.
+      const pick = /** @type {HTMLSelectElement | null} */ (document.getElementById('cron-platform'));
+      if (pick) {
+        const was = pick.value;
+        const platforms = taskPlatforms(tasks);
+        pick.replaceChildren(new Option('All platforms', ''), ...platforms.map((p) => new Option(p.label, p.value)));
+        pick.value = platforms.some((p) => p.value === was) ? was : '';
+      }
       this.renderCron(tasks);
     } catch (err) {
       this.cronTasks = null;
@@ -1500,14 +1526,15 @@ export class Sidebar {
   }
 
   /**
-   * The task rows that pass the filter box and the Docs and Failed toggles, and how many of all.
+   * The task rows that pass the filter box, the Docs and Failed toggles and the platform, and how many of all.
    * @param {import('./shared/cronsole.js').CronTask[]} all
    */
   renderCron(all) {
     const host = this.el.cronList;
     const pressed = (/** @type {string} */ id) => document.getElementById(id)?.getAttribute('aria-pressed') === 'true';
     const query = /** @type {HTMLInputElement | null} */ (document.getElementById('cron-filter'))?.value || '';
-    const tasks = filterTasks(all, { query, docs: pressed('cron-docs'), failed: pressed('cron-failed') });
+    const platform = /** @type {HTMLSelectElement | null} */ (document.getElementById('cron-platform'))?.value || '';
+    const tasks = filterTasks(all, { query, docs: pressed('cron-docs'), failed: pressed('cron-failed'), platform });
     const count = document.getElementById('cron-count');
     if (count) count.textContent = tasks.length === all.length ? `${all.length} task${all.length === 1 ? '' : 's'}` : `${tasks.length} of ${all.length}`;
     host.replaceChildren();
