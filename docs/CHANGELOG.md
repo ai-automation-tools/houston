@@ -15,6 +15,8 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
+- **Live-test fix, batch 7** (2026-12-08; [notes](audits/live-test/2026-12-03/LIVE-TEST.md), #23): on Windows the terminals reflow the prompt's line when the window narrows or widens, as ConPTY does, so a long prompt no longer stays cut short and typing after a resize lands where it should. The settings are VS Code's for ConPTY (`windowsPty` with the Windows build, and `reflowCursorLine`).
+
 - **Live-test fixes, batch 6** (2026-12-08; [notes](audits/live-test/2026-12-03/LIVE-TEST.md), #24 to #27):
   - A workspace whose folder isn't in Project Hub's tree gets a note at the top of Files saying why it shows everything; Files also finds a folder added to Hub after the workspace.
   - Removing a workspace closes its terminals; they used to keep running, hidden for good.

@@ -117,7 +117,7 @@ $('chat-hide').addEventListener('click', () => setChatOpen(false));
 
 // ---- terminals ---------------------------------------------------------------
 
-const terminals = new TerminalPanel({ host: $('term-host'), tabs: $('term-tabs'), api, openLink: (url) => openUrl(url), prefs: layout });
+const terminals = new TerminalPanel({ host: $('term-host'), tabs: $('term-tabs'), api, openLink: (url) => openUrl(url), prefs: layout, windowsPty: info.windowsPty });
 
 /** @param {boolean} open */
 function setTerminalOpen(open) {

@@ -62,3 +62,16 @@ export function runShell(profiles, script) {
 export function pickShell(profiles, id) {
   return profiles.find((p) => p.id === id) || profiles[0];
 }
+
+/**
+ * xterm's `windowsPty` for the ConPTY terminals use (node-pty with its bundled conpty.dll), or
+ * null off Windows. With it, xterm reflows its buffer on a resize as ConPTY reflows its own,
+ * so the two agree on where the cursor is (#23 in the 2026-12-03 live test, as VS Code does).
+ * @param {string} platform process.platform
+ * @param {string} release os.release(), like 10.0.26100
+ * @returns {{ backend: 'conpty', buildNumber: number } | null}
+ */
+export function conptyInfo(platform, release) {
+  if (platform !== 'win32') return null;
+  return { backend: 'conpty', buildNumber: Number(String(release).split('.')[2]) || 0 };
+}

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickShell, shellProfiles } from '../src/shared/shells.js';
+import { conptyInfo, pickShell, shellProfiles } from '../src/shared/shells.js';
 import { appKey, menuItems, pasteLabel, pasteLines } from '../src/shared/menu.js';
 
 const env = { ProgramFiles: 'C:\\Program Files', SystemRoot: 'C:\\Windows', LOCALAPPDATA: 'C:\\Users\\dev\\AppData\\Local' };
@@ -78,4 +78,10 @@ test('pasteLines counts the commands a paste would type, a trailing line break l
   assert.equal(pasteLines(['cd D:', 'npm test', 'git push'].join(String.fromCharCode(10))), 3);
   assert.equal(pasteLines(['a', 'b'].join(String.fromCharCode(13))), 2);
   assert.equal(pasteLines(''), 1);
+});
+
+test('conptyInfo gives xterm the Windows build, and nothing off Windows', () => {
+  assert.deepEqual(conptyInfo('win32', '10.0.26100'), { backend: 'conpty', buildNumber: 26100 });
+  assert.deepEqual(conptyInfo('win32', 'odd'), { backend: 'conpty', buildNumber: 0 });
+  assert.equal(conptyInfo('linux', '6.8.0'), null);
 });

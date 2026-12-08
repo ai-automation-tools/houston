@@ -27,6 +27,7 @@ import { DevServers } from './devservers.js';
 import { fileListing, isLocalFileUrl, toUrl } from '../shared/url.js';
 import { chromeUserAgent, cleanSavedTabs, savedActiveIndex } from '../shared/session.js';
 import { allTools } from '../shared/tools.js';
+import { conptyInfo } from '../shared/shells.js';
 import { elementLine, pageHost } from '../shared/pageactions.js';
 import { Confirmations } from '../shared/confirm.js';
 import { Runs, changedFiles, runIdFromUrl, runInfo, runRows, runStateText } from '../shared/runs.js';
@@ -901,6 +902,7 @@ async function createWindow() {
     versions: { electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node },
     shell: terminals.shell,
     shells: terminals.list(),
+    windowsPty: conptyInfo(process.platform, os.release()),
     layout,
     browsePartition: BROWSE_PARTITION,
   }));

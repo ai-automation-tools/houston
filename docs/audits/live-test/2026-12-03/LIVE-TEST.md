@@ -14,6 +14,7 @@ Statuses: **open** · **fixed** (shipped in a batch below) · **decision** (wait
 | 4 | #10, #13, #14, #15 | PR #113, 2026-12-03 |
 | 5 | #16 to #22 | PR #126, 2026-12-08 |
 | 6 | #24 to #27 | PR #127, 2026-12-08 |
+| 7 | #23 | PR #128, 2026-12-08 |
 
 ## Findings
 
@@ -41,7 +42,7 @@ Statuses: **open** · **fixed** (shipped in a batch below) · **decision** (wait
 | 20 | Settings, Health | Settings › General › Menu bar still said "File, View and Extensions", and Health pointed to "View › Save diagnostics bundle", both from before #14. | fixed |
 | 21 | Bookmarks | With Settings or the bookmark manager open, the address bar was blank but ☆ stayed live and bookmarked the page underneath. | fixed |
 | 22 | Docs links | Each Docs, ?, F1 or palette **Docs:** click opened a new tab; ten clicks, ten tabs. | fixed |
-| 23 | Terminals | Narrowing the window cuts the prompt line short (`…\My-I`) and widening doesn't bring it back, until the shell draws a new prompt. | deferred |
+| 23 | Terminals | Narrowing the window cuts the prompt line short (`…\My-I`) and widening doesn't bring it back, until the shell draws a new prompt. | fixed |
 | 24 | Workspaces | A workspace whose folder isn't in Project Hub's tree left Files showing all of Hub, with nothing to say why. | fixed |
 | 25 | Workspaces | Removing a workspace left its terminals running, hidden, with no way to show them again. | fixed |
 | 26 | Workspaces | The Default workspace was **Houston** on Home's Workspaces card and **Default** in the 🧭 menu, its tooltip and the palette. | fixed |
@@ -184,9 +185,14 @@ Settings › General › Menu bar now says "The menus across the top of the wind
 
 `openDocs()` in `src/renderer/app.js` navigates the tab already on `DOCS_URL` if there is one, as file previews share one tab; Help › Houston Docs, the sidebar's **Docs**, every **?** and the palette's **Docs:** entries go through it. Verified live: F1, three sidebar Docs clicks and Settings' **?** left one docs tab, on the last page asked for. Every topic's link was also checked to land on its section (Files, Bookmarks, Cron, Git, Dev, Agents, Logs, Integrations, News, Feed, MCP, Recent).
 
-### 23. The prompt is cut when the terminal narrows (deferred)
+### 23. The prompt is cut when the terminal narrows
 
-xterm doesn't reflow the cursor's line on resize (`reflowCursorLine` defaults to false, "because shells usually handle this themselves"), and PSReadLine doesn't redraw its prompt, so the part past the new width is lost; Enter draws a whole one. Turning on `reflowCursorLine`, or passing `windowsPty: { backend: 'conpty', buildNumber }` as VS Code does, is the thing to try, with a check that a running TUI (vim, an agent CLI) doesn't garble.
+- **Repro:** with a long prompt, narrow the window until the prompt no longer fits, then widen it. The prompt stays cut (`…\Busine`) until the shell draws a new one. Typing after a resize could also land mid-line (`           > $Host…`).
+- **Cause:** ConPTY sends nothing on a resize. It reflows its own buffer, cursor line included, and expects the terminal to do the same. xterm didn't reflow the cursor's line (`reflowCursorLine` defaults to false), so the two disagreed about what was on screen and where the cursor was.
+- **Fix:** VS Code's settings for ConPTY through the bundled `conpty.dll`. `conptyInfo()` in `src/shared/shells.js` gives app:info `windowsPty` (`conpty` and the Windows build), and `src/renderer/terminal.js` sets it with `reflowCursorLine: true`. Off Windows nothing changes.
+- **Tried first:** `reflowCursorLine` alone, `windowsPty` alone (still cut), and reflowing the cursor line only when narrowing (worse: ConPTY does rejoin the line on a later widen).
+- **Verified:** a test in `tests/shells.test.js`. Live, resizing the window from main between 1500, 640, 900 and 1200 px: the prompt wraps when narrow and is whole again when wide, and commands typed at 640 px and after several resizes ran and showed correctly. Before, all three typed steps garbled.
+- **Still open:** a prompt printed while narrow, then widened before typing, still garbles that one line (`PS D:\AI_Agenecho wide-ok …`). The command runs and the next prompt is clean. It happens with or without this fix and with every option above, so it looks like PSReadLine keeping the start position it worked out at the old width.
 
 ### 24. Files didn't say why a workspace wasn't scoped
 
@@ -220,7 +226,7 @@ xterm doesn't reflow the cursor's line on resize (`reflowCursorLine` defaults to
 
 | Area | Tested | Notes |
 |:---|:---|:---|
-| Terminals: open, toggle, shortcuts, start folder | yes | #1, #4, #5, #6 |
+| Terminals: open, toggle, shortcuts, start folder, resize | yes | #1, #4, #5, #6, #23 |
 | Stop All | hotkey path only | #2; button and tray not pressed (shares the real Core) |
 | Menu bar, Settings › General and Startup | yes | #3, #6, #7 |
 | Browser tabs, address bar, downloads | yes | #16; navigate, suggestions, back and forward, new, close, reopen, next and previous tab, zoom, find, a download into Downloads |

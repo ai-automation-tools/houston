@@ -23,11 +23,13 @@ const FIND_DECOR = {
 
 export class TerminalPanel {
   /**
-   * @param {{ host: HTMLElement, tabs: HTMLElement, api: any, openLink: (url: string) => void, prefs?: import('./shared/prefs.js').TermPrefs }} opts
-   *   prefs: Settings › Terminal as the window started; setPrefs() takes a change
+   * @param {{ host: HTMLElement, tabs: HTMLElement, api: any, openLink: (url: string) => void, prefs?: import('./shared/prefs.js').TermPrefs, windowsPty?: { backend: 'conpty', buildNumber: number } | null }} opts
+   *   prefs: Settings › Terminal as the window started; setPrefs() takes a change.
+   *   windowsPty: app:info's, on Windows (shared/shells.js conptyInfo)
    */
-  constructor({ host, tabs, api, openLink, prefs }) {
+  constructor({ host, tabs, api, openLink, prefs, windowsPty }) {
     this.host = host;
+    this.windowsPty = windowsPty ?? null;
     /** @type {import('./shared/prefs.js').TermPrefs} */
     this.prefs = { ...TERM_DEFAULTS, ...prefs };
     this.openLink = openLink;
@@ -78,6 +80,9 @@ export class TerminalPanel {
       ...termOptions(this.prefs),
       // The search addon's match highlights and count use registerDecoration, still a proposed API in xterm 6.
       allowProposedApi: true,
+      // ConPTY reflows the cursor's line too when the width changes; xterm must match, or a
+      // narrowed prompt is cut short and typing after a resize lands in the wrong place.
+      ...(this.windowsPty && { windowsPty: this.windowsPty, reflowCursorLine: true }),
       theme: THEME,
     });
     const fit = new FitAddon();
