@@ -37,7 +37,7 @@ function fakeRunner() {
         id, identity: spec.identity, workspace: spec.workspace, startedAt: '2026-11-12T00:00:00.000Z',
         input: new PassThrough(), output: new PassThrough(), sizes: [], done,
         resize: (size) => s.sizes.push(size),
-        exit: (code) => { live.delete(id); settle({ reason: `exit ${code}`, exitCode: code }); },
+        exit: (code, extra = {}) => { live.delete(id); settle({ reason: `exit ${code}`, exitCode: code, ...extra }); },
         stop: async () => { live.delete(id); const end = { reason: 'stopped', exitCode: null }; settle(end); return end; },
       };
       live.set(id, s);
@@ -137,6 +137,35 @@ test('session.start validates, passes the spec to the runner, drains the termina
     await assert.rejects(s.call('session.start', bad), (e) => e.code === 'bad_request');
   }
   await assert.rejects(s.call('session.start', { identity: 'local:refused', workspace: 'b', command: 'c' }), (e) => e.code === 'refused' && /suspended/.test(e.message));
+});
+
+test('identity.learn: an unattended learning run, answered when it ends with its draft grants; ctl adds none without a terminal', async (t) => {
+  const s = await setup(t);
+  /** End the next session the fake runner starts, with what a learning run found. */
+  const endNext = (n, extra) => {
+    const tick = setInterval(() => { const live = s.runner.live.get(`s${n}`); if (live) { clearInterval(tick); live.exit(1, extra); } }, 5);
+  };
+  const found = { proposals: [{ resource: 'file:C:/Python312/**', permission: 'read', effect: 'allow', evidence: ['C:/Python312/python.exe'] }], ignored: { 'ui denials': 1 }, truncated: false };
+  endNext(1, found);
+  const r = await s.call('identity.learn', { identity: 'local:dev', workspace: 'D:\\w', command: 'python -m pytest', minutes: 2, program: { pathDirs: ['C:\\Python312'] } });
+  assert.deepEqual(r, { session: 's1', identity: 'local:dev', workspace: 'D:\\w', reason: 'exit 1', exitCode: 1, ...found });
+  assert.deepEqual(s.runner.starts[0], {
+    identity: 'local:dev', workspace: 'D:\\w', command: 'python -m pytest', attended: false, learn: true, timeoutMs: 120_000,
+    program: { readonly: undefined, pathDirs: ['C:\\Python312'], env: undefined },
+  });
+  endNext(2, { captureError: 'trace failed' });
+  assert.equal((await s.call('identity.learn', { identity: 'local:dev', workspace: 'D:\\w', command: 'x' })).captureError, 'trace failed');
+  assert.equal(s.runner.starts[1].timeoutMs, 5 * 60_000);
+  for (const minutes of [0, 61, 1.5, '5']) await assert.rejects(s.call('identity.learn', { identity: 'local:dev', workspace: 'D:\\w', command: 'x', minutes }), (e) => e.code === 'bad_request');
+  await assert.rejects(s.call('identity.learn', { identity: 'local:refused', workspace: 'D:\\w', command: 'x' }), (e) => e.code === 'refused');
+
+  endNext(4, found);
+  const out = await new Promise((resolve) => {
+    execFile(process.execPath, [CTL, 'identity.learn', 'identity=local:dev', 'workspace=D:\\w', 'command=x'], { env: { ...process.env, HOUSTON_CORE_DATA: s.dir } }, (err, stdout, stderr) => resolve({ code: err?.code ?? 0, stdout, stderr }));
+  });
+  assert.equal(out.code, 0, out.stderr);
+  assert.equal(JSON.parse(out.stdout).proposals.length, 1);
+  assert.match(out.stderr, /1 draft grants; none added/);
 });
 
 test('backend.list returns the runner\'s manifests', async (t) => {

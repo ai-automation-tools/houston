@@ -2,6 +2,7 @@
 //   node core/ctl.js <method> [key=value ...]       or   node core/ctl.js <method> '<JSON params>'
 //   npm run ctl -- identity.create id=local:dev-shell kind=ai-agent displayName="Dev shell"
 // A value that parses as JSON (a number, true, ["a","b"]) is taken as JSON, anything else as text.
+import readline from 'node:readline/promises';
 import { callControl, dataDir } from './client.js';
 
 const [method, ...args] = process.argv.slice(2);
@@ -36,6 +37,29 @@ async function readValue() {
   return text;
 }
 
+/**
+ * A learning run's draft grants, one at a time: each one the operator answers y to is added
+ * through grant.add, with every check that applies there. Anything else adds nothing.
+ * @param {{ proposals?: { resource: string, permission: string, evidence: string[] }[] }} result @param {string} identity
+ */
+async function review(result, identity) {
+  const proposals = result.proposals ?? [];
+  if (!proposals.length) return;
+  if (!process.stdin.isTTY) {
+    console.error(`${proposals.length} draft grants; none added. Run it in a terminal to answer each, or add one with grant.add.`);
+    return;
+  }
+  const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    for (const p of proposals) {
+      const yes = /^y(es)?$/i.test((await rl.question(`\n${p.permission} ${p.resource}\n  refused: ${p.evidence.join(', ')}\nAdd this grant to ${identity}? [y/N] `)).trim());
+      if (!yes) { console.error('  not added'); continue; }
+      const g = /** @type {any} */ (await callControl(dataDir(), 'grant.add', { identity, resource: p.resource, permission: p.permission, effect: 'allow' }));
+      console.error(`  added: grant ${g.id}`);
+    }
+  } finally { rl.close(); }
+}
+
 /** @type {Record<string, unknown>} */
 let params = {};
 try {
@@ -54,7 +78,11 @@ try {
     if (process.stdin.isTTY) throw new Error('pipe the export in: Get-Content lab.json -Raw | node core/ctl.js profile.restore');
     params.export = JSON.parse((await readValue()).replace(/^﻿/, ''));
   }
-  console.log(JSON.stringify(await callControl(dataDir(), method, params), null, 2));
+  // A learning run answers when it ends: its budget, and a minute more.
+  const timeoutMs = method === 'identity.learn' ? ((Number(params.minutes) || 5) + 1) * 60_000 : undefined;
+  const result = await callControl(dataDir(), method, params, timeoutMs ? { timeoutMs } : undefined);
+  console.log(JSON.stringify(result, null, 2));
+  if (method === 'identity.learn') await review(/** @type {any} */ (result), String(params.identity));
 } catch (e) {
   const err = /** @type {Error & { code?: string }} */ (e);
   console.error(err.code === 'ENOENT' ? 'the Core is not running (no control.json in its data folder)' : `${err.code ?? 'error'}: ${err.message}`);
