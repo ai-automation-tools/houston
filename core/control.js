@@ -33,7 +33,7 @@ export const METHODS = [
   'core.status', 'core.health', 'session.start', 'session.stop', 'session.list', 'stop.all', 'audit.query',
   'profile.list', 'profile.create', 'profile.export', 'profile.restore', 'skill.list', 'skill.install', 'skill.remove',
   'memory.list', 'memory.add', 'memory.review', 'memory.remove', 'runtime.list', 'identity.allowStanding',
-  'identity.list', 'identity.get', 'identity.create', 'identity.activate', 'identity.suspend', 'identity.retire',
+  'identity.list', 'identity.get', 'identity.create', 'identity.activate', 'identity.suspend', 'identity.retire', 'identity.learn',
   'grant.add', 'grant.remove', 'backend.list', 'session.attach', 'approval.list', 'approval.decide', 'transcript.get',
   'transcript.delete', 'audit.prune', 'log.export',
   'mcp.list', 'mcp.get', 'mcp.add', 'mcp.update', 'mcp.install', 'mcp.pin', 'mcp.disable', 'mcp.remove', 'secret.list', 'secret.set', 'secret.delete',
@@ -186,18 +186,24 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
     // The health screen and diagnostics bundle: the audit chain checked now, folder sizes, core.log's newest lines redacted.
     'core.health': (p) => coreHealth({ dir, audit, redact: vault?.redact }, p),
     'session.start': async (p) => {
-      const program = p.program ?? {};
-      if (typeof program !== 'object' || Array.isArray(program)) throw new ControlError('bad_request', 'program is an object');
       if (p.attended !== undefined && typeof p.attended !== 'boolean') throw new ControlError('bad_request', 'attended is true or false');
       const runtime = p.runtime === undefined ? undefined : await localRuntime(p.runtime, p.model);
-      const s = await runner.start({
-        // No command for an identity with a backend: its manifest sets it.
-        identity: str(p.identity, 'identity'), workspace: str(p.workspace, 'workspace'), command: p.command === undefined ? undefined : str(p.command, 'command'),
-        attended: p.attended, size: p.size, ...(runtime ? { runtime } : {}),
-        program: { readonly: strings(program.readonly, 'program.readonly'), pathDirs: strings(program.pathDirs, 'program.pathDirs'), env: program.env },
-      });
+      const s = await runner.start({ ...startSpec(p), attended: p.attended, size: p.size, ...(runtime ? { runtime } : {}) });
       tap(s);
       return { id: s.id, identity: s.identity, workspace: s.workspace, startedAt: s.startedAt };
+    },
+    // A learning run (learn.js): the identity's command once, contained and enforced, with denial capture on. Answers when
+    // it ends, with draft grants the operator adds or not through grant.add; ctl asks about each. Unattended: an ask is a deny.
+    'identity.learn': async (p) => {
+      const minutes = p.minutes ?? 5;
+      if (!Number.isInteger(minutes) || minutes < 1 || minutes > 60) throw new ControlError('bad_request', 'minutes is a whole number from 1 to 60');
+      const s = await runner.start({ ...startSpec(p), attended: false, learn: true, timeoutMs: minutes * 60_000 });
+      tap(s);
+      const end = /** @type {any} */ (await s.done);
+      return {
+        session: s.id, identity: s.identity, workspace: s.workspace, reason: end.reason, exitCode: end.exitCode,
+        proposals: end.proposals ?? [], ignored: end.ignored ?? {}, truncated: end.truncated ?? false, ...(end.captureError ? { captureError: end.captureError } : {}),
+      };
     },
     'backend.list': () => runner.backends(),
     // The approval inbox: what waits for the operator, and their answer (approvals.js).
@@ -303,6 +309,17 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
       return { id: s.id, identity: s.identity, workspace: s.workspace, startedAt: s.startedAt, standingGrant: s.standingGrant };
     },
   };
+
+  /** What session.start and identity.learn share: who, where, what, and the program folders. @param {any} p */
+  function startSpec(p) {
+    const program = p.program ?? {};
+    if (typeof program !== 'object' || Array.isArray(program)) throw new ControlError('bad_request', 'program is an object');
+    return {
+      // No command for an identity with a backend: its manifest sets it.
+      identity: str(p.identity, 'identity'), workspace: str(p.workspace, 'workspace'), command: p.command === undefined ? undefined : str(p.command, 'command'),
+      program: { readonly: strings(program.readonly, 'program.readonly'), pathDirs: strings(program.pathDirs, 'program.pathDirs'), env: program.env },
+    };
+  }
 
   /** @template T @param {T | undefined} part @param {string} what @returns {T} */
   /** A runtime by id, answering now, with one of its models. @param {unknown} id @param {unknown} model */
