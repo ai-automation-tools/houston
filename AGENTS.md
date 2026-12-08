@@ -110,9 +110,14 @@ a test or a change no user can notice needs none.
 |:---|:---|
 | Install, the launcher, `settings.json`, where files and logs live | `setup.html` |
 | Registering the MCP server with an agent CLI | `claude-code.html` |
-| The browser, terminals, workspaces, palette, Files, Bookmarks, Recent, search | `features.html` |
-| The Chat tab | `chat.html` |
-| The Cron tab and Cronsole runs | `cronsole.html` |
+| The window: tray, sidebar row, menu bar, small windows, theme, links into the docs | `window.html` |
+| Home, the browser, terminals, workspaces, profiles | `home.html`, `browser.html`, `terminals.html`, `workspaces.html`, `profiles.html` |
+| The command palette and the sidebar's search box | `command-palette.html` |
+| The Settings tab and the controls page | `settings.html` |
+| The chat pane | `chat.html` |
+| Health and the diagnostics bundle; Connections | `health.html`; `connections.html` |
+| A sidebar tab: Files, Bookmarks, Recent, News, Feed, MCP, Cron, Git, Dev, Agents, Logs, Integrations | `files.html`, `bookmarks.html`, `recent.html`, `news.html`, `feed.html`, `mcp-tab.html`, `cronsole.html`, `git.html`, `dev-servers.html`, `agents.html`, `logs.html`, `integrations.html` |
+| A new part of the window or a new sidebar tab | A page of its own, a card on `features.html` and the intro page, and a topic in `src/shared/helpdocs.js` named for its `data-panel` (the site's `AGENTS.md` says how) |
 | What a page, an agent or the app's processes may do | `security-model.html` |
 | The Core running at logon, `core.log` | `core-at-logon.html` |
 | MCP tools, their arguments and the variables they read | `mcp-server.html` (and the tool list in `claude-code.html`) |
@@ -157,7 +162,7 @@ change gets `- [!]` with the reason, for Mike to install by hand.
 
 A roadmap item is done when its code is in, `npm run lint` and `npm test` pass, the docs
 it made untrue are fixed (the site's pages included, with the PR's `Docs site:` line filled
-in; see [Docs site](#docs-site)), the changelog has its line, and the item is `- [x]` with a
+in; see [Docs site](#docs-site); a new part of the window or a new sidebar tab gets a page of its own), the changelog has its line, and the item is `- [x]` with a
 dated note.
 
 ## Claude Code only
