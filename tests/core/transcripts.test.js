@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { openAudit } from '../../core/audit.js';
 import { createTranscripts, plainLines, redact } from '../../core/transcripts.js';
+import { redactEdges } from '../../core/vault.js';
 
 function setup(t, opts = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'houston-transcripts-'));
@@ -60,6 +61,38 @@ test('a transcript is redacted before write, even a secret split across chunks o
   ].join('\n'));
   assert.ok(!/sk-ant|b3Blbn|AAAABG/.test(text));
   assert.equal(s.transcripts.read('s1').text, text);
+});
+
+test('a repaint\'s piece of a secret already seen is redacted: the tail left at the top of the screen, or a row split mid-key', (t) => {
+  const s = setup(t);
+  const w = s.transcripts.open(session('s2'));
+  const key = 'sk-ant-api03-SMOKEsmokeSMOKEsmoke0123456789';
+  w.write(`C:\\ws>echo ${key}\r\n${key}\r\n`);
+  // ConPTY's repaints from the 2026-12-08 smoke run: the wrapped line's head has scrolled off,
+  // so row 1 starts with its tail; then a row that ends mid-key, and the next row holding the rest.
+  w.write(`\x1b[?25l\x1b[Hi03-SMOKEsmokeSMOKEsmoke0123456789\x1b[K\r\n${key}\x1b[K\r\n\x1b[?25h`);
+  w.write(`C:\\ws>echo sk-ant-api03-SMOKE\x1b[K\r\nsmokeSMOKEsmoke0123456789\x1b[K\r\n`);
+  // A line that shares no 8-character edge with a secret seen stays as it is.
+  w.write('dir /b shows the files\r\n');
+  w.close('stopped');
+  const text = fs.readFileSync(path.join(s.tdir, 's2.txt'), 'utf8');
+  assert.ok(!/SMOKE|smoke/.test(text), text);
+  assert.deepEqual(text.split('\n').slice(1, 7), [
+    'C:\\ws>echo [REDACTED:anthropic-key]', '[REDACTED:anthropic-key]', '[REDACTED:anthropic-key]', '[REDACTED:anthropic-key]',
+    'C:\\ws>echo [REDACTED:anthropic-key]', '[REDACTED:anthropic-key]',
+  ]);
+  assert.ok(text.includes('dir /b shows the files'));
+});
+
+test('a vault value split across rows is redacted at both edges', (t) => {
+  const value = 'vault-value-0123456789abcdef';
+  const exact = (/** @type {string} */ l, /** @type {any} */ o) => redactEdges(l.split(value).join('[REDACTED:secret:v]'), o?.edges ? [[value, '[REDACTED:secret:v]']] : []);
+  const s = setup(t, { exact });
+  const w = s.transcripts.open(session('s3'));
+  w.write(`set X=vault-value-0123\r\n456789abcdef done\r\n`);
+  w.close('stopped');
+  const text = fs.readFileSync(path.join(s.tdir, 's3.txt'), 'utf8');
+  assert.deepEqual(text.split('\n').slice(1, 3), ['set X=[REDACTED:secret:v]', '[REDACTED:secret:v] done']);
 });
 
 test('one transcript stops at its cap and says so; the session itself is not touched', (t) => {

@@ -76,6 +76,10 @@ test('redact replaces every stored value, longest first, and leaves short ones',
   // A change is seen at once.
   vault.remove('short');
   assert.equal(vault.redact(VALUE), VALUE);
+  // With edges, a piece of a value at either end goes too: a terminal row that wrapped mid-value.
+  assert.equal(vault.redact(`set X=${VALUE.slice(0, 10)}`, { edges: true }), 'set X=[REDACTED:secret:long]');
+  assert.equal(vault.redact(`${`${VALUE}-extended`.slice(-12)} done`, { edges: true }), '[REDACTED:secret:long] done');
+  assert.equal(vault.redact(`set X=${VALUE.slice(0, 10)}`), `set X=${VALUE.slice(0, 10)}`, 'only with edges');
 });
 
 test('a secret belongs to one profile: listed there, revealed only to a server there, and its name not reused in another', async (t) => {

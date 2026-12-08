@@ -408,7 +408,7 @@ button.home-open { cursor: pointer; }
 .prefs { container-type: inline-size; }
 .prefs-head { display: flex; align-items: center; gap: 12px; padding: 14px 20px 12px; border-bottom: 1px solid var(--line); }
 .prefs-head h1 { margin: 0; font-size: 18px; font-weight: 600; }
-.prefs-status { flex: 1; color: var(--ok); font-size: 12px; }
+.prefs-status { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--ok); font-size: 12px; }
 .prefs-status.bad { color: var(--bad); }
 .prefs-body { flex: 1; display: flex; min-height: 0; }
 .prefs-nav { display: flex; flex-direction: column; gap: 2px; width: 190px; flex: none; padding: 14px 10px; border-right: 1px solid var(--line); }
@@ -426,7 +426,7 @@ button.home-open { cursor: pointer; }
 .pref-error { margin: 4px 0 0; color: var(--bad); font-size: 12px; }
 .pref-error:empty { display: none; }
 .pref select { width: auto; min-width: 220px; max-width: 100%; text-overflow: ellipsis; }
-.pref-row { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+.pref-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
 .pref-row:first-of-type { margin-top: 0; }
 .pref input[type="text"] { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; outline: none; }
 .pref input[type="text"]:focus { border-color: var(--accent); }
