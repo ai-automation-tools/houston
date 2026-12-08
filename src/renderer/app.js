@@ -6,7 +6,7 @@ import { startChat } from './chat.js';
 import { TerminalPanel } from './terminal.js';
 import { createPalette } from './palette.js';
 import { createConnections } from './connections.js';
-import { defaultAction, flattenBookmarks, search } from './shared/tree.js';
+import { defaultAction, flattenBookmarks, isContainer, search } from './shared/tree.js';
 import { stepSelection, suggestAddresses } from './shared/suggest.js';
 import { docUrl, isDocUrl } from './shared/docs.js';
 import { cycleTab, pickTab, tabMenu } from './shared/session.js';
@@ -17,7 +17,7 @@ import { describeAsk, secondsLeft } from './shared/approvals.js';
 import { createPrefs } from './prefs.js';
 import { createHome } from './home.js';
 import { HEALTH_URL } from './shared/health.js';
-import { DOC_TOPICS, docsUrl, panelTopic } from './shared/helpdocs.js';
+import { DOCS_URL, DOC_TOPICS, docsUrl, panelTopic } from './shared/helpdocs.js';
 import { profileRows } from './shared/profiles.js';
 
 /** @type {any} */
@@ -397,9 +397,10 @@ function syncNavbar() {
   syncStar();
 }
 
-/** The address-bar ☆: only a web page can be bookmarked, and it shows filled when it is. */
+/** The address-bar ☆: only a web page can be bookmarked, and it shows filled when it is. Not while Settings or the bookmark manager covers the page. */
 function syncStar() {
-  const s = activeTab !== null ? tabState.get(activeTab) : null;
+  const covered = !$('prefs').hidden || !$('bmgr').hidden;
+  const s = activeTab !== null && !covered ? tabState.get(activeTab) : null;
   const url = s?.url;
   const starrable = Boolean(url) && /^https?:/i.test(url);
   star.hidden = !starrable;
@@ -644,9 +645,13 @@ api.tabs.onFound((/** @type {number} */ id, /** @type {{ active: number, total: 
   if (id === activeTab && !findForm.hidden && !findInTerminal) $('find-count').textContent = r.total ? `${r.active}/${r.total}` : '0/0';
 });
 
-// Downloads and saved pages (main/downloads.js): a note when one starts and how it ended.
+// Downloads and saved pages (main/downloads.js): a note when one starts, replaced by how it ended.
+/** @type {Map<string, HTMLElement>} */
+const downloading = new Map();
 api.downloads.onEvent((/** @type {{ state: string, name: string, file?: string, error?: string }} */ d) => {
-  if (d.state === 'started') toast(`Downloading ${d.name}…`);
+  downloading.get(d.name)?.remove();
+  downloading.delete(d.name);
+  if (d.state === 'started') downloading.set(d.name, toast(`Downloading ${d.name}…`));
   else if (d.state === 'completed' && d.file) {
     const file = d.file;
     toast(`Downloaded ${d.name}`, { label: 'Show in folder', run: () => api.downloads.show(file).catch((/** @type {unknown} */ err) => toast(errText(err))) });
@@ -869,6 +874,13 @@ function shownPanel() {
   if (!$('panel-search').hidden) return 'search';
   return /** @type {HTMLElement | null} */ (document.querySelector('.side-tabs [aria-selected="true"]'))?.dataset.panel;
 }
+/** A docs-site page, in the tab already on the docs site if there is one, as file previews share one. @param {string} url */
+async function openDocs(url) {
+  const docsTab = [...tabState].find(([, t]) => t.url?.startsWith(DOCS_URL))?.[0];
+  if (docsTab === undefined) return openUrl(url);
+  await api.tabs.activate(docsTab);
+  await api.tabs.navigate(url);
+}
 const docsOpen = $('docs-open');
 const docsTitle = () => {
   const t = panelTopic(shownPanel());
@@ -876,12 +888,12 @@ const docsTitle = () => {
 };
 docsOpen.addEventListener('pointerenter', docsTitle);
 docsOpen.addEventListener('focus', docsTitle);
-docsOpen.addEventListener('click', () => openUrl(docsUrl(panelTopic(shownPanel()))));
+docsOpen.addEventListener('click', () => openDocs(docsUrl(panelTopic(shownPanel()))));
 document.addEventListener('click', (e) => {
   const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest?.('[data-docs]'));
   if (!b?.dataset.docs) return;
   b.closest('dialog')?.close();
-  openUrl(docsUrl(b.dataset.docs));
+  openDocs(docsUrl(b.dataset.docs));
 });
 
 // ---- shortcuts and the command palette -------------------------------------------
@@ -941,6 +953,7 @@ const palette = createPalette({
   // Folders view as a listing; everything else does what a click in Files does.
   files: (q) => search(sidebar.fileIndex, q, 20).map(({ node, path }) => ({
     kind: /** @type {const} */ ('file'),
+    icon: isContainer(node) ? '📁' : undefined,
     label: node.name,
     detail: path,
     run: () => { const a = defaultAction(node); sidebar.fileAction(node, a === 'expand' ? 'view' : a); },
@@ -992,6 +1005,7 @@ function paneOpened(tab, other) {
   tab.setAttribute('aria-selected', 'true');
   tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (document.activeElement !== address) address.value = '';
+  star.hidden = true;
 }
 
 /** Back to the tab the pane covered; activating it marks it and shows its view. Or to Home. @param {HTMLElement} tab */
@@ -1081,7 +1095,7 @@ function runAction(action) {
   if (action === 'bookmark-page') bookmarkPage().catch((err) => toast(markError(err)));
   if (action === 'bookmark-manager') bookmarkManager.open();
   if (action === 'health') openUrl(HEALTH_URL);
-  if (action === 'docs' || action.startsWith('docs:')) openUrl(docsUrl(action.slice(5) || 'docs'));
+  if (action === 'docs' || action.startsWith('docs:')) openDocs(docsUrl(action.slice(5) || 'docs'));
   if (action === 'open-cronsole') openCronsole();
   if (action.startsWith('panel-')) {
     appEl.classList.remove('no-sidebar');

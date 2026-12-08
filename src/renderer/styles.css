@@ -162,6 +162,11 @@ details.fold > summary:focus-visible { outline: 1px solid var(--accent); outline
 .row:hover .acts, .row:focus-within .acts { display: flex; }
 .row .acts button { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; height: 20px; cursor: pointer; color: var(--text-2); font-size: 11px; }
 .row .acts button:hover { color: var(--text); border-color: var(--line-2); }
+/* A panel's plain buttons (Refresh, Set up in Settings, Choose a workspace…) look like Cron's, not
+   Chromium's grey; the :where keeps .row .acts and every classed button's own rules above this. */
+.panel :where(button:not([class])) { background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 5px; padding: 3px 10px; color: var(--text); cursor: pointer; }
+.panel :where(button:not([class])):hover { border-color: var(--text-3); }
+.panel :where(button:not([class])):disabled { opacity: 0.5; cursor: default; }
 .cron-tools { display: flex; flex-wrap: wrap; gap: 6px; }
 .cron-tools button { background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 5px; padding: 3px 10px; cursor: pointer; }
 .cron-tools button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
@@ -272,7 +277,8 @@ details.fold > summary:focus-visible { outline: 1px solid var(--accent); outline
 .tab.agent .title::before { content: '🤖 '; }
 .tab.loading .title::before { content: "◌ "; color: var(--accent); }
 
-#navbar { display: flex; align-items: center; gap: 4px; padding: 5px 8px; background: var(--bg); border-bottom: 1px solid var(--line); container-type: inline-size; }
+/* container-type makes #navbar a stacking context; z-index lifts the suggestion list over Home and Settings. */
+#navbar { position: relative; z-index: 30; display: flex; align-items: center; gap: 4px; padding: 5px 8px; background: var(--bg); border-bottom: 1px solid var(--line); container-type: inline-size; }
 /* A narrow navbar (a small window with the chat open) drops what has another way in: Forward is on the
    page's right-click menu with the extensions' items (and Extensions in the menu bar), and the chat pane has
    its own close button. Stop All never goes. */

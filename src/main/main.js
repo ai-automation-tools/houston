@@ -35,6 +35,7 @@ import { cleanOutput } from '../shared/output.js';
 import { Activity, activityRows } from '../shared/activity.js';
 import { menuItems } from '../shared/menu.js';
 import { rootFolders } from '../shared/tree.js';
+import { visitItem } from '../shared/recent.js';
 import { COLLECTION_PREFIX, isBrowserSource } from '../shared/bookmarks.js';
 import { bookmarkOp, bookmarks } from './bookmarks.js';
 import { isPermissionAllowed } from '../shared/permissions.js';
@@ -451,7 +452,7 @@ async function createWindow() {
     window: win,
     session: browseSession,
     send,
-    onVisit: (url, title) => send('recent:changed', store.addRecent({ type: 'url', target: url, label: title || url })),
+    onVisit: (url, title) => { const item = visitItem(url, title); if (item) send('recent:changed', store.addRecent(item)); },
     hubUrl: () => hub.url,
   });
   const terminals = new Terminals(send);

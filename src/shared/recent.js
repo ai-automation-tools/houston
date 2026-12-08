@@ -1,6 +1,8 @@
 // The Recent list: files, folders, URLs and terminal sessions, newest first. Pure;
 // the main process owns persistence (src/main/store.js).
 
+import { docIdFromUrl, isDocUrl } from './docs.js';
+
 export const RECENT_MAX = 50;
 
 /**
@@ -23,6 +25,25 @@ function normal(item) {
 
 /** Two entries are one when their type and target match; a drive path ignores case, as Windows does. @param {Omit<RecentItem, 'at'>} r */
 const key = (r) => `${r.type}\n${/^[a-z]:\\/i.test(r.target) ? r.target.toLowerCase() : r.target}`;
+
+const ICONS = { url: '🌐', file: '📄', folder: '📁', terminal: '💻', download: '⬇' };
+
+/** The icon a Recent row shows: a previewed document is a file, though it's kept as a page. @param {{ type: string, target: string }} r */
+export const recentIcon = (r) => (r.type === 'url' && isDocUrl(r.target) ? ICONS.file : ICONS[/** @type {keyof ICONS} */ (r.type)] || '•');
+
+/**
+ * A page a tab finished loading, as a Recent entry, or null if it isn't one: web and file pages,
+ * and documents previewed from the Files tree, labelled with their Hub id because their title
+ * (README.md) says too little.
+ * @param {string} url
+ * @param {string} title
+ * @returns {Omit<RecentItem, 'at'> | null}
+ */
+export function visitItem(url, title) {
+  if (/^(https?|file):/i.test(url)) return { type: 'url', target: url, label: title || url };
+  if (!isDocUrl(url)) return null;
+  try { return { type: 'url', target: url, label: docIdFromUrl(url) }; } catch { return null; }
+}
 
 /**
  * Add an item to the front, dropping any older entry with the same type and target.

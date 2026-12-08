@@ -7,6 +7,7 @@ import { failedTasks, filterTasks, grantLine, runSummary, runUrl, taskSummary } 
 import { diffAreas, gitUrl } from './shared/git.js';
 import { devUrl } from './shared/devservers.js';
 import { runLogUrl, runStateText } from './shared/runs.js';
+import { recentIcon } from './shared/recent.js';
 import { PROJECT_HUB_REPO } from './shared/settings.js';
 import { isBrowserSource } from './shared/bookmarks.js';
 import { dragRow, dropArea, editInPlace, mk, placesIn, popHead, popMenu, popRow, sourceOf } from './bookmarks.js';
@@ -20,7 +21,6 @@ const ICONS = {
   docroot: '📚', userroot: '👤', md: '📝', html: '🌐', file: '📄', image: '🖼️', pdf: '📕', config: '⚙️',
   skill: '🧩', agent: '🧠', command: '⌘', hook: '🪝', routine: '⏱️', style: '🎨',
 };
-const RECENT_ICONS = { url: '🌐', file: '📄', folder: '📁', terminal: '💻', download: '⬇' };
 const RUN_ICONS = { running: '◌', succeeded: '✓', failed: '✗', cancelled: '■' };
 
 /**
@@ -947,7 +947,7 @@ export class Sidebar {
     row.tabIndex = 0;
     row.style.paddingLeft = '10px';
     row.innerHTML = '<span class="icon"></span><span class="name"></span><span class="sub"></span>';
-    q(row, '.icon').textContent = RECENT_ICONS[r.type] || '•';
+    q(row, '.icon').textContent = recentIcon(r);
     q(row, '.name').textContent = r.label;
     q(row, '.sub').textContent = ago(r.at);
     row.title = r.target;
@@ -1840,4 +1840,5 @@ export function toast(text, action) {
   }
   stack.append(t);
   setTimeout(() => t.remove(), action ? 10_000 : 6000);
+  return t;
 }

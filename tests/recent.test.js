@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RECENT_MAX, cleanRecent, pushRecent } from '../src/shared/recent.js';
+import { RECENT_MAX, cleanRecent, pushRecent, recentIcon, visitItem } from '../src/shared/recent.js';
 
 test('pushRecent puts the newest first and de-duplicates by type and target', () => {
   let list = pushRecent([], { type: 'url', target: 'https://a.com', label: 'A' }, 1);
@@ -47,4 +47,21 @@ test('cleanRecent drops malformed entries from a hand-edited file', () => {
   ]);
   assert.equal(cleaned.length, 1);
   assert.deepEqual(cleanRecent({ not: 'a list' }), []);
+});
+
+test('visitItem keeps web, file and previewed-document pages, each document by its Hub id', () => {
+  assert.deepEqual(visitItem('https://a.com/', 'A'), { type: 'url', target: 'https://a.com/', label: 'A' });
+  assert.equal(visitItem('https://a.com/', '').label, 'https://a.com/');
+  assert.deepEqual(visitItem('acc://doc/Projects/My%20Lab/README.md', 'README.md'), { type: 'url', target: 'acc://doc/Projects/My%20Lab/README.md', label: 'Projects/My Lab/README.md' });
+  assert.equal(visitItem('acc://doc/a/%E0%A4%A', 'x'), null);
+  assert.equal(visitItem('acc://shell/index.html', 'Houston'), null);
+  assert.equal(visitItem('acc://runlog/3', 'Run'), null);
+  assert.equal(visitItem('about:blank', ''), null);
+});
+
+test('recentIcon shows a previewed document as a file', () => {
+  assert.equal(recentIcon({ type: 'url', target: 'acc://doc/a/README.md' }), '📄');
+  assert.equal(recentIcon({ type: 'url', target: 'https://a.com/' }), '🌐');
+  assert.equal(recentIcon({ type: 'terminal', target: 'D:\a' }), '💻');
+  assert.equal(recentIcon({ type: 'other', target: '' }), '•');
 });

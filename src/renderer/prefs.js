@@ -318,7 +318,7 @@ export function createPrefs({ api, onOpen, onClose, openUrl, openHome, onSaved, 
         toggle('closeToTray', 'Close to tray', 'Closing the window hides Houston to the system tray; terminals, dev servers and the MCP server keep running.'),
         choice('theme', 'Theme', [['system', 'Follow Windows'], ['light', 'Light'], ['dark', 'Dark']], 'The window, its own pages and the theme web pages are told to use.'),
         choice('tabLabels', 'Sidebar tabs', [['icons', 'Icons'], ['names', 'Names'], ['both', 'Icons and names']], "How the tab buttons across the top of the sidebar show. Tabs that don't fit go behind »."),
-        choice('menuBar', 'Menu bar', [['alt', 'Show when Alt is pressed'], ['always', 'Always show'], ['never', 'Never show']], 'File, View and Extensions across the top of the window. Their shortcuts and the command palette (Ctrl+K) work either way.'),
+        choice('menuBar', 'Menu bar', [['alt', 'Show when Alt is pressed'], ['always', 'Always show'], ['never', 'Never show']], 'The menus across the top of the window (File, Edit, View, Go, Terminal, Extensions, Help). Their shortcuts and the command palette (Ctrl+K) work either way.'),
       ]),
       section('browser', 'Browser', [
         toggle('adBlock', 'Block ads and trackers', "Ghostery's filter lists on every tab; applies at once."),

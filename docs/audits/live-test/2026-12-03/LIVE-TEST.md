@@ -11,7 +11,8 @@ Statuses: **open** · **fixed** (shipped in a batch below) · **decision** (wait
 | 1 | #1, #2, #3, #4, #6, #7 | PR #110, 2026-12-03 |
 | 2 | #5, #8 | PR #111, 2026-12-03 |
 | 3 | #9, #11, #12 | PR #112, 2026-12-03 |
-| 4 | #10, #13, #14, #15 | not yet committed |
+| 4 | #10, #13, #14, #15 | PR #113, 2026-12-03 |
+| 5 | #16 to #22 | not yet committed (session 2, 2026-12-08) |
 
 ## Findings
 
@@ -32,6 +33,14 @@ Statuses: **open** · **fixed** (shipped in a batch below) · **decision** (wait
 | 13 | Terminals | Houston starts its terminal in the home folder, not the sidebar's first folder, though a new terminal opens in the right place. | fixed |
 | 14 | Menu bar | **File**, **View**, **Extensions** didn't make sense: New Terminal under View, the tab list under File. Mike's call: lay it out like VS Code. | fixed |
 | 15 | Home | Cards sit in rows, so a short card (Workspaces) leaves a large gap above the next one (Feed). Mike's call: stack them with even spacing. | fixed |
+| 16 | Address bar | On Home (and over Settings), typing in the address bar opened the suggestion list underneath the page, so nothing showed. | fixed |
+| 17 | Recent | A file previewed from the Files tree (`acc://doc/…`) never reached Recent, though the docs say Recent lists the files you open. | fixed |
+| 18 | Sidebar | Most panels' plain buttons (Refresh, Home, Identities, Set up in Settings, Choose a workspace) were Chromium's grey default; the ones in a note were grey text on grey, near unreadable. | fixed |
+| 19 | Files, palette | The scan walked into Python virtualenvs not named `venv`/`.venv` (`f5-venv/Lib/site-packages/...`), and a folder found by the palette showed a file icon. | fixed |
+| 20 | Settings, Health | Settings › General › Menu bar still said "File, View and Extensions", and Health pointed to "View › Save diagnostics bundle", both from before #14. | fixed |
+| 21 | Bookmarks | With Settings or the bookmark manager open, the address bar was blank but ☆ stayed live and bookmarked the page underneath. | fixed |
+| 22 | Docs links | Each Docs, ?, F1 or palette **Docs:** click opened a new tab; ten clicks, ten tabs. | fixed |
+| 23 | Terminals | Narrowing the window cuts the prompt line short (`…\My-I`) and widening doesn't bring it back, until the shell draws a new prompt. | deferred |
 
 ### 1, 2. App shortcuts swallowed by a focused terminal
 
@@ -129,6 +138,51 @@ The 🧭 button (the current workspace's name, top left) opens the workspace men
 - **Fix:** the grid's rows are 1px (`grid-auto-rows: 1px` in `src/renderer/styles.css`). A `ResizeObserver` in `src/renderer/home.js` gives each card `grid-row-end: span <its height + 16>`, so it re-fits as cards load or the window resizes. The order still reads across, then down.
 - **Verified:** live, on the throwaway profile, at normal size and maximized: Scheduled runs sits 16px under Workspaces, and Feed 16px under Agents.
 
+### 16. Suggestions hidden under Home
+
+- **Repro:** on Home, type `exa` in the address bar. Nothing shows, though Recent has example.com. On a page the list shows.
+- **Cause:** `#navbar` has `container-type: inline-size`, whose layout containment makes it a stacking context at `z-index: auto`. The list's `z-index: 10` only counts inside it, and `.home` (10) and `.prefs` (20), later in `#content`, paint over it.
+- **Fix:** `#navbar` gets `position: relative; z-index: 30` (`src/renderer/styles.css`). Every other overlay is a popover or dialog in the top layer, so nothing else competes.
+- **Verified:** live, on Home: the list shows over the cards, ↓ and Enter open the pick, and the page replaces Home.
+
+### 17. Previewed files missing from Recent
+
+- **Cause:** `Tabs` reported a finished load to Recent only for `http(s):` and `file:` URLs; a file previewed from Files opens as `acc://doc/<hub id>`. Only VS Code, Explorer and default-app opens were recorded (as `file`).
+- **Fix:** `visitItem()` in `src/shared/recent.js` decides what a load adds: web and file pages by title, and `acc://doc` pages by their Hub id (`Projects/Mikes_AI_Lab/README.md`, since a title of `README.md` says little). A click reopens the preview. `recentIcon()` gives them 📄; the icon map was copied in `sidebar.js` and `home.js` and now lives there once.
+- **Verified:** tests in `tests/recent.test.js`. Live: opening a README from Files put it at the top of Recent with 📄 and its path.
+- **Not changed:** two pages with one title (example.com and example.org are both "Example Domain") still look alike in Recent; the URL is in the row's tooltip.
+
+### 18. Grey default buttons in the sidebar panels
+
+- **Cause:** only Cron's toolbar (`.cron-tools button`) and row actions (`.row .acts button`) had a style; every other classless button in a panel got Chromium's dark-scheme default (#6b6b6b), and in a note it also inherited the note's grey text (about 1.3:1).
+- **Fix:** one rule, `.panel :where(button:not([class]))`, gives them Cron's look with a hover and disabled state. Its specificity (0,1,0) beats the base `button` rule and loses to `.row .acts button`, `.cron-tools button` and any classed button.
+- **Verified:** live on Feed, Git, Agents, Logs, Integrations and News.
+
+### 19. Virtualenvs in the scan, and folders with a file icon in the palette
+
+- **Repro:** Ctrl+K, type `sets`: a folder under `Archive/AI-Voice-Cloning/tts-engine/f5-venv/Lib/site-packages/sympy` comes up, with 📄.
+- **Fix:** `site-packages` joins `SKIP_DIRS` in `src/main/projecthub/scan.mjs`, which catches a virtualenv whatever its folder's name. A palette entry can carry its own icon, and a folder found there gets 📁 (`src/renderer/palette.js`, `src/renderer/app.js`).
+- **Verified:** live: after a fresh scan (27 s, 30 MB) nothing under `site-packages` is left, and folders show 📁.
+- **Upstream:** Project Hub's own `Hub/scan.mjs` (repo `project-hub`) has the same list, and the separate Hub on port 4273 still walks into virtualenvs.
+
+### 20. Old menu names in Settings and Health
+
+Settings › General › Menu bar now says "The menus across the top of the window (File, Edit, View, Go, Terminal, Extensions, Help)" (`src/renderer/prefs.js`), and Health's intro says **Help › Save Diagnostics Bundle** (`src/shared/health.js`). The site's pages already had the new layout.
+
+### 21. ☆ over Settings and the bookmark manager
+
+- **Cause:** a pane covers the page but leaves it the active tab, so `syncStar()` kept showing its ☆, filled or not, beside an empty address bar.
+- **Fix:** `paneOpened()` hides ☆, and `syncStar()` counts the page as covered while `#prefs` or `#bmgr` shows, so a bookmark edit in the manager (`marks.on`) doesn't bring it back. Closing the pane reactivates the tab, which shows it again.
+- **Verified:** live: ☆ on a page, gone with the manager and Settings open, back after × and Esc.
+
+### 22. Every docs link opened a new tab
+
+`openDocs()` in `src/renderer/app.js` navigates the tab already on `DOCS_URL` if there is one, as file previews share one tab; Help › Houston Docs, the sidebar's **Docs**, every **?** and the palette's **Docs:** entries go through it. Verified live: F1, three sidebar Docs clicks and Settings' **?** left one docs tab, on the last page asked for. Every topic's link was also checked to land on its section (Files, Bookmarks, Cron, Git, Dev, Agents, Logs, Integrations, News, Feed, MCP, Recent).
+
+### 23. The prompt is cut when the terminal narrows (deferred)
+
+xterm doesn't reflow the cursor's line on resize (`reflowCursorLine` defaults to false, "because shells usually handle this themselves"), and PSReadLine doesn't redraw its prompt, so the part past the new width is lost; Enter draws a whole one. Turning on `reflowCursorLine`, or passing `windowsPty: { backend: 'conpty', buildNumber }` as VS Code does, is the thing to try, with a check that a running TUI (vim, an agent CLI) doesn't garble.
+
 ## Not app bugs (found on the way)
 
 - **`mike_desktop` 45 commits behind main.** Since 2026-11-27 22:00, every run of the daily `Update All Repos` sync had failed on Houston, with conflicts in `AGENTS.md`, `docs/CHANGELOG.md` and `src/demo/harness.js`. PR #77 had been squash-merged, later PRs touched the same lines before the sync ran, and no push ever recreated the deleted remote branch. Resolved by merging `origin/main` (`3ba0b94`). Squash merges can cause it again. Two fixes are still open: merge `mike_desktop` PRs with a merge commit, or make `Sync-Repos.ps1` reset a branch whose content is all on main.
@@ -141,12 +195,13 @@ The 🧭 button (the current workspace's name, top left) opens the workspace men
 | Terminals: open, toggle, shortcuts, start folder | yes | #1, #4, #5, #6 |
 | Stop All | hotkey path only | #2; button and tray not pressed (shares the real Core) |
 | Menu bar, Settings › General and Startup | yes | #3, #6, #7 |
-| Browser tabs, address bar, downloads | | |
-| Sidebar: Files, Bookmarks, Recent | | |
-| Sidebar: Git, Dev, Cron, News | | |
-| Agents, Integrations, Logs, approvals | | |
-| Workspaces | | |
-| Command palette | | |
-| Chat pane | | |
-| Settings, Health, Connections | | |
+| Browser tabs, address bar, downloads | yes | #16; navigate, suggestions, back and forward, new, close, reopen, next and previous tab, zoom, find, a download into Downloads |
+| Sidebar: Files, Bookmarks, Recent | yes | #17, #19, #21; tree, previews and their links (inside and outside the project), ☆ add, rename and move, manager and its search |
+| Sidebar: Git, Dev, Cron, News | looked at | #18; no workspace folder, so Git and Dev showed their empty state |
+| Agents, Integrations, Logs, approvals | looked at | #18; nothing pressed (shares the real Core) |
+| Workspaces | partly | #9, #11, #12 in session 1 |
+| Command palette | yes | #19 |
+| Chat pane | opens | no API key in the test profile |
+| Settings, Health, Connections | yes | #20; every Settings section, terminal font and cursor applied live and saved |
+| Docs links | yes | #22 |
 | Start page, new tab | yes | #8, now Home |
