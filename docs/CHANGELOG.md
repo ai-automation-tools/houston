@@ -15,6 +15,8 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
+- **Smoke checks the right-click menus** (2026-12-08). *UI/UX audit.* In a smoke run, every context menu records its items instead of drawing a native menu nothing could click. A new check right-clicks the terminal (its Paste item previews a two-line clipboard and pastes nothing until picked), a tab, a Bookmarks row, a Recent row and the address bar, and checks what each offers. The smoke profile is seeded with one bookmark for it.
+
 - **`Start-Houston.ps1`** (2026-12-08). *Code health.* The launcher that starts Houston with no console window is now `scripts\Start-Houston.ps1`. `Start-AICommandCenter.ps1` stays as a one-line shim that runs it with the same arguments, so existing shortcuts and tasks keep working.
 
 - **Cron tab: filter by platform** (2026-12-08). *UI/UX audit.* A select beside **Failed** keeps the tasks on one platform (Windows Task Scheduler, Claude Code, n8n and the rest Cronsole reports), named as Cronsole names them. It lists only the platforms your tasks run on and combines with the name filter, Docs and Failed.

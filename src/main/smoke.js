@@ -33,6 +33,9 @@ import { savePage } from './downloads.js';
  * @param {Electron.Session} browseSession
  * @param {(() => Promise<string>) | null} [saveDiagnostics] Help › Save Diagnostics Bundle, without the Explorer window
  */
+/** What each context menu would have shown during a smoke run, in order: main.js's showMenu records them instead of drawing them. @type {string[][]} */
+export const smokeMenus = [];
+
 export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics = null) {
   const live = process.env.ACC_SMOKE_LIVE === '1';
   /** @type {{ name: string, result: 'pass' | 'fail' | 'skip' | 'warn', detail?: string }[]} */
@@ -781,6 +784,48 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       check('typing in the address bar suggests Recent pages; the arrow highlights one and Escape closes the list',
         sug.shown && sug.urls.some((/** @type {string} */ u) => /^https:\/\/example\.com/.test(u)) && sug.active === sug.urls[0] && sug.described === 'sug-0' && sug.closed, sug);
     }
+    // Right-click menus: each surface's menu, as recorded instead of drawn. The terminal reads two
+    // lines from the clipboard (stubbed in the page, so the system clipboard is left alone): its menu
+    // names them and pastes nothing, since nothing is picked.
+    smokeMenus.length = 0;
+    const menuRun = await wc.executeJavaScript(`(async () => {
+      const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+      const right = async (el, shiftKey = false) => { el?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, shiftKey })); await pause(500); return Boolean(el); };
+      Object.defineProperty(navigator.clipboard, 'readText', { configurable: true, value: async () => 'Write-Output smoke-paste-1\\nWrite-Output smoke-paste-2' });
+      const rowNamed = (host, name) => [...document.querySelectorAll(host + ' .row')].find((r) => r.querySelector('.name')?.textContent === name);
+      // Shift: the menu whatever Settings › Terminal says a plain right-click does.
+      const pane = document.querySelector('#term-host .term-pane:not([hidden])');
+      const got = { terminal: await right(pane, true) };
+      got.pasted = /smoke-paste/.test(pane?.querySelector('.xterm-rows')?.textContent ?? '');
+      delete navigator.clipboard.readText;
+      got.tab = await right(document.querySelector('#tab-list .tab[data-id]:not(.pinned)'));
+      document.querySelector('.side-tabs [data-panel="bookmarks"]').click();
+      for (let i = 0; i < 30 && !rowNamed('#bookmark-tree', 'Smoke mark'); i++) await pause(100);
+      got.bookmark = await right(rowNamed('#bookmark-tree', 'Smoke mark'));
+      document.querySelector('.side-tabs [data-panel="recent"]').click();
+      await pause(200);
+      got.recent = await right([...document.querySelectorAll('#panel-recent .row')].find((r) => /^https:\\/\\/example\\.com/.test(r.title)));
+      const box = document.getElementById('address').getBoundingClientRect();
+      return { got, address: { x: Math.round(box.left + 20), y: Math.round(box.top + box.height / 2) } };
+    })()`);
+    // The address bar's menu is the shell's own edit menu, which only a real right-click opens.
+    const at = menuRun.address;
+    wc.focus();
+    wc.sendInputEvent({ type: 'mouseDown', x: at.x, y: at.y, button: 'right', clickCount: 1 });
+    wc.sendInputEvent({ type: 'mouseUp', x: at.x, y: at.y, button: 'right', clickCount: 1 });
+    await wait(600);
+    const menus = { ...menuRun.got, shown: smokeMenus.map((m) => [...m]) };
+    const [termMenu, tabMenuShown, markMenuShown, recentMenu, editMenu] = menus.shown;
+    const plain = (/** @type {string[] | undefined} */ m) => (m ?? []).map((l) => l.replace(/ \(off\)$/, ''));
+    console.log(`[smoke] menus=${JSON.stringify(menus)}`);
+    check("right-click menus: the terminal's previews a two-line paste and pastes nothing unpicked; a tab's, a Bookmarks row's, a Recent row's and the address bar's edit menu",
+      menus.terminal && menus.tab && menus.bookmark && menus.recent && !menus.pasted && menus.shown.length === 5
+        && termMenu?.[0] === 'Paste 2 lines: Write-Output smoke-paste-1' && termMenu.includes('Select all')
+        && ['Reload', 'Duplicate', 'Copy address', 'Close'].every((l) => tabMenuShown?.includes(l))
+        && ['Open in new tab', 'Copy address', 'Rename…', 'Delete'].every((l) => markMenuShown?.includes(l))
+        && ['Open in new tab', 'Copy address'].every((l) => recentMenu?.includes(l))
+        && plain(editMenu).join() === 'cut,copy,paste,-,selectAll', menus);
+
     // Terminal search: with a terminal focused, Ctrl+F searches its buffer instead of the page.
     await wc.executeJavaScript(`document.querySelector('#term-host .term-pane:not([hidden]) textarea')?.focus()`);
     wc.send('shortcut', 'find');
