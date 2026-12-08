@@ -14,7 +14,7 @@ Statuses: **open** · **fixed** (shipped in a batch below) · **decision** (wait
 | 4 | #10, #13, #14, #15 | PR #113, 2026-12-03 |
 | 5 | #16 to #22 | PR #126, 2026-12-08 |
 | 6 | #24 to #27 | PR #127, 2026-12-08 |
-| 7 | #23 | PR pending |
+| 7 | #23 | PR #128, 2026-12-08 |
 
 ## Findings
 
