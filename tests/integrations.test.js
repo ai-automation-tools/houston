@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backendRows, secretRows, serverName, serverRows, standingId, standingRows, toolsHashArg, memoryDecision, memoryId, memoryRows, runtimeRows } from '../src/shared/integrations.js';
+import { backendRows, secretName, secretRows, serverName, serverRows, standingId, standingRows, toolsHashArg, memoryDecision, memoryId, memoryRows, runtimeRows } from '../src/shared/integrations.js';
 
 const tools = [{ name: 'echo', description: 'Echo it.\nSecond line.' }, { name: 'env' }];
 /** @param {object} o */
@@ -22,19 +22,19 @@ test('serverRows: decisions first, the command always shown, tools listed when a
   ]));
   assert.deepEqual(rows.map((r) => r.name), ['changed', 'read', 'new', 'app', 'zed', 'cron', 'off']);
   const by = Object.fromEntries(rows.map((r) => [r.name, r]));
-  assert.deepEqual(acts(by.new), ['install']);
+  assert.deepEqual(acts(by.new), ['install', 'remove']);
   assert.equal(by.new.actions[0].label, 'Install');
   assert.equal(by.new.runs, 'node stub.js', 'the full command, before it ever runs');
-  assert.deepEqual(acts(by.read), ['pin', 'install', 'disable']);
+  assert.deepEqual(acts(by.read), ['pin', 'install', 'disable', 'remove']);
   assert.equal(by.read.actions[0].label, 'Pin 2 tools');
   assert.equal(by.read.showTools, true);
-  assert.deepEqual(acts(by.changed), ['pin', 'disable']);
+  assert.deepEqual(acts(by.changed), ['pin', 'disable', 'remove']);
   assert.match(by.changed.sub, /refused until then/);
-  assert.deepEqual(acts(by.zed), ['install', 'disable']);
+  assert.deepEqual(acts(by.zed), ['install', 'disable', 'remove']);
   assert.equal(by.zed.actions[0].label, 'Read again');
   assert.equal(by.zed.showTools, false);
-  assert.deepEqual([acts(by.off), by.off.actions[0].label], [['pin', 'install'], 'Enable']);
-  assert.deepEqual(acts(by.cron), ['install'], 'disabled before it was ever read: nothing to enable');
+  assert.deepEqual([acts(by.off), by.off.actions[0].label], [['pin', 'install', 'remove'], 'Enable']);
+  assert.deepEqual(acts(by.cron), ['install', 'remove'], 'disabled before it was ever read: nothing to enable');
   assert.deepEqual([by.app.where, by.app.runs, by.app.env], ['http · unconfined', 'http://127.0.0.1:5000/mcp', ['Authorization = Bearer secret:app']]);
   assert.equal(by.cron.where, 'host · unconfined');
   assert.equal(by.zed.where, 'contained');
@@ -68,8 +68,8 @@ test('standingRows: ones that won\'t run first, Pause or Resume, revoked left ou
   const rows = standingRows([g({ id: 'zz' }), g({ id: 'paused', status: 'paused' }), g({ id: 'gone', status: 'revoked' }), g({ id: 'old', expiresAt: '2026-11-01T00:00:00Z' }), g({ id: 'live', running: 's1' }), g({ id: 'moved', grantsChanged: true })], now);
   assert.deepEqual(rows.map((r) => r.id), ['moved', 'old', 'paused', 'live', 'zz']);
   const by = Object.fromEntries(rows.map((r) => [r.id, r]));
-  assert.deepEqual(by.paused.actions.map((a) => a.act), ['resume']);
-  assert.deepEqual(by.zz.actions.map((a) => a.act), ['pause']);
+  assert.deepEqual(by.paused.actions.map((a) => a.act), ['resume', 'revoke']);
+  assert.deepEqual(by.zz.actions.map((a) => a.act), ['pause', 'revoke']);
   assert.equal(by.zz.sub, 'local:n · up to 30 min');
   assert.match(by.live.sub, /running now/);
   assert.equal(by.old.sub, 'expired');
@@ -108,4 +108,9 @@ test('a standing grant of a broad-access identity is marked unconfined', () => {
   const [r] = standingRows([{ id: 'wide', identity: 'local:wide', workspace: 'D:\w', command: 'x', maxMinutes: 5, expiresAt: '2099-01-01T00:00:00Z', status: 'active', grantsChanged: false, lastRunAt: null, running: null, containment: 'unconfined' }], Date.parse('2026-11-13T00:00:00Z'));
   assert.match(r.sub, /^⚠ unconfined · local:wide/);
   assert.match(r.title, /broad-access identity, outside any container/);
+});
+
+test('secretName takes a vault name and refuses anything else', () => {
+  assert.equal(secretName('houston-mcp'), 'houston-mcp');
+  for (const bad of ['', 'Has Caps', '../x', 'a'.repeat(64), 5, null]) assert.throws(() => secretName(bad), /secret name/);
 });

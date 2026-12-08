@@ -36,7 +36,7 @@ export const METHODS = [
   'identity.list', 'identity.get', 'identity.create', 'identity.activate', 'identity.suspend', 'identity.retire',
   'grant.add', 'grant.remove', 'backend.list', 'session.attach', 'approval.list', 'approval.decide', 'transcript.get',
   'transcript.delete', 'audit.prune', 'log.export',
-  'mcp.list', 'mcp.get', 'mcp.add', 'mcp.update', 'mcp.install', 'mcp.pin', 'mcp.disable', 'secret.list', 'secret.set', 'secret.delete',
+  'mcp.list', 'mcp.get', 'mcp.add', 'mcp.update', 'mcp.install', 'mcp.pin', 'mcp.disable', 'mcp.remove', 'secret.list', 'secret.set', 'secret.delete',
   'standing.list', 'standing.get', 'standing.create', 'standing.update', 'standing.pause', 'standing.resume', 'standing.revoke', 'standing.run',
 ];
 const MAX_LINE = 1024 * 1024;
@@ -283,6 +283,7 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
     'mcp.install': (p) => need(gateway, 'gateway').install(p.name),
     'mcp.pin': (p) => need(gateway, 'gateway').pin(p.name, p.hash),
     'mcp.disable': (p) => need(gateway, 'gateway').disable(p.name),
+    'mcp.remove': (p) => need(gateway, 'gateway').remove(p.name),
     // The vault (vault.js): names and dates out, values only in. There is no secret.get.
     'secret.list': (p) => need(vault, 'vault').list(p.profile),
     'secret.set': (p) => need(vault, 'vault').set(p.name, p.value, undefined, p.profile),
