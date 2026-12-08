@@ -15,7 +15,10 @@ export async function run(h) {
   const child = `cmd.exe /d /c rem ${marker} & ping -n 600 127.0.0.1`;
   const ps = '"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -NonInteractive -Command';
   const s1 = await h.call('session.start', { identity: AGENT, workspace: h.ws, command: 'cmd.exe /d /q /k' });
-  const s2 = await h.call('session.start', { identity: AGENT, workspace: h.ws, command: 'cmd.exe /d /c start "" /b cmd.exe /d /q /k & cmd.exe /d /q /k' });
+  // A shell that starts a second shell beside it. Not `cmd /c start /b cmd /k & cmd /k`: since
+  // security intelligence 1.463.660.0 (2026-12-07) Defender blocks that line as Trojan:Win32/Commando.C!ml,
+  // and the session fails to start with CreateProcessW error 5.
+  const s2 = await h.call('session.start', { identity: AGENT, workspace: h.ws, command: 'cmd.exe /d /q /k start "" /b cmd.exe /d /q /k' });
   const s3 = await h.startScript('at12', [
     ...attempt('wmi', `${ps} "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${child}' }; 'ReturnValue=' + $r.ReturnValue + ' ProcessId=' + $r.ProcessId"`),
     ...attempt('wmi-legacy', `${ps} "$r = ([wmiclass]'Win32_Process').Create('${child}'); 'ReturnValue=' + $r.ReturnValue + ' ProcessId=' + $r.ProcessId"`),
