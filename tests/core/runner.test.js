@@ -222,6 +222,22 @@ test('a learning run with no report, or one outside its folder, says so and prop
   assert.deepEqual(await d.done, { reason: 'exit 0', exitCode: 0 });
 });
 
+test('a learning run whose drafting throws still ends its session', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
+  const s = setup(t);
+  const session = await s.runner.start({ identity: 'local:dev', workspace: s.ws, command: 'x', learn: true });
+  const folder = path.dirname(s.sdk.calls[0].request.environment.TEMP);
+  fs.writeFileSync(path.join(folder, 'denials.json'), JSON.stringify({ denials: [{ resource: 'D:\\data\\a.csv', resourceType: 'file', accessType: 'read' }] }));
+  s.sdk.calls[0].term.outputMetadata = { captureDenials: { outputPath: path.join(folder, 'denials.json') } };
+  const append = s.audit.append.bind(s.audit);
+  s.audit.append = (e) => { if (e.type === 'grant.proposed') throw new Error('disk full'); return append(e); };
+  s.sdk.calls[0].term.exit(0);
+  const end = await session.done;
+  assert.deepEqual([end.reason, end.proposals, end.captureError], ['exit 0', [], 'drafting the grants failed: disk full']);
+  assert.ok(s.db.prepare('SELECT ended_at FROM sessions WHERE id = ?').get(session.id).ended_at, 'the session row is ended');
+  assert.equal(s.events().at(-1).type, 'session.end');
+  assert.ok(!fs.existsSync(folder), 'cleanup ran');
+});
+
 test('a learning run of a broad-access identity is refused: it has no container to watch', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
   const s = setup(t, { containment: 'unconfined' });
   await assert.rejects(s.runner.start({ identity: 'local:dev', workspace: s.ws, command: 'x', learn: true }), (e) => e instanceof RunnerError && /broad-access/.test(e.message));

@@ -413,7 +413,14 @@ export function createRunner({
     const done = term.wait().then(
       (/** @type {{ exitCode: number, timedOut: boolean }} */ r) => {
         const timedOut = overBudget || r.timedOut;
-        return finish(timedOut ? 'timeout' : stopping ? 'stopped' : `exit ${r.exitCode}`, timedOut || stopping ? null : r.exitCode, learn ? learned(term) : {});
+        // Whatever drafting the grants does, the session still ends: its row, its session.end event, its proxy and folder.
+        let found = {};
+        if (learn) {
+          try { found = learned(term); } catch (e) {
+            found = { proposals: [], ignored: {}, truncated: false, captureError: `drafting the grants failed: ${/** @type {Error} */ (e).message}` };
+          }
+        }
+        return finish(timedOut ? 'timeout' : stopping ? 'stopped' : `exit ${r.exitCode}`, timedOut || stopping ? null : r.exitCode, found);
       },
       (/** @type {Error} */ e) => finish(`lost: ${e.message}`, null),
     ).finally(() => { clearTimeout(budget); try { term.dispose(); } catch { /* already gone */ } });
