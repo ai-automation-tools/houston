@@ -15,6 +15,8 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
+- **`Start-Houston.ps1`** (2026-12-08). *Code health.* The launcher that starts Houston with no console window is now `scripts\Start-Houston.ps1`. `Start-AICommandCenter.ps1` stays as a one-line shim that runs it with the same arguments, so existing shortcuts and tasks keep working.
+
 - **Cron tab: filter by platform** (2026-12-08). *UI/UX audit.* A select beside **Failed** keeps the tasks on one platform (Windows Task Scheduler, Claude Code, n8n and the rest Cronsole reports), named as Cronsole names them. It lists only the platforms your tasks run on and combines with the name filter, Docs and Failed.
 
 - **Integrations: a tool shown whole** (2026-12-08). *UI/UX audit.* A tool's row clips its description; a click or Enter now opens it whole with its input schema, as text. The Core's `mcp.list` includes each tool's `inputSchema` (restart the Core to get it). A pinned server's tools are listed in a fold too, closed until you click the server's row.
