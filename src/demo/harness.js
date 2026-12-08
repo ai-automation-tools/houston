@@ -325,8 +325,11 @@ export function demoHarness({ now, emit, openTerminal, fallback, approvalAfterMs
       },
       pin: async (/** @type {unknown} */ name) => { const s = server(name); s.state = 'pinned'; s.pinnedHash = s.toolsHash; return true; },
       disable: async (/** @type {unknown} */ name) => { server(name).state = 'disabled'; return true; },
+      remove: async (/** @type {unknown} */ name) => { servers.splice(servers.indexOf(server(name)), 1); return true; },
+      deleteSecret: async (/** @type {unknown} */ name) => { const i = SECRETS.findIndex((s) => s.name === name); if (i >= 0) SECRETS.splice(i, 1); return true; },
       pauseGrant: async (/** @type {unknown} */ id) => { grantFor(id).status = 'paused'; return true; },
       resumeGrant: async (/** @type {unknown} */ id) => { grantFor(id).status = 'active'; return true; },
+      revokeGrant: async (/** @type {unknown} */ id) => { grantFor(id).status = 'revoked'; return true; },
       reviewMemory: async (/** @type {unknown} */ id, /** @type {unknown} */ decision) => {
         const m = memory.find((x) => x.id === id);
         if (m) m.state = decision === 'approve' ? 'approved' : 'rejected';

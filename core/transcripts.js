@@ -7,6 +7,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { redactEdges } from './vault.js';
 
 /** One cap for transcripts and the audit log together (harness-requirements.md, Logs). */
 export const LOG_CAP = 5 * 1024 ** 3;
@@ -15,6 +16,8 @@ export const SESSION_CAP = 100 * 1024 ** 2;
 // whole. Past this much, it's written anyway.
 const HOLD_MAX = 16 * 1024;
 const OPERATOR_TAIL = 1024 * 1024;
+/** How many secrets a session's transcript remembers to catch their wrapped pieces. */
+const SEEN_MAX = 200;
 
 /** @type {[string, RegExp, (m: string, ...g: string[]) => string][]} */
 const SECRETS = [
@@ -36,11 +39,18 @@ const PEM_END = /-----END [A-Z0-9 ]*PRIVATE KEY-----/;
  * One line with every secret it holds replaced by a marker.
  * ponytail: patterns for well-known key formats and NAME=value; a secret with no telltale shape
  * gets through by shape; `exact` (the vault's redact) replaces every stored vault value too.
+ * A secret wrapped before it was ever seen whole still splits past the patterns.
  * @param {string} line
+ * @param {Map<string, string>} [seen] gets each secret found, with its marker, for redactEdges on later lines
  */
-export function redact(line) {
+export function redact(line, seen) {
   let out = line;
-  for (const [, re, to] of SECRETS) out = out.replace(re, /** @type {any} */ (to));
+  for (const [kind, re, to] of SECRETS) {
+    out = out.replace(re, /** @type {any} */ ((/** @type {string} */ m, /** @type {string[]} */ ...g) => {
+      if (seen && seen.size < SEEN_MAX) seen.set(m, `[REDACTED:${kind}]`);
+      return /** @type {any} */ (to)(m, ...g);
+    }));
+  }
   return out;
 }
 
@@ -91,7 +101,7 @@ const ID = /^[A-Za-z0-9-]{1,64}$/;
  *   audit: { append: (e: object) => unknown },
  *   capBytes?: number,
  *   sessionCapBytes?: number,
- *   exact?: (line: string) => string,
+ *   exact?: (line: string, opts?: { edges?: boolean }) => string,
  *   reserve?: () => number,
  * }} opts
  *   exact: the vault's redaction of its own stored values (vault.js), run after the shapes
@@ -179,6 +189,10 @@ export function createTranscripts({ dir, audit, capBytes = LOG_CAP, sessionCapBy
       let pem = false;
       let full = false;
       let closed = false;
+      /** The secrets this session has shown, so a repaint's piece of one is caught too. @type {Map<string, string>} */
+      const seen = new Map();
+      /** @param {string} line */
+      const clean = (line) => exact(redactEdges(redact(line, seen), seen), { edges: true });
       /** @param {string[]} lines */
       const put = (lines) => {
         if (full) return;
@@ -186,8 +200,8 @@ export function createTranscripts({ dir, audit, capBytes = LOG_CAP, sessionCapBy
         for (const line of lines) {
           // A private key block is one marker, however many lines and chunks it spans.
           if (pem) { if (PEM_END.test(line)) pem = false; continue; }
-          if (PEM_BEGIN.test(line)) { out.push(exact(redact(line.replace(/-----BEGIN[\s\S]*/, ''))) + '[REDACTED:private-key]'); pem = !PEM_END.test(line); continue; }
-          out.push(exact(redact(line)));
+          if (PEM_BEGIN.test(line)) { out.push(clean(line.replace(/-----BEGIN[\s\S]*/, '')) + '[REDACTED:private-key]'); pem = !PEM_END.test(line); continue; }
+          out.push(clean(line));
         }
         if (!out.length) return;
         let text = out.join('\n') + '\n';

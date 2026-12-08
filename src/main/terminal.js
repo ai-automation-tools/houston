@@ -3,11 +3,12 @@
 // executable and arguments are fixed, so no message from a page can start a shell
 // with chosen arguments (the rule from the Project Control Center's ADR-004).
 
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import pty from 'node-pty';
-import { pickShell, runShell, shellProfiles } from '../shared/shells.js';
+import { parseWslList, pickShell, runShell, shellProfiles } from '../shared/shells.js';
 import { appendOutput } from '../shared/output.js';
 import { RUN_SCRIPT } from '../shared/runs.js';
 import { childEnv } from './env.js';
@@ -20,6 +21,14 @@ const PTY_DRAIN_MS = 1500;
 let lastEnd = 0;
 /** How long until every ended terminal's output thread has stopped; wait this long before exiting. */
 export const ptyDrainMs = () => Math.max(0, lastEnd + PTY_DRAIN_MS - Date.now());
+
+/** @returns {Promise<string[]>} the installed WSL distributions; none off Windows, without WSL, or on any error */
+function wslDistros() {
+  if (process.platform !== 'win32') return Promise.resolve([]);
+  return new Promise((resolve) => {
+    execFile('wsl.exe', ['-l', '-q'], { encoding: 'buffer', timeout: 5000, windowsHide: true }, (err, out) => resolve(err ? [] : parseWslList(out)));
+  });
+}
 
 /** @param {unknown} dir */
 function safeCwd(dir) {
@@ -51,13 +60,21 @@ export class Terminals {
     this.nextId = 1;
     /** @type {Record<string, string>} set once the MCP server is up: ACC_MCP_URL and ACC_MCP_TOKEN */
     this.env = {};
-    this.profiles = shellProfiles(process.env, (f) => fs.existsSync(f));
+    /** @type {string[]} */
+    this.distros = [];
+    this.profiles = this.scan();
     this.shell = this.profiles[0].file;
+    /** Settles once the WSL distributions are in the list; app:info waits for it. */
+    this.ready = wslDistros().then((d) => { this.distros = d; this.profiles = this.scan(); });
+  }
+
+  scan() {
+    return shellProfiles(process.env, (f) => fs.existsSync(f), this.distros);
   }
 
   /** Look for the shells again, so one installed since the app started shows up without a restart. */
   rescanShells() {
-    this.profiles = shellProfiles(process.env, (f) => fs.existsSync(f));
+    this.profiles = this.scan();
     return this.list();
   }
 
@@ -92,7 +109,7 @@ export class Terminals {
     p.onData((data) => this.data(id, data));
     p.onExit(({ exitCode }) => this.exited(id, exitCode));
     this.sessions.set(id, p);
-    const info = { id, cwd, shell: path.basename(profile.file), profile: profile.id, powershell: profile.powershell, ws: opts.ws || '', run };
+    const info = { id, cwd, shell: profile.distro || path.basename(profile.file), profile: profile.id, powershell: profile.powershell, ws: opts.ws || '', run };
     this.meta.set(id, { ...info, exited: false, auto: Boolean(opts.auto) });
     this.output.set(id, '');
     return info;

@@ -1,6 +1,6 @@
 // The Integrations tab's logic: the Core's MCP server registrations, vault secret names and agent
 // backends, shaped for the window. The Core decides; this says what each row shows and which of
-// install, pin and disable it offers. No Node imports: the browser demo loads it too.
+// install, pin, disable and remove it offers. No Node imports: the browser demo loads it too.
 //
 // The window names a server (and, to pin, the hash of the list it showed) and nothing else.
 // Registering a server and setting a secret stay with `npm run ctl`: no command line or secret
@@ -13,7 +13,7 @@ const NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/;
  * @typedef {{ name: string, description?: string }} Tool
  * @typedef {{ name: string, identity: string, transport: 'container' | 'host' | 'http', command: string | null, url?: string,
  *   env: Record<string, string>, pathDirs: string[], state: string, tools: Tool[] | null, toolsHash: string | null, pinnedHash: string | null }} Server
- * @typedef {'install' | 'pin' | 'disable'} Act
+ * @typedef {'install' | 'pin' | 'disable' | 'remove'} Act
  * @typedef {{ act: Act, label: string, title: string }} Action
  * @typedef {{ name: string, state: string, tone: 'ready' | 'idle' | 'exited', icon: string, where: string, sub: string,
  *   runs: string, env: string[], tools: Tool[], showTools: boolean, hash: string | null, actions: Action[] }} ServerRow
@@ -22,6 +22,12 @@ const NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 /** @param {unknown} name the renderer's; must be a server name */
 export function serverName(name) {
   if (typeof name !== 'string' || !NAME.test(name)) throw new Error('That is not an MCP server name.');
+  return name;
+}
+
+/** A vault secret's name, as core/vault.js NAME. @param {unknown} name the renderer's */
+export function secretName(name) {
+  if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,62}$/.test(name)) throw new Error('That is not a secret name.');
   return name;
 }
 
@@ -49,13 +55,15 @@ export function serverRows(servers) {
         title: http ? `Connect to ${s.url} and read its tools` : `Run it once ${s.transport === 'host' ? 'on the host' : 'in its container'}, as ${s.identity}, and read its tools` };
       const pin = { act: /** @type {Act} */ ('pin'), label: s.state === 'disabled' ? 'Enable' : `Pin ${tools}`, title: `Serve these ${tools} to sessions whose identities are granted them` };
       const off = { act: /** @type {Act} */ ('disable'), label: 'Disable', title: 'No session gets its tools; calls are refused at once' };
+      const remove = { act: /** @type {Act} */ ('remove'), label: 'Remove',
+        title: `Take it off the list: calls are refused, its grants go and its identity is suspended. Registered again, it starts fresh${s.name === 'houston' ? "; Houston registers its own again at its next start" : ''}` };
       const by = /** @type {Record<string, { sub: string, tone: ServerRow['tone'], icon: string, actions: Action[] }>} */ ({
-        discovered: { sub: 'registered: Install runs it once to read its tools', tone: 'idle', icon: '○', actions: [read] },
-        installed: { sub: `${tools} read: pin them to serve sessions`, tone: 'idle', icon: '◐', actions: [pin, read, off] },
-        pinned: { sub: `${tools} served`, tone: 'ready', icon: '●', actions: [read, off] },
-        needs_review: { sub: `its tools changed (${tools} now): review them and pin again; calls are refused until then`, tone: 'exited', icon: '⚠', actions: [pin, off] },
-        disabled: { sub: 'disabled', tone: 'exited', icon: '■', actions: s.toolsHash ? [pin, read] : [read] },
-      })[s.state] ?? { sub: s.state, tone: 'exited', icon: '?', actions: [] };
+        discovered: { sub: 'registered: Install runs it once to read its tools', tone: 'idle', icon: '○', actions: [read, remove] },
+        installed: { sub: `${tools} read: pin them to serve sessions`, tone: 'idle', icon: '◐', actions: [pin, read, off, remove] },
+        pinned: { sub: `${tools} served`, tone: 'ready', icon: '●', actions: [read, off, remove] },
+        needs_review: { sub: `its tools changed (${tools} now): review them and pin again; calls are refused until then`, tone: 'exited', icon: '⚠', actions: [pin, off, remove] },
+        disabled: { sub: 'disabled', tone: 'exited', icon: '■', actions: s.toolsHash ? [pin, read, remove] : [read, remove] },
+      })[s.state] ?? { sub: s.state, tone: 'exited', icon: '?', actions: [remove] };
       return {
         name: s.name, state: s.state, tone: by.tone, icon: by.icon, sub: by.sub, actions: by.actions,
         where: http ? 'http · unconfined' : s.transport === 'host' ? 'host · unconfined' : 'contained',
@@ -145,8 +153,8 @@ export function standingId(id) {
 
 /**
  * One row per standing grant (H4), ones that won't run first: who it runs as, for how long, until when,
- * and Pause or Resume. Stop All pauses them all, so Resume is how a scheduled run comes back. Revoked
- * ones are left out; making and approving one stays with ctl.
+ * and Pause or Resume, and Revoke. Stop All pauses them all, so Resume is how a scheduled run comes back.
+ * Revoked ones are left out; making and approving one stays with ctl.
  * @param {{ id: string, identity: string, workspace: string, command: string, maxMinutes: number, expiresAt: string, status: string,
  *   grantsChanged: boolean, lastRunAt: string | null, running: string | null, containment?: string }[]} list standing.list's answer
  * @param {number} now ms since the epoch
@@ -164,9 +172,10 @@ export function standingRows(list, now) {
         sub: problem || `${s.containment === 'unconfined' ? '⚠ unconfined · ' : ''}${s.identity} · up to ${s.maxMinutes} min${s.running ? ' · running now' : ''}`,
         title: [`${s.id}: runs ${s.identity}, unattended, in ${s.workspace}${s.containment === 'unconfined' ? ', unconfined: a broad-access identity, outside any container' : ''}`, s.command, `Budget ${s.maxMinutes} min; expires ${new Date(s.expiresAt).toLocaleString()}`,
           s.lastRunAt ? `Last run ${new Date(s.lastRunAt).toLocaleString()}` : 'Not run yet', `A task runs it with: harness run --grant ${s.id}`].join('\n'),
-        actions: s.status === 'paused'
-          ? [{ act: /** @type {'resume'} */ ('resume'), label: 'Resume', title: 'Let scheduled runs start again' }]
-          : [{ act: /** @type {'pause'} */ ('pause'), label: 'Pause', title: 'Refuse scheduled runs until resumed; a run going now carries on' }],
+        actions: [s.status === 'paused'
+          ? { act: /** @type {'resume' | 'pause' | 'revoke'} */ ('resume'), label: 'Resume', title: 'Let scheduled runs start again' }
+          : { act: /** @type {'resume' | 'pause' | 'revoke'} */ ('pause'), label: 'Pause', title: 'Refuse scheduled runs until resumed; a run going now carries on' },
+        { act: /** @type {'resume' | 'pause' | 'revoke'} */ ('revoke'), label: 'Revoke', title: 'For good: no scheduled run starts under it again, and its id stays taken. A run going now carries on' }],
       };
     })
     .sort((a, b) => Number(b.problem) - Number(a.problem) || a.id.localeCompare(b.id));

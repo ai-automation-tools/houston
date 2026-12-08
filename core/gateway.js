@@ -671,8 +671,18 @@ export function createGateway({
       try { dirs = pathDirs.map((p) => win(canonicalPath(p))); } catch (e) { throw new GatewayError('bad_request', `pathDirs: ${/** @type {Error} */ (e).message}`); }
       const identity = `local:mcp/${name}`;
       const containment = transport === 'container' ? 'container' : 'unconfined';
-      registry.create({ id: identity, kind: 'mcp-server', displayName: `MCP server ${name}`, purpose: `Runs the MCP server ${name} for the gateway`, containment, profile: spec.profile }, OPERATOR);
-      registry.setStatus(identity, 'active', OPERATOR, 'registered as an MCP server');
+      const was = /** @type {any} */ (db.prepare('SELECT kind, status, containment, profile_id FROM identities WHERE id = ?').get(identity));
+      if (was) {
+        // A removed server's identity (remove() suspended it and dropped its grants) comes back, since an id is never reused.
+        if (was.kind !== 'mcp-server' || was.status !== 'suspended') throw new GatewayError('conflict', `${identity} is ${was.status}, so ${name} can't be registered again`);
+        if (was.containment !== containment || (was.profile_id ?? DEFAULT_PROFILE) !== (spec.profile ?? DEFAULT_PROFILE)) {
+          throw new GatewayError('conflict', `${name} was a ${was.containment === 'container' ? 'container' : 'host or http'} server in profile ${was.profile_id ?? DEFAULT_PROFILE}: register it again the same way`);
+        }
+        registry.setStatus(identity, 'active', OPERATOR, 'registered again as an MCP server');
+      } else {
+        registry.create({ id: identity, kind: 'mcp-server', displayName: `MCP server ${name}`, purpose: `Runs the MCP server ${name} for the gateway`, containment, profile: spec.profile }, OPERATOR);
+        registry.setStatus(identity, 'active', OPERATOR, 'registered as an MCP server');
+      }
       const t = now().toISOString();
       db.prepare("INSERT INTO mcp_servers (name, identity_id, transport, command, env, path_dirs, state, added_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'discovered', ?, ?)")
         .run(name, identity, transport, command, JSON.stringify(env), JSON.stringify(dirs), t, t);
@@ -730,6 +740,20 @@ export function createGateway({
       setState(reg.name, 'disabled');
       event('mcp.change', 'mcp.disable', OPERATOR, null, { type: 'McpServer', id: reg.name }, { result: 'allow', policy_version: policyVersion(db, globals), reasons: ['disabled by the operator'] });
       return shape(row(reg.name));
+    },
+
+    /**
+     * Take a server off the list: calls to it are refused at once, its identity's grants go and the
+     * identity is suspended. add() with the same name brings it back fresh: discovered, no grants.
+     * @param {unknown} name
+     */
+    remove(name) {
+      const reg = must(name);
+      for (const g of registry.get(reg.identity_id).grants) registry.removeGrant(g.id, OPERATOR);
+      if (registry.get(reg.identity_id).status === 'active') registry.setStatus(reg.identity_id, 'suspended', OPERATOR, 'its MCP server was removed');
+      db.prepare('DELETE FROM mcp_servers WHERE name = ?').run(reg.name);
+      event('mcp.change', 'mcp.remove', OPERATOR, null, { type: 'McpServer', id: reg.name }, { result: 'allow', policy_version: policyVersion(db, globals), reasons: ['removed by the operator: its grants went and its identity is suspended'] });
+      return { name: reg.name, removed: true };
     },
   };
 }

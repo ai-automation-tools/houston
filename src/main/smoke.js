@@ -112,7 +112,13 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         const r = el.getBoundingClientRect();
         if (r.right > innerWidth + 1 || (tall && r.bottom > innerHeight + 1) || r.left < -1) bad.push(name + ' off screen ' + Math.round(r.left) + ',' + Math.round(r.right) + ',' + Math.round(r.bottom));
       };
-      const across = (el, name) => { if (el && el.offsetParent && el.scrollWidth > el.clientWidth + 1) bad.push(name + ' scrolls sideways ' + el.scrollWidth + '>' + el.clientWidth); };
+      // Names the widest thing poking out, so a failure says what to fix.
+      const across = (el, name) => {
+        if (!el || !el.offsetParent || el.scrollWidth <= el.clientWidth + 1) return;
+        const edge = el.getBoundingClientRect().left + el.clientWidth;
+        const out = [...el.querySelectorAll('*')].filter((c) => c.offsetParent && c.getBoundingClientRect().right > edge + 1).sort((x, y) => y.getBoundingClientRect().width - x.getBoundingClientRect().width)[0];
+        bad.push(name + ' scrolls sideways ' + el.scrollWidth + '>' + el.clientWidth + (out ? ' (' + out.tagName.toLowerCase() + (out.id ? '#' + out.id : '') + (out.className ? '.' + String(out.className).split(' ')[0] : '') + ' ' + Math.round(out.getBoundingClientRect().width) + 'px)' : ''));
+      };
       const stop = document.getElementById('stop-all');
       out(stop, 'Stop All');
       if (stop && stop.scrollWidth > stop.clientWidth + 1) bad.push('Stop All label clipped');
@@ -823,7 +829,8 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
     // A workspace round trip: its own tabs and terminal, and everything back on return.
     const spaceRun = await wc.executeJavaScript(`(async () => {
       const seen = () => ({
-        tabs: document.querySelectorAll('#tab-list .tab').length,
+        // Page tabs only: Home, Settings and Bookmarks sit in the strip too (data-id is a page tab's).
+        tabs: document.querySelectorAll('#tab-list .tab[data-id]').length,
         terms: [...document.querySelectorAll('#term-tabs .term-tab')].filter((t) => !t.hidden).map((t) => t.title),
       });
       // Poll rather than guess: a fresh shell can take a few seconds to start on a busy machine.
@@ -1224,10 +1231,10 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           const grantButtons = () => [...(grant()?.querySelectorAll('.acts button') ?? [])].map((b) => b.textContent);
           const grantBefore = { sub: grant()?.querySelector('.sub')?.textContent ?? '', buttons: grantButtons() };
           grant()?.querySelector('.acts button')?.click();
-          await until(() => grantButtons().join() === 'Resume');
+          await until(() => grantButtons().join() === 'Resume,Revoke');
           const grantPaused = grant()?.querySelector('.sub')?.textContent ?? '';
           grant()?.querySelector('.acts button')?.click();
-          await until(() => grantButtons().join() === 'Pause');
+          await until(() => grantButtons().join() === 'Pause,Revoke');
           return { before, read, pinned, grantBefore, grantPaused, sections: [...document.querySelectorAll('#integrations-list .group-title')].map((g) => g.textContent) };
         })()`);
         agentRun.integrations.state = (await ctl('mcp.get', { name: 'smoke-stub' })).state;
@@ -1336,7 +1343,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       const st = agentRun?.settings;
       const pn = agentRun?.pane;
       check('Settings opens a pane: a checkbox saves through main and a bad value is refused with the reason; the agent controls are read-only there',
-        Boolean(pn && pn.h2.join() === 'Start and new tab,General,Browser,Files,Startup,Sources,Project Hub,Agents and security' && pn.off === false && pn.savedOff && pn.on === true && pn.savedOn
+        Boolean(pn && pn.h2.join() === 'Start and new tab,General,Browser,Files,Terminal,Sources,Project Hub,Agents and security' && pn.off === false && pn.savedOff && pn.on === true && pn.savedOn
           && /absolute path/.test(pn.refused) && pn.readOnly.includes('Hard denies') && !pn.readOnly.includes('Close to tray') && pn.closed), pn);
       check('the pane\'s link opens every control under its scope (global, profile, workspace, session) with its value now, the Core\'s from the Core; Ctrl+, on the menu',
         Boolean(st && st.scripts === 0 && st.h2.join() === 'Global,Profile: Default,Workspace: Agents smoke,Session'
@@ -1349,7 +1356,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           && agentRun.bundle?.checks > 5 && agentRun.bundle.coreLog && agentRun.bundle.home === false), { ...hl, bundle: agentRun?.bundle });
       const ig = agentRun?.integrations;
       check('the Integrations tab shows a registered server\'s command before it runs, installs it, lists the tools a pin would serve, and pins them',
-        Boolean(ig?.before?.buttons.join() === 'Install' && ig.before.runs.includes('stub-mcp-server.js') && ig.read.tools.join() === 'big,echo,env'
+        Boolean(ig?.before?.buttons.join() === 'Install,Remove' && ig.before.runs.includes('stub-mcp-server.js') && ig.read.tools.join() === 'big,echo,env'
           && ig.read.buttons[0] === 'Pin 3 tools' && ig.pinned === '3 tools served' && ig.state === 'pinned'
           // Local models depend on the machine, so that group is left out of the comparison.
           && ig.sections.filter((x) => !x.startsWith('Local models')).join() === 'MCP servers (1, ⚠ 1 unconfined),Secrets (0),Standing grants (1),Memory (0 waiting, 1 approved),Agent backends (2)'), ig);
@@ -1360,7 +1367,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
             && fd.feedCard.includes('smoke-stub') && !fd.feedCard.includes('not-installed-tool')), fd);
       }
       check('the Integrations tab lists a standing grant with who it runs as, and Pause and Resume change it in the Core',
-        Boolean(ig?.grantBefore?.sub === 'local:smoke-shell · up to 5 min' && ig.grantBefore.buttons.join() === 'Pause' && /^paused/.test(ig.grantPaused)
+        Boolean(ig?.grantBefore?.sub === 'local:smoke-shell · up to 5 min' && ig.grantBefore.buttons.join() === 'Pause,Revoke' && /^paused/.test(ig.grantPaused)
           && ig.grantStatus === 'active' && ig.grantChanges?.join() === 'standing.create,standing.pause,standing.resume'), ig);
       const lc = agentRun?.lifecycle;
       const due = lc?.core?.reviewBy ? Math.round((Date.parse(lc.core.reviewBy) - Date.now()) / 86_400_000) : null;

@@ -7,16 +7,17 @@ import path from 'node:path';
 const join = path.win32.join;
 
 /**
- * @typedef {{ id: string, label: string, file: string, args: string[], powershell: boolean }} Shell
+ * @typedef {{ id: string, label: string, file: string, args: string[], powershell: boolean, distro?: string }} Shell
  */
 
 /**
  * The shells installed on this machine, PowerShell 7 first when it's there.
  * @param {Record<string, string | undefined>} env process.env
  * @param {(file: string) => boolean} exists
+ * @param {string[]} [distros] WSL distributions, from parseWslList; each becomes `wsl.exe -d <name>`
  * @returns {Shell[]}
  */
-export function shellProfiles(env, exists) {
+export function shellProfiles(env, exists, distros = []) {
   const pf = env.ProgramFiles || 'C:/Program Files';
   const win = env.SystemRoot || 'C:/Windows';
   const candidates = [
@@ -38,7 +39,22 @@ export function shellProfiles(env, exists) {
     if (file) found.push({ ...rest, file });
   }
   // Nothing at the usual paths: let Windows find PowerShell on PATH.
-  return found.length ? found : [{ id: 'powershell', label: 'Windows PowerShell', file: 'powershell.exe', args: ['-NoLogo'], powershell: true }];
+  if (!found.length) found.push({ id: 'powershell', label: 'Windows PowerShell', file: 'powershell.exe', args: ['-NoLogo'], powershell: true });
+  const wsl = join(win, 'System32/wsl.exe');
+  for (const distro of distros) found.push({ id: `wsl:${distro}`, label: `${distro} (WSL)`, file: wsl, args: ['-d', distro], powershell: false, distro });
+  return found;
+}
+
+/**
+ * The distributions in `wsl.exe -l -q` output, Docker Desktop's own left out. Only plain
+ * names pass, since each becomes an argument of a fixed profile.
+ * @param {Buffer | string} out UTF-16 as wsl.exe writes it, or UTF-8 when WSL_UTF8 is set
+ * @returns {string[]}
+ */
+export function parseWslList(out) {
+  const text = typeof out === 'string' ? out : out.toString(out.includes(0) ? 'utf16le' : 'utf8');
+  return text.split(/\r?\n/).map((l) => l.replace(/^\uFEFF/, '').trim())
+    .filter((l) => /^[\w.-]{1,64}$/.test(l) && !l.startsWith('docker-desktop'));
 }
 
 /**

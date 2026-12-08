@@ -9,7 +9,7 @@
 import os from 'node:os';
 import { attachSession, dataDir } from '../../core/client.js';
 import { SHELL_COMMAND, agentRows } from '../shared/agents.js';
-import { backendRows, memoryDecision, memoryId, memoryRows, runtimeRows, secretRows, serverName, serverRows, standingId, standingRows, toolsHashArg } from '../shared/integrations.js';
+import { backendRows, memoryDecision, memoryId, memoryRows, runtimeRows, secretName, secretRows, serverName, serverRows, standingId, standingRows, toolsHashArg } from '../shared/integrations.js';
 import { toolchainPath } from '../shared/toolchain.js';
 import { docsUrl } from '../shared/helpdocs.js';
 import { docPage, escapeHtml } from '../shared/docs.js';
@@ -118,11 +118,17 @@ export const integrations = {
   pin: (name, hash) => core.call('mcp.pin', { name: serverName(name), hash: toolsHashArg(hash) }).then(() => true),
   /** @param {unknown} name */
   disable: (name) => core.call('mcp.disable', { name: serverName(name) }).then(() => true),
+  /** Off the list: its grants go and its identity is suspended; mcp.add brings it back fresh. @param {unknown} name */
+  remove: (name) => core.call('mcp.remove', { name: serverName(name) }).then(() => true),
+  /** A vault secret, by name; a server that names it gets nothing until it's set again. @param {unknown} name */
+  deleteSecret: (name) => core.call('secret.delete', { name: secretName(name) }).then(() => true),
   // A standing grant, by id: refuse its scheduled runs, or let them start again (Stop All pauses them all).
   /** @param {unknown} id */
   pauseGrant: (id) => core.call('standing.pause', { id: standingId(id) }).then(() => true),
   /** @param {unknown} id */
   resumeGrant: (id) => core.call('standing.resume', { id: standingId(id) }).then(() => true),
+  /** For good: the id stays taken. @param {unknown} id */
+  revokeGrant: (id) => core.call('standing.revoke', { id: standingId(id) }).then(() => true),
   // A memory item an agent proposed: serve it to the profile's sessions, or keep it out.
   /** @param {unknown} id @param {unknown} decision */
   reviewMemory: (id, decision) => core.call('memory.review', { id: memoryId(id), decision: memoryDecision(decision) }).then(() => true),

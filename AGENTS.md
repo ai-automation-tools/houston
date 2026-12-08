@@ -71,7 +71,7 @@ installed Electron is the lockfile's (`npm run smoke` warns when it isn't).
   - Only the operator installs a skill (`core/skills.js`); a session gets one read-only, by grant, and never one whose files changed since install.
   - Only the Core makes a sub-agent (`core/delegate.js`): its grants are what its parent's cover, never wider, plus every parent deny, and it never outlives its parent's session. Change `intersect` only with a test that tries to widen it; AT-10 checks it in containers.
   - Standing grants (`core/standing.js`) are made and changed only through the Control API, and a run is always unattended: every `ask` is a deny. `core/harness.js` sends the Core nothing but the grant's id. A backend's `headless` start (`core/backends.js`) is the only place its CLI's permission prompts are turned off, and only for a standing grant's prompt. Stop All pauses them before it stops sessions; nothing resumes one but `standing.resume`.
-  - The Integrations tab (`integrations` in `src/main/agents.js`) sends the Core a server name, and to pin, the tools hash the tab showed, or a standing grant's id to pause or resume it (`serverName()`, `toolsHashArg()`, `standingId()` in `src/shared/integrations.js`), nothing else. Registering a server and setting a secret stay with `ctl`: no command line or secret value goes through the window.
+  - The Integrations tab (`integrations` in `src/main/agents.js`) sends the Core a server name, and to pin, the tools hash the tab showed, a secret's name to delete it, or a standing grant's id to pause, resume or revoke it (`serverName()`, `toolsHashArg()`, `secretName()`, `standingId()` in `src/shared/integrations.js`), nothing else. What can't be undone (Remove, Delete, Revoke) takes a second click. Registering a server and setting a secret stay with `ctl`: no command line or secret value goes through the window.
   - The Logs tab (`logs()` in `src/main/agents.js`) only reads, through `audit.query`; the renderer sends nothing but `logFilter()`'s identity, session and decision. No way to edit, delete or export the audit log from the window.
   - The MCP gateway (`core/gateway.js`) answers only a session's own token on that session's own port, checks Host and Origin, and makes one policy check per `tools/call` before the server hears of it. Only a pinned server serves, and a changed tool list sends it to review. Servers run in their own containers as their own `local:mcp/<name>` identities, never in the agent's; a `host` or `http` registration runs outside one, and its identity must stay marked `unconfined`. A host server gets only its registration's env, never the Core's. Never forward an agent's token upstream or an upstream credential to an agent; results always go through `shapeResult()` (vault values redacted, marked untrusted, capped).
   - The vault (`core/vault.js`) is the only module that stores or opens a secret, and only the gateway calls `reveal()`, to put a value into a server's environment after a `secret:` use grant. No Control API method returns a value, no audit event holds one or its hash, and a value is never passed on a command line (`ctl` reads it from stdin).
@@ -110,9 +110,14 @@ a test or a change no user can notice needs none.
 |:---|:---|
 | Install, the launcher, `settings.json`, where files and logs live | `setup.html` |
 | Registering the MCP server with an agent CLI | `claude-code.html` |
-| The browser, terminals, workspaces, palette, Files, Bookmarks, Recent, search | `features.html` |
-| The Chat tab | `chat.html` |
-| The Cron tab and Cronsole runs | `cronsole.html` |
+| The window: tray, sidebar row, menu bar, small windows, theme, links into the docs | `window.html` |
+| Home, the browser, terminals, workspaces, profiles | `home.html`, `browser.html`, `terminals.html`, `workspaces.html`, `profiles.html` |
+| The command palette and the sidebar's search box | `command-palette.html` |
+| The Settings tab and the controls page | `settings.html` |
+| The chat pane | `chat.html` |
+| Health and the diagnostics bundle; Connections | `health.html`; `connections.html` |
+| A sidebar tab: Files, Bookmarks, Recent, News, Feed, MCP, Cron, Git, Dev, Agents, Logs, Integrations | `files.html`, `bookmarks.html`, `recent.html`, `news.html`, `feed.html`, `mcp-tab.html`, `cronsole.html`, `git.html`, `dev-servers.html`, `agents.html`, `logs.html`, `integrations.html` |
+| A new part of the window or a new sidebar tab | A page of its own, a card on `features.html` and the intro page, and a topic in `src/shared/helpdocs.js` named for its `data-panel` (the site's `AGENTS.md` says how) |
 | What a page, an agent or the app's processes may do | `security-model.html` |
 | The Core running at logon, `core.log` | `core-at-logon.html` |
 | MCP tools, their arguments and the variables they read | `mcp-server.html` (and the tool list in `claude-code.html`) |
@@ -120,7 +125,7 @@ a test or a change no user can notice needs none.
 
 **How:**
 
-1. Edit the page's HTML by hand in `../houston-site` on a `docs/<topic>` branch. A new `h2`/`h3` needs an `id`,
+1. Edit the page's HTML by hand in `../houston-site` on a `docs/<topic>` branch. A scheduled run works in a worktree of the site, not its checkout, and names the site branch exactly as its own (`roadmap/auto-<date>`): the org PR sweep pairs the two by that name and merges the site PR first. A new `h2`/`h3` needs an `id`,
    `tabindex="-1"` and an entry in the page's "On this page" list; a new page goes in every page's sidebar (that
    repo's `AGENTS.md`, and the `docs-site` skill where it's installed, say how).
 2. Open the site PR, link it from this repo's PR and back, and merge it when this one merges, not before: the
@@ -157,7 +162,7 @@ change gets `- [!]` with the reason, for Mike to install by hand.
 
 A roadmap item is done when its code is in, `npm run lint` and `npm test` pass, the docs
 it made untrue are fixed (the site's pages included, with the PR's `Docs site:` line filled
-in; see [Docs site](#docs-site)), the changelog has its line, and the item is `- [x]` with a
+in; see [Docs site](#docs-site); a new part of the window or a new sidebar tab gets a page of its own), the changelog has its line, and the item is `- [x]` with a
 dated note.
 
 ## Claude Code only
