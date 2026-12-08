@@ -54,7 +54,7 @@ export async function identitiesPage() {
     reach[i.id] = await core.call('identity.reach', { id: i.id }).catch((e) => ({ error: e.code === 'unknown_method' ? 'it runs older code than the app; end and run the Houston Core task' : why(e) }));
   }));
   const mine = new Set(identities.map((/** @type {any} */ i) => i.id));
-  const body = identitiesBody({ identities, reach, sessions: sessions.filter((/** @type {any} */ s) => mine.has(s.identity)), starts: starts.events.slice().reverse(), now: Date.now() }, escapeHtml);
+  const body = identitiesBody({ identities, reach, sessions: sessions.filter((/** @type {any} */ s) => mine.has(s.identity)), starts: starts.events.toReversed(), now: Date.now() }, escapeHtml);
   return docPage({ title: 'Identity Center', trail: 'Houston › Identity Center', body });
 }
 

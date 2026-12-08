@@ -11,7 +11,7 @@ import pty from 'node-pty';
 import { parseWslList, pickShell, runShell, shellProfiles } from '../shared/shells.js';
 import { appendOutput } from '../shared/output.js';
 import { RUN_SCRIPT } from '../shared/runs.js';
-import { childEnv } from './env.js';
+import { childEnv, onPath } from './env.js';
 import { killTree } from './kill.js';
 
 // node-pty stops a terminal's ConPTY output thread 1 s after the terminal ends
@@ -69,7 +69,7 @@ export class Terminals {
   }
 
   scan() {
-    return shellProfiles(process.env, (f) => fs.existsSync(f), this.distros);
+    return shellProfiles(process.env, (f) => fs.existsSync(f), this.distros, onPath);
   }
 
   /** Look for the shells again, so one installed since the app started shows up without a restart. */

@@ -116,7 +116,7 @@ export function createPrefs({ api, onOpen, onClose, openUrl, openHome, onSaved, 
     btn.disabled = Boolean(opts.disabled);
     const go = async () => { const ok = await save(key, input.value.trim(), err); opts.after?.(ok); };
     btn.addEventListener('click', go);
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (e.isComposing || e.keyCode === 229) return; go(); } });
     return el('div', { class: 'pref' }, [el('label', { class: 'pref-label', for: input.id, text: label }), el('div', { class: 'pref-row' }, [input, btn]), err, el('p', { class: 'pref-hint', text: hint })]);
   }
 
@@ -224,7 +224,7 @@ export function createPrefs({ api, onOpen, onClose, openUrl, openHome, onSaved, 
       }
     };
     add.addEventListener('click', () => go(false));
-    for (const input of [dir, name]) input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(false); });
+    for (const input of [dir, name]) input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (e.isComposing || e.keyCode === 229) return; go(false); } });
 
     // Scan depth: the default, and each workspace's own or the default.
     /** @param {number} value @param {string} label */
@@ -273,10 +273,7 @@ export function createPrefs({ api, onOpen, onClose, openUrl, openHome, onSaved, 
 
   /** The controls the Core and other places own, by scope, read-only. */
   function readOnly() {
-    /** @type {Record<string, { label: string, scope: string, value: string, where: string }[]>} */
-    const by = {};
-    for (const c of p.readOnly) (by[c.scope] ??= []).push(c);
-    const groups = Object.entries(by).map(([scope, rows]) => el('div', { class: 'prefs-scope' }, [
+    const groups = Object.entries(Object.groupBy(p.readOnly, (c) => c.scope)).map(([scope, rows]) => el('div', { class: 'prefs-scope' }, [
       el('h3', { text: SCOPES[/** @type {keyof typeof SCOPES} */ (scope)]?.label ?? scope }),
       el('dl', {}, rows.flatMap((r) => [el('dt', { text: r.label }), el('dd', {}, [el('span', { class: 'prefs-value', text: r.value }), el('span', { class: 'pref-hint', text: r.where })])])),
     ]));

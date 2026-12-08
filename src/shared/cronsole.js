@@ -227,16 +227,44 @@ export function docsTasks(tasks) {
   return tasks.filter((t) => DOCS_WORD.test(t.name));
 }
 
+/** Cronsole's names for its platforms (its frontend's platformSourceLabel). */
+const PLATFORM_LABELS = /** @type {Record<string, string>} */ ({
+  WINDOWS_TASK_SCHEDULER: 'Windows Task Scheduler', MACOS_LAUNCHD: 'macOS (launchd)', CLAUDE_CODE: 'Claude Code',
+  CHATGPT: 'ChatGPT', JULES: 'Jules', OPEN_CLAW: 'Open Claw', HERMES: 'Hermes', TASKHUB_NATIVE: 'Cronsole (Native)',
+  GITHUB_ACTIONS: 'GitHub Actions', VERCEL_CRON: 'Vercel Cron', GEMINI_TRIGGERS: 'Gemini API Triggers', N8N: 'n8n',
+});
+
 /**
- * The Cron tab's finder: every word of `query` in the name, then the Docs and Failed toggles.
- * Failed means what the tab's badge counts: active tasks whose last run failed.
- * @param {CronTask[]} tasks
- * @param {{ query?: string, docs?: boolean, failed?: boolean }} [f]
+ * A platform's name for people: Cronsole's own, or the raw value tidied (NEW_THING → New thing)
+ * for one added to Cronsole since.
+ * @param {string} platform
  */
-export function filterTasks(tasks, { query = '', docs = false, failed = false } = {}) {
+export function platformLabel(platform) {
+  if (PLATFORM_LABELS[platform]) return PLATFORM_LABELS[platform];
+  const s = platform.replaceAll('_', ' ').toLowerCase();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/**
+ * The platforms the tasks run on, once each, by name, for the Cron tab's platform filter.
+ * @param {CronTask[]} tasks
+ * @returns {{ value: string, label: string }[]}
+ */
+export function taskPlatforms(tasks) {
+  return [...new Set(tasks.map((t) => t.platform))].map((value) => ({ value, label: platformLabel(value) })).toSorted((a, b) => a.label.localeCompare(b.label));
+}
+
+/**
+ * The Cron tab's finder: every word of `query` in the name, then the Docs and Failed toggles
+ * and the platform filter ('' for all). Failed means what the tab's badge counts: active tasks
+ * whose last run failed.
+ * @param {CronTask[]} tasks
+ * @param {{ query?: string, docs?: boolean, failed?: boolean, platform?: string }} [f]
+ */
+export function filterTasks(tasks, { query = '', docs = false, failed = false, platform = '' } = {}) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const bad = failed ? new Set(failedTasks(tasks)) : null;
-  return (docs ? docsTasks(tasks) : tasks).filter((t) => (!bad || bad.has(t)) && words.every((w) => t.name.toLowerCase().includes(w)));
+  return (docs ? docsTasks(tasks) : tasks).filter((t) => (!bad || bad.has(t)) && (!platform || t.platform === platform) && words.every((w) => t.name.toLowerCase().includes(w)));
 }
 
 /**

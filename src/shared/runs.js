@@ -170,7 +170,7 @@ export function runRows(list, query = '') {
   const q = query.trim().toLowerCase();
   /** @type {RunRow[]} */
   const rows = [];
-  for (const r of [...list].reverse()) {
+  for (const r of list.toReversed()) {
     let match = null;
     if (q && ![r.command, r.cwd, ...(r.changed ?? [])].some((s) => s.toLowerCase().includes(q))) {
       const line = r.output && cleanOutput(r.output).split('\n').find((l) => l.toLowerCase().includes(q));

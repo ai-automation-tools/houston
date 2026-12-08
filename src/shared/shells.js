@@ -15,9 +15,10 @@ const join = path.win32.join;
  * @param {Record<string, string | undefined>} env process.env
  * @param {(file: string) => boolean} exists
  * @param {string[]} [distros] WSL distributions, from parseWslList; each becomes `wsl.exe -d <name>`
+ * @param {(file: string) => string | null} [onPath] a program's full path from PATH's absolute entries (main's onPath)
  * @returns {Shell[]}
  */
-export function shellProfiles(env, exists, distros = []) {
+export function shellProfiles(env, exists, distros = [], onPath = () => null) {
   const pf = env.ProgramFiles || 'C:/Program Files';
   const win = env.SystemRoot || 'C:/Windows';
   const candidates = [
@@ -38,8 +39,13 @@ export function shellProfiles(env, exists, distros = []) {
     const file = files.find(exists);
     if (file) found.push({ ...rest, file });
   }
-  // Nothing at the usual paths: let Windows find PowerShell on PATH.
-  if (!found.length) found.push({ id: 'powershell', label: 'Windows PowerShell', file: 'powershell.exe', args: ['-NoLogo'], powershell: true });
+  // Nothing at the usual paths: PowerShell from PATH's absolute entries. Never a bare name, which
+  // Windows looks up in the starting folder (often a workspace repo) first; with none on PATH the
+  // usual path stays, and the terminal fails to start rather than run a stray powershell.exe.
+  if (!found.length) {
+    const file = onPath('powershell.exe') ?? join(win, 'System32/WindowsPowerShell/v1.0/powershell.exe');
+    found.push({ id: 'powershell', label: 'Windows PowerShell', file, args: ['-NoLogo'], powershell: true });
+  }
   const wsl = join(win, 'System32/wsl.exe');
   for (const distro of distros) found.push({ id: `wsl:${distro}`, label: `${distro} (WSL)`, file: wsl, args: ['-d', distro], powershell: false, distro });
   return found;

@@ -69,7 +69,7 @@ const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export function fileListing(url, entries) {
   const base = url.endsWith('/') ? url : `${url}/`;
   const title = escapeHtml(decodeURIComponent(new URL(base).pathname.slice(1)));
-  const rows = [...entries].sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name))
+  const rows = entries.toSorted((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name))
     .map((e) => `<li><a href="${escapeHtml(base + encodeURIComponent(e.name) + (e.dir ? '/' : ''))}">${escapeHtml(e.name)}${e.dir ? '/' : ''}</a></li>`);
   return `<!doctype html><meta charset="utf-8"><title>${title}</title><h1>${title}</h1><ul><li><a href="../">../</a></li>${rows.join('')}</ul>`;
 }

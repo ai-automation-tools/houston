@@ -73,6 +73,7 @@
           <button id="cron-refresh" title="Ask Cronsole again">Refresh</button>
           <button id="cron-docs" aria-pressed="false" title="Docs upkeep: only the tasks that keep docs current (doc, readme, changelog or diagram in the name). Click one for its last runs and reports">Docs</button>
           <button id="cron-failed" aria-pressed="false" title="Only the active tasks whose last run failed">Failed</button>
+          <select id="cron-platform" aria-label="Platform" title="Only the tasks on one platform"><option value="">All platforms</option></select>
         </div>
         <div class="panel-tools cron-find">
           <input id="cron-filter" type="search" placeholder="Filter tasks by name" aria-label="Filter tasks by name" autocomplete="off" spellcheck="false">
@@ -252,7 +253,7 @@
       </section>
     </aside>
   </div>
-  <dialog id="connections" aria-labelledby="connections-title">
+  <dialog id="connections" closedby="any" aria-labelledby="connections-title">
     <div class="conn-head">
       <h2 id="connections-title">Connections</h2>
       <button type="button" id="connections-recheck">Check all</button>
@@ -261,7 +262,7 @@
     </div>
     <div id="connections-list"></div>
   </dialog>
-  <dialog id="palette" aria-label="Command palette">
+  <dialog id="palette" closedby="any" aria-label="Command palette">
     <input id="palette-input" type="text" placeholder="Actions, workspaces, tabs, terminals, files…  (↑↓ to pick, Enter to go, Esc to close)" autocomplete="off" spellcheck="false" role="combobox" aria-controls="palette-list" aria-expanded="true" aria-autocomplete="list">
     <div id="palette-list" role="listbox" aria-label="Matches"></div>
   </dialog>

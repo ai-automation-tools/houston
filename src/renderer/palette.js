@@ -39,7 +39,7 @@ export function createPalette({ items, files, onOpen, onClose }) {
     const q = input.value;
     shown = rankPalette([...base, ...(q.trim() ? files(q) : [])], q);
     sel = 0;
-    list.innerHTML = '';
+    list.replaceChildren();
     shown.forEach((e, i) => {
       const row = document.createElement('div');
       row.className = 'row pal-row';
@@ -74,11 +74,12 @@ export function createPalette({ items, files, onOpen, onClose }) {
     }
     if (e.key === 'Enter') {
       e.preventDefault();
+      if (e.isComposing || e.keyCode === 229) return;
       pick(sel);
     }
   });
-  // A click on the backdrop lands on the dialog itself.
-  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  // closedby="any" closes it on a backdrop click; this is the fallback where that isn't supported (Safari, for the browser demo).
+  if (!('closedBy' in HTMLDialogElement.prototype)) dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
   dlg.addEventListener('close', onClose);
 
   return {

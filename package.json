@@ -37,6 +37,7 @@
     "adm-zip": "^0.6.1"
   },
   "allowScripts": {
-    "node-pty@1.1.0": true
+    "node-pty@1.1.0": true,
+    "koffi": false
   }
 }

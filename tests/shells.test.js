@@ -20,8 +20,12 @@ test('shellProfiles skips missing shells and finds a per-user Git install', () =
   assert.equal(found[1].file, 'C:\\Users\\dev\\AppData\\Local\\Programs\\Git\\bin\\bash.exe');
 });
 
-test('shellProfiles falls back to powershell.exe on PATH when nothing is found', () => {
-  assert.deepEqual(shellProfiles({}, () => false).map((s) => [s.id, s.file]), [['powershell', 'powershell.exe']]);
+test('shellProfiles falls back to powershell.exe on PATH by its full path, never a bare name', () => {
+  const onPath = (/** @type {string} */ f) => (f === 'powershell.exe' ? 'D:\\Tools\\PS\\powershell.exe' : null);
+  assert.deepEqual(shellProfiles({}, () => false, [], onPath).map((s) => [s.id, s.file]), [['powershell', 'D:\\Tools\\PS\\powershell.exe']]);
+  // None on PATH either: the usual path, which fails to start, not a lookup in the starting folder.
+  assert.deepEqual(shellProfiles({ SystemRoot: 'C:\\Windows' }, () => false).map((s) => s.file), ['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe']);
+  for (const s of shellProfiles({}, () => false)) assert.ok(/^[A-Za-z]:\\/.test(s.file), s.file);
 });
 
 test('shellProfiles adds one fixed wsl.exe profile per WSL distribution', () => {

@@ -27,7 +27,7 @@ export function createConnections({ api, onOpen, onClose, onChecked }) {
   const groups = new Map();
 
   const render = () => {
-    list.innerHTML = '';
+    list.replaceChildren();
     for (const [g] of GROUPS) {
       for (const c of groups.get(g) || []) {
         const row = document.createElement('div');
@@ -79,7 +79,8 @@ export function createConnections({ api, onOpen, onClose, onChecked }) {
 
   document.getElementById('connections-close')?.addEventListener('click', () => dlg.close());
   recheck.addEventListener('click', () => checkAll());
-  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  // closedby="any" closes it on a backdrop click; this is the fallback where that isn't supported (Safari, for the browser demo).
+  if (!('closedBy' in HTMLDialogElement.prototype)) dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
   dlg.addEventListener('close', onClose);
 
   return {

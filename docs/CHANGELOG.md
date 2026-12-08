@@ -15,6 +15,20 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
+- **Cron tab: filter by platform** (2026-12-08). *UI/UX audit.* A select beside **Failed** keeps the tasks on one platform (Windows Task Scheduler, Claude Code, n8n and the rest Cronsole reports), named as Cronsole names them. It lists only the platforms your tasks run on and combines with the name filter, Docs and Failed.
+
+- **Integrations: a tool shown whole** (2026-12-08). *UI/UX audit.* A tool's row clips its description; a click or Enter now opens it whole with its input schema, as text. The Core's `mcp.list` includes each tool's `inputSchema` (restart the Core to get it). A pinned server's tools are listed in a fold too, closed until you click the server's row.
+
+- **The fallback shell runs by its full path** (2026-12-08). *Code health.* When no shell is at its usual place, the terminal used to start a bare `powershell.exe`, which Windows looks for in the starting folder first, so a workspace repo holding its own `powershell.exe` would have run instead. It now takes the one on PATH's absolute entries (`onPath()`, as the Git and Dev tabs do), or the usual path, which fails to start rather than run a stray copy.
+
+- **Enter no longer sends while you're choosing an IME candidate** (2026-12-08). *Modern web platform.* Typing Japanese, Chinese or Korean, the Enter that confirms a candidate used to send the chat message, save a rename or a setting, step the find bar or pick a palette or search result. Every text field with its own Enter handler now ignores Enter while a composition is open (`isComposing`, or `keyCode` 229): the chat box and conversation rename, the find bar, the sidebar search, the palette, the bookmark rename box, Settings fields and the Workspaces form.
+
+- **Connections and the palette close on an outside click natively** (2026-12-08). *Modern web platform.* Both dialogs use `closedby="any"`; the old backdrop click listener runs only where that isn't supported.
+
+- **Modern built-ins** (2026-12-08). *Modern web platform.* `toSorted()` / `toReversed()` instead of copying an array to sort or reverse it, `replaceChildren()` instead of clearing with `innerHTML = ''`, `Object.groupBy()` for Settings' read-only list, and the Project Hub scanner's bad-JSON error keeps its cause. No change in behaviour.
+
+- **koffi's install script denied** (2026-12-08). *UI/UX audit.* `npm ci` no longer warns about it: the script only checks that koffi's prebuilt binary loads, and builds from source with CMake when it doesn't. The binary comes from the optional `@koromix/koffi-win32-x64` package, so `allowScripts` now has `"koffi": false`, unpinned so the denial outlives a koffi update.
+
 - **Abuse suite: AT-12 and AT-16 run again** (2026-12-08). Since Defender security intelligence 1.463.660.0 (2026-12-07), Defender blocks the command both tests started their two-shell session with (`cmd /c start /b cmd /k & cmd /k`) as `Trojan:Win32/Commando.C!ml`, so the session failed to start with `CreateProcessW` error 5 and both tests failed on any code. The session is now `cmd /k start /b cmd /k`: the same two shells, which Defender lets run.
 
 - **A docs page for each part of the window and each sidebar tab** (2026-12-08). The site's Features page held nearly every guide in one long page; it's now an overview of cards, and Home, the browser, terminals, workspaces, profiles, the palette and search, Settings, Health, Connections, the window and menus, and each of the twelve sidebar tabs have a page of their own. Each sidebar tab's **Docs**, every **?** and the palette's **Docs:** entries open the matching page (`src/shared/helpdocs.js`; a tab's topic is now its `data-panel`, so Recent opens its own page rather than Bookmarks'). The cards keep the old section ids, so a link into `features.html#…` still lands. The pages were checked against the app on the way: profile export and restore, log limits and export, and how transcripts redact a wrapped key are documented for the first time. The *Docs site* page map in `AGENTS.md` lists the new pages.

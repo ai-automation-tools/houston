@@ -630,7 +630,7 @@ findInput.addEventListener('input', () => {
   else stopFind();
 });
 findInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') { e.preventDefault(); runFind(!e.shiftKey, false); }
+  if (e.key === 'Enter') { e.preventDefault(); if (e.isComposing || e.keyCode === 229) return; runFind(!e.shiftKey, false); }
   if (e.key === 'Escape') closeFind();
 });
 $('find-next').addEventListener('click', () => runFind(true, false));
@@ -707,7 +707,7 @@ function renderSuggest() {
   suggestions = suggestAddresses({ recent: sidebar.recent, bookmarks }, address.value);
   suggestSel = -1;
   if (!suggestions.length) { closeSuggest(); return; }
-  suggestBox.innerHTML = '';
+  suggestBox.replaceChildren();
   suggestions.forEach((s, i) => {
     const row = document.createElement('div');
     row.className = 'row pal-row';
