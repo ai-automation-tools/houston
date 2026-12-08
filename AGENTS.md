@@ -125,7 +125,7 @@ a test or a change no user can notice needs none.
 
 **How:**
 
-1. Edit the page's HTML by hand in `../houston-site` on a `docs/<topic>` branch. A new `h2`/`h3` needs an `id`,
+1. Edit the page's HTML by hand in `../houston-site` on a `docs/<topic>` branch. A scheduled run works in a worktree of the site, not its checkout, and names the site branch exactly as its own (`roadmap/auto-<date>`): the org PR sweep pairs the two by that name and merges the site PR first. A new `h2`/`h3` needs an `id`,
    `tabindex="-1"` and an entry in the page's "On this page" list; a new page goes in every page's sidebar (that
    repo's `AGENTS.md`, and the `docs-site` skill where it's installed, say how).
 2. Open the site PR, link it from this repo's PR and back, and merge it when this one merges, not before: the
