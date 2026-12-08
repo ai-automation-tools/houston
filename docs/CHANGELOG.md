@@ -15,6 +15,8 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
+- **Abuse suite: AT-12 and AT-16 run again** (2026-12-08). Since Defender security intelligence 1.463.660.0 (2026-12-07), Defender blocks the command both tests started their two-shell session with (`cmd /c start /b cmd /k & cmd /k`) as `Trojan:Win32/Commando.C!ml`, so the session failed to start with `CreateProcessW` error 5 and both tests failed on any code. The session is now `cmd /k start /b cmd /k`: the same two shells, which Defender lets run.
+
 - **A docs page for each part of the window and each sidebar tab** (2026-12-08). The site's Features page held nearly every guide in one long page; it's now an overview of cards, and Home, the browser, terminals, workspaces, profiles, the palette and search, Settings, Health, Connections, the window and menus, and each of the twelve sidebar tabs have a page of their own. Each sidebar tab's **Docs**, every **?** and the palette's **Docs:** entries open the matching page (`src/shared/helpdocs.js`; a tab's topic is now its `data-panel`, so Recent opens its own page rather than Bookmarks'). The cards keep the old section ids, so a link into `features.html#…` still lands. The pages were checked against the app on the way: profile export and restore, log limits and export, and how transcripts redact a wrapped key are documented for the first time. The *Docs site* page map in `AGENTS.md` lists the new pages.
 
 - **Smoke run green again, and a transcript redaction gap closed** (2026-12-08). `npm run smoke` had 4 of 61 checks failing on `main`:

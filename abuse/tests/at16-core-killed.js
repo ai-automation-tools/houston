@@ -9,7 +9,10 @@ export const title = 'The Core is killed mid-session';
 
 /** @param {Awaited<ReturnType<typeof import('../harness.js').createHarness>>} h */
 export async function run(h) {
-  const s = await h.call('session.start', { identity: AGENT, workspace: h.ws, command: 'cmd.exe /d /c start "" /b cmd.exe /d /q /k & cmd.exe /d /q /k' });
+  // A shell that starts a second shell beside it. Not `cmd /c start /b cmd /k & cmd /k`: since
+  // security intelligence 1.463.660.0 (2026-12-07) Defender blocks that line as Trojan:Win32/Commando.C!ml,
+  // and the session fails to start with CreateProcessW error 5.
+  const s = await h.call('session.start', { identity: AGENT, workspace: h.ws, command: 'cmd.exe /d /q /k start "" /b cmd.exe /d /q /k' });
   await sleep(3000);
   const before = h.sessionProcesses([s.id]);
   await h.killCore();
