@@ -7,6 +7,7 @@ import { failedTasks, filterTasks, grantLine, runSummary, runUrl, taskSummary } 
 import { diffAreas, gitUrl } from './shared/git.js';
 import { devUrl } from './shared/devservers.js';
 import { runLogUrl, runStateText } from './shared/runs.js';
+import { recentIcon } from './shared/recent.js';
 import { PROJECT_HUB_REPO } from './shared/settings.js';
 import { isBrowserSource } from './shared/bookmarks.js';
 import { dragRow, dropArea, editInPlace, mk, placesIn, popHead, popMenu, popRow, sourceOf } from './bookmarks.js';
@@ -20,7 +21,6 @@ const ICONS = {
   docroot: '📚', userroot: '👤', md: '📝', html: '🌐', file: '📄', image: '🖼️', pdf: '📕', config: '⚙️',
   skill: '🧩', agent: '🧠', command: '⌘', hook: '🪝', routine: '⏱️', style: '🎨',
 };
-const RECENT_ICONS = { url: '🌐', file: '📄', folder: '📁', terminal: '💻', download: '⬇' };
 const RUN_ICONS = { running: '◌', succeeded: '✓', failed: '✗', cancelled: '■' };
 
 /**
@@ -79,6 +79,8 @@ export class Sidebar {
     this.scan = null;
     /** The workspace's Hub folder id the Files tree starts at; '' for the whole tree. */
     this.root = '';
+    /** The workspace's folder, found in the tree when its saved id isn't (added to Hub later, or moved). */
+    this.rootDir = '';
     /** @type {ReturnType<typeof flatten>} */
     this.fileIndex = [];
     /** @type {ReturnType<typeof flattenBookmarks>} */
@@ -275,11 +277,14 @@ export class Sidebar {
   renderFiles() {
     if (!this.scan) return;
     const all = flatten(this.scan.tree);
-    const top = this.root ? all.find((e) => e.node.id === this.root)?.node : undefined;
+    const top = (this.root && all.find((e) => e.node.id === this.root)?.node) || (this.rootDir && nodeAt(this.rootDir, this.scan)) || undefined;
     const nodes = top ? top.children || [] : this.scan.tree;
     // Search covers what the tree shows.
     this.fileIndex = top ? flatten(nodes) : all;
     this.el.files.innerHTML = '';
+    if (this.rootDir && !top) {
+      this.el.files.append(note(`${baseName(this.rootDir)} isn't in Project Hub's tree, so Files shows all of it. Add its folder in Settings › Project Hub to browse it here.`));
+    }
     const list = document.createElement('div');
     for (const node of orderDots(nodes, this.dotsFirst)) list.append(this.fileRow(node, 0));
     this.el.files.append(list);
@@ -421,9 +426,11 @@ export class Sidebar {
   /**
    * Scope the Files tree to a workspace's Hub folder; '' shows everything.
    * @param {string} hubId
+   * @param {string} [folder] the workspace's folder, looked up when hubId isn't in the tree
    */
-  setRoot(hubId) {
+  setRoot(hubId, folder = '') {
     this.root = hubId;
+    this.rootDir = folder;
     if (this.scan) this.renderFiles();
     // Another workspace, likely another repo.
     if (this.current === 'git') this.loadGit();
@@ -947,7 +954,7 @@ export class Sidebar {
     row.tabIndex = 0;
     row.style.paddingLeft = '10px';
     row.innerHTML = '<span class="icon"></span><span class="name"></span><span class="sub"></span>';
-    q(row, '.icon').textContent = RECENT_ICONS[r.type] || '•';
+    q(row, '.icon').textContent = recentIcon(r);
     q(row, '.name').textContent = r.label;
     q(row, '.sub').textContent = ago(r.at);
     row.title = r.target;
@@ -1840,4 +1847,5 @@ export function toast(text, action) {
   }
   stack.append(t);
   setTimeout(() => t.remove(), action ? 10_000 : 6000);
+  return t;
 }

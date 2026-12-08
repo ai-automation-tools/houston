@@ -16,6 +16,24 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 ## Unreleased
 
 - **Learning runs draft an identity's grants** (2026-12-06). *Upstream changes.* `npm run ctl -- identity.learn identity=<id> workspace=<folder> command="..."` runs the command once in its container, enforced as usual, with the container's denial capture on; when it ends, each file it was refused and each host the proxy refused comes back as a draft grant (a program's folder, or `net:<host>:<port>`), never one under a global deny, the users folder, or something its grants already decide. Nothing is granted: `ctl` asks about each draft and adds the ones you answer `y` to with `grant.add`, and each draft is a `grant.proposed` audit event. On this machine it drafted the Node and Python folders S1 found by hand; Git needed none ([result](decisions/spikes/2026-12-06-h7-learning-run.md)).
+- **Live-test fix, batch 7** (2026-12-08; [notes](audits/live-test/2026-12-03/LIVE-TEST.md), #23): on Windows the terminals reflow the prompt's line when the window narrows or widens, as ConPTY does, so a long prompt no longer stays cut short and typing after a resize lands where it should. The settings are VS Code's for ConPTY (`windowsPty` with the Windows build, and `reflowCursorLine`).
+
+- **Live-test fixes, batch 6** (2026-12-08; [notes](audits/live-test/2026-12-03/LIVE-TEST.md), #24 to #27):
+  - A workspace whose folder isn't in Project Hub's tree gets a note at the top of Files saying why it shows everything; Files also finds a folder added to Hub after the workspace.
+  - Removing a workspace closes its terminals; they used to keep running, hidden for good.
+  - Home's Workspaces card calls the Default workspace **Default**, as the 🧭 menu does.
+  - With Home at start, the workspace open at launch keeps its saved tabs; the first switch used to drop them.
+
+- **Live-test fixes, batch 5** (2026-12-08; [notes](audits/live-test/2026-12-03/LIVE-TEST.md), #16 to #22):
+  - The address bar's suggestions show over Home and Settings; they opened underneath them.
+  - A file previewed from Files is listed in Recent by its path, with 📄, and a click opens it again.
+  - The sidebar panels' plain buttons (Refresh, Set up in Settings, Choose a workspace…) take Cron's style instead of Chromium's grey; the ones in a note were close to unreadable.
+  - The built-in Project Hub skips `site-packages`, so a virtualenv's packages stay out of Files and the palette whatever its folder is called, and a folder the palette finds shows 📁.
+  - Settings' menu bar description and the Health page name today's menus (Help › Save Diagnostics Bundle).
+  - ☆ hides while Settings or the bookmark manager covers the page; it used to bookmark the page underneath.
+  - Docs links (F1, the sidebar's **Docs**, every **?**, the palette's **Docs:** entries) reuse the tab already on the docs site instead of opening a new one each time.
+  - A download's "Downloading…" note goes when it ends, so the corner doesn't show both.
+
 - **Architecture diagram re-pinned** (2026-12-05). Its line ranges now point at `b267bad`, and it names bookmarks in the profile JSON and the Settings import of a separate Hub's config.
 - **Project Hub moves in** (2026-12-04). *Milestone E3.* **Settings › Sources** has **Import folders and workspaces…** in place of the Project Hub address, shown only while a separate Project Hub answers there, so someone who never ran one doesn't see it: pick your Hub's `hub.config.json` and its folders, workspaces, scan depths, folder icons and favorites are copied into the profile's `projecthub` folder, once; Hub's own files aren't changed. After a restart the built-in engine answers everything Hub did for Houston: the Settings pane's folders and scan depths, documents, and Open in VS Code, Reveal in Explorer and Open with default app (by Windows PowerShell's full path, for an id inside the scanned folders only). Browser bookmarks are read by Houston itself, with or without Hub.
 - **The user docs moved to the site** (2026-12-04). `docs/guide/` and `docs/mcp-server.md` are now pages at <https://houston.ai-automation-tools.dev/docs/>, with a sidebar, an outline and search; their source is the `houston-site` repo. Every link here points there, and AGENTS.md says a change that makes a page untrue opens a PR in that repo too. The roadmap, changelog and decisions stay here.

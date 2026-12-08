@@ -27,6 +27,7 @@ import { DevServers } from './devservers.js';
 import { fileListing, isLocalFileUrl, toUrl } from '../shared/url.js';
 import { chromeUserAgent, cleanSavedTabs, savedActiveIndex } from '../shared/session.js';
 import { allTools } from '../shared/tools.js';
+import { conptyInfo } from '../shared/shells.js';
 import { elementLine, pageHost } from '../shared/pageactions.js';
 import { Confirmations } from '../shared/confirm.js';
 import { Runs, changedFiles, runIdFromUrl, runInfo, runRows, runStateText } from '../shared/runs.js';
@@ -35,6 +36,7 @@ import { cleanOutput } from '../shared/output.js';
 import { Activity, activityRows } from '../shared/activity.js';
 import { menuItems } from '../shared/menu.js';
 import { rootFolders } from '../shared/tree.js';
+import { visitItem } from '../shared/recent.js';
 import { COLLECTION_PREFIX, isBrowserSource } from '../shared/bookmarks.js';
 import { bookmarkOp, bookmarks } from './bookmarks.js';
 import { isPermissionAllowed } from '../shared/permissions.js';
@@ -451,7 +453,7 @@ async function createWindow() {
     window: win,
     session: browseSession,
     send,
-    onVisit: (url, title) => send('recent:changed', store.addRecent({ type: 'url', target: url, label: title || url })),
+    onVisit: (url, title) => { const item = visitItem(url, title); if (item) send('recent:changed', store.addRecent(item)); },
     hubUrl: () => hub.url,
   });
   const terminals = new Terminals(send);
@@ -538,12 +540,18 @@ async function createWindow() {
   // The smoke run neither restores nor saves, so it can't disturb the real profile.
   const persistSpaces = () => { if (!process.env.ACC_SMOKE_DIR) store.saveWorkspaces(spaces); };
   persistSpaces();
+  /** The workspace whose saved tabs Home stood in for at start (Start and new tab: Home). */
+  let unopened = '';
   /** Fold the open tabs and this run's terminal folders into the saved state. */
   const snapshot = () => {
     const { urls, active } = tabs.snapshot();
     const kept = cleanSavedTabs(urls);
+    // Left on Home, the workspace keeps the tabs it never reopened, as every other one does.
+    // ponytail: a tab opened and closed again between snapshots still counts as never opened.
+    if (kept.length) unopened = '';
+    const keep = spaces.active === unopened;
     // Dropped entries (blank pages) shift the index; point it at the same URL if kept.
-    spaces = saveWorkspace(spaces, spaces.active, { tabs: kept, activeTab: active >= 0 ? kept.indexOf(urls[active]) : -1 });
+    if (!keep) spaces = saveWorkspace(spaces, spaces.active, { tabs: kept, activeTab: active >= 0 ? kept.indexOf(urls[active]) : -1 });
     for (const id of visited) spaces = saveWorkspace(spaces, id, { terminals: terminals.folders(id) });
   };
   /** @param {import('../shared/workspaces.js').Workspace} w */
@@ -564,6 +572,7 @@ async function createWindow() {
     if (!spaces.list.some((w) => w.id === id)) throw new Error(`No workspace ${id}`);
     if (conversation.busy) throw new Error('Wait for the chat to answer, or press Stop, before switching.');
     snapshot();
+    unopened = '';
     spaces = { ...spaces, active: id };
     visited.add(id);
     persistSpaces();
@@ -893,6 +902,7 @@ async function createWindow() {
     versions: { electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node },
     shell: terminals.shell,
     shells: terminals.list(),
+    windowsPty: conptyInfo(process.platform, os.release()),
     layout,
     browsePartition: BROWSE_PARTITION,
   }));
@@ -965,7 +975,7 @@ async function createWindow() {
     if (restored) return 0;
     restored = true;
     // Settings › Start and new tab: Home instead of the last session's tabs.
-    if (store.layout().startTab === 'start') return 0;
+    if (store.layout().startTab === 'start') { unopened = spaces.active; return 0; }
     openTabs(current());
     return tabs.list().length;
   });

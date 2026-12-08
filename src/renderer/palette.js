@@ -6,7 +6,7 @@ import { rankPalette } from './shared/palette.js';
 
 const ICONS = { action: '⚡', workspace: '🧭', tab: '🌐', terminal: '>_', file: '📄' };
 
-/** @typedef {import('./shared/palette.js').PaletteItem & { run: () => unknown }} Entry */
+/** @typedef {import('./shared/palette.js').PaletteItem & { run: () => unknown, icon?: string }} Entry */
 
 /**
  * @param {{
@@ -46,7 +46,7 @@ export function createPalette({ items, files, onOpen, onClose }) {
       row.id = `pal-${i}`;
       row.setAttribute('role', 'option');
       row.innerHTML = '<span class="icon"></span><span class="name"></span><span class="sub"></span>';
-      /** @type {HTMLElement} */ (row.querySelector('.icon')).textContent = ICONS[e.kind];
+      /** @type {HTMLElement} */ (row.querySelector('.icon')).textContent = e.icon || ICONS[e.kind];
       /** @type {HTMLElement} */ (row.querySelector('.name')).textContent = e.label;
       /** @type {HTMLElement} */ (row.querySelector('.sub')).textContent = e.detail || '';
       row.addEventListener('mousemove', () => { if (sel !== i) { sel = i; mark(); } });
