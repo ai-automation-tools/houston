@@ -539,12 +539,18 @@ async function createWindow() {
   // The smoke run neither restores nor saves, so it can't disturb the real profile.
   const persistSpaces = () => { if (!process.env.ACC_SMOKE_DIR) store.saveWorkspaces(spaces); };
   persistSpaces();
+  /** The workspace whose saved tabs Home stood in for at start (Start and new tab: Home). */
+  let unopened = '';
   /** Fold the open tabs and this run's terminal folders into the saved state. */
   const snapshot = () => {
     const { urls, active } = tabs.snapshot();
     const kept = cleanSavedTabs(urls);
+    // Left on Home, the workspace keeps the tabs it never reopened, as every other one does.
+    // ponytail: a tab opened and closed again between snapshots still counts as never opened.
+    if (kept.length) unopened = '';
+    const keep = spaces.active === unopened;
     // Dropped entries (blank pages) shift the index; point it at the same URL if kept.
-    spaces = saveWorkspace(spaces, spaces.active, { tabs: kept, activeTab: active >= 0 ? kept.indexOf(urls[active]) : -1 });
+    if (!keep) spaces = saveWorkspace(spaces, spaces.active, { tabs: kept, activeTab: active >= 0 ? kept.indexOf(urls[active]) : -1 });
     for (const id of visited) spaces = saveWorkspace(spaces, id, { terminals: terminals.folders(id) });
   };
   /** @param {import('../shared/workspaces.js').Workspace} w */
@@ -565,6 +571,7 @@ async function createWindow() {
     if (!spaces.list.some((w) => w.id === id)) throw new Error(`No workspace ${id}`);
     if (conversation.busy) throw new Error('Wait for the chat to answer, or press Stop, before switching.');
     snapshot();
+    unopened = '';
     spaces = { ...spaces, active: id };
     visited.add(id);
     persistSpaces();
@@ -966,7 +973,7 @@ async function createWindow() {
     if (restored) return 0;
     restored = true;
     // Settings › Start and new tab: Home instead of the last session's tabs.
-    if (store.layout().startTab === 'start') return 0;
+    if (store.layout().startTab === 'start') { unopened = spaces.active; return 0; }
     openTabs(current());
     return tabs.list().length;
   });

@@ -12,7 +12,8 @@ Statuses: **open** · **fixed** (shipped in a batch below) · **decision** (wait
 | 2 | #5, #8 | PR #111, 2026-12-03 |
 | 3 | #9, #11, #12 | PR #112, 2026-12-03 |
 | 4 | #10, #13, #14, #15 | PR #113, 2026-12-03 |
-| 5 | #16 to #22 | not yet committed (session 2, 2026-12-08) |
+| 5 | #16 to #22 | PR #126, 2026-12-08 |
+| 6 | #24 to #27 | PR #127, 2026-12-08 |
 
 ## Findings
 
@@ -41,6 +42,10 @@ Statuses: **open** · **fixed** (shipped in a batch below) · **decision** (wait
 | 21 | Bookmarks | With Settings or the bookmark manager open, the address bar was blank but ☆ stayed live and bookmarked the page underneath. | fixed |
 | 22 | Docs links | Each Docs, ?, F1 or palette **Docs:** click opened a new tab; ten clicks, ten tabs. | fixed |
 | 23 | Terminals | Narrowing the window cuts the prompt line short (`…\My-I`) and widening doesn't bring it back, until the shell draws a new prompt. | deferred |
+| 24 | Workspaces | A workspace whose folder isn't in Project Hub's tree left Files showing all of Hub, with nothing to say why. | fixed |
+| 25 | Workspaces | Removing a workspace left its terminals running, hidden, with no way to show them again. | fixed |
+| 26 | Workspaces | The Default workspace was **Houston** on Home's Workspaces card and **Default** in the 🧭 menu, its tooltip and the palette. | fixed |
+| 27 | Workspaces | With **Start and new tab** on Home, the workspace open at launch lost its saved tabs at the first switch; every other workspace kept its own. | fixed |
 
 ### 1, 2. App shortcuts swallowed by a focused terminal
 
@@ -183,6 +188,29 @@ Settings › General › Menu bar now says "The menus across the top of the wind
 
 xterm doesn't reflow the cursor's line on resize (`reflowCursorLine` defaults to false, "because shells usually handle this themselves"), and PSReadLine doesn't redraw its prompt, so the part past the new width is lost; Enter draws a whole one. Turning on `reflowCursorLine`, or passing `windowsPty: { backend: 'conpty', buildNumber }` as VS Code does, is the thing to try, with a check that a running TUI (vim, an agent CLI) doesn't garble.
 
+### 24. Files didn't say why a workspace wasn't scoped
+
+- **Repro:** add a workspace for a folder outside Project Hub's scan (a temp folder). The 🧭 button and its terminal follow it, but Files shows the whole Hub tree.
+- **Cause:** Files is scoped by the Hub id saved when the workspace is added. With no node for the folder there's no id, and `renderFiles()` fell back to the whole tree in silence. A folder added to Hub later never got an id either.
+- **Fix:** `setRoot()` in `src/renderer/sidebar.js` also takes the workspace's folder. When the saved id isn't in the tree, `nodeAt()` looks the folder up on each render, so a folder added to Hub afterwards scopes Files. When neither finds it, a note at the top of Files says so and points to **Settings › Project Hub**.
+- **Verified:** live: a scratch folder showed the note over the whole tree; Documents (in Hub) was scoped as before.
+
+### 25. A removed workspace's terminals kept running
+
+- **Repro:** add a workspace (its terminal opens), then remove it from the 🧭 menu. Its `pwsh` stays alive under Houston, its tab is hidden for good, and `list_terminals` still lists it.
+- **Fix:** after `workspace:remove`, the menu closes that workspace's terminals the way their × does (`closeWorkspace()` in `src/renderer/terminal.js`), so a run's command ends with it. The × tooltip says its terminals close.
+- **Verified:** live: removed through the menu's two clicks, the tab went, and Houston had one shell fewer.
+
+### 26. Default had two names
+
+`src/renderer/home.js` showed the Default workspace as **Houston**; it now uses its name, as the 🧭 menu, the tooltip, the palette and the docs do. The 🧭 button still reads **Houston** while Default is open, as the app's title.
+
+### 27. Home at launch dropped the workspace's tabs
+
+- **Cause:** `tabs:restore` skipped opening the active workspace's tabs (Home instead), and the next `snapshot()` saved the empty tab list over them.
+- **Fix:** `src/main/main.js` remembers the workspace Home stood in for, and its first snapshot keeps the saved tabs while no tab is open. Opening a tab, or switching away and back, ends that. A tab opened and closed again between two snapshots still counts as never opened.
+- **Verified:** live, Start with Home: Documents' example.org came back after a switch to Default and back; closing it and switching again left it closed.
+
 ## Not app bugs (found on the way)
 
 - **`mike_desktop` 45 commits behind main.** Since 2026-11-27 22:00, every run of the daily `Update All Repos` sync had failed on Houston, with conflicts in `AGENTS.md`, `docs/CHANGELOG.md` and `src/demo/harness.js`. PR #77 had been squash-merged, later PRs touched the same lines before the sync ran, and no push ever recreated the deleted remote branch. Resolved by merging `origin/main` (`3ba0b94`). Squash merges can cause it again. Two fixes are still open: merge `mike_desktop` PRs with a merge commit, or make `Sync-Repos.ps1` reset a branch whose content is all on main.
@@ -199,7 +227,7 @@ xterm doesn't reflow the cursor's line on resize (`reflowCursorLine` defaults to
 | Sidebar: Files, Bookmarks, Recent | yes | #17, #19, #21; tree, previews and their links (inside and outside the project), ☆ add, rename and move, manager and its search |
 | Sidebar: Git, Dev, Cron, News | looked at | #18; no workspace folder, so Git and Dev showed their empty state |
 | Agents, Integrations, Logs, approvals | looked at | #18; nothing pressed (shares the real Core) |
-| Workspaces | partly | #9, #11, #12 in session 1 |
+| Workspaces | yes | #9, #11, #12 in session 1; #24 to #27: add (twice, a missing and a relative folder), switch by API, Home and the menu, remove while active, quit and restart. Chat per workspace not tried (no API key) |
 | Command palette | yes | #19 |
 | Chat pane | opens | no API key in the test profile |
 | Settings, Health, Connections | yes | #20; every Settings section, terminal font and cursor applied live and saved |

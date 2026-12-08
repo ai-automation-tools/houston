@@ -138,7 +138,7 @@ export function createHome(o) {
       const current = s.id === w.active;
       return {
         dot: current ? 'ok' : '',
-        name: s.id === 'default' ? 'Houston' : s.name,
+        name: s.name,
         sub: [s.folder ? baseName(s.folder) : 'all of Project Hub', current ? 'current' : ''].filter(Boolean).join(' · '),
         title: s.folder || 'The whole Project Hub tree',
         open: current ? undefined : () => api.workspace.switch(s.id).catch(fail),

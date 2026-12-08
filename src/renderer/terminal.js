@@ -230,6 +230,11 @@ export class TerminalPanel {
     if (this.activeId === id) this.activate(this.lastId());
   }
 
+  /** Close every terminal of a workspace, as its tab's × does. @param {string} ws */
+  closeWorkspace(ws) {
+    for (const s of [...this.sessions.values()]) if (s.ws === ws) this.close(s.id);
+  }
+
   fitActive() {
     const s = this.activeId !== null ? this.sessions.get(this.activeId) : null;
     if (!s || !s.pane.offsetWidth) return;
