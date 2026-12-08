@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { conptyInfo, pickShell, shellProfiles } from '../src/shared/shells.js';
+import { conptyInfo, parseWslList, pickShell, shellProfiles } from '../src/shared/shells.js';
 import { appKey, menuItems, pasteLabel, pasteLines } from '../src/shared/menu.js';
 
 const env = { ProgramFiles: 'C:\\Program Files', SystemRoot: 'C:\\Windows', LOCALAPPDATA: 'C:\\Users\\dev\\AppData\\Local' };
@@ -22,6 +22,19 @@ test('shellProfiles skips missing shells and finds a per-user Git install', () =
 
 test('shellProfiles falls back to powershell.exe on PATH when nothing is found', () => {
   assert.deepEqual(shellProfiles({}, () => false).map((s) => [s.id, s.file]), [['powershell', 'powershell.exe']]);
+});
+
+test('shellProfiles adds one fixed wsl.exe profile per WSL distribution', () => {
+  const all = shellProfiles(env, (f) => f.endsWith('cmd.exe'), ['Ubuntu-24.04']);
+  assert.deepEqual(all.map((s) => s.id), ['cmd', 'wsl:Ubuntu-24.04']);
+  assert.deepEqual([all[1].file, all[1].args, all[1].distro], ['C:\\Windows\\System32\\wsl.exe', ['-d', 'Ubuntu-24.04'], 'Ubuntu-24.04']);
+  assert.equal(pickShell(all, 'wsl:Ubuntu-24.04').id, 'wsl:Ubuntu-24.04');
+});
+
+test('parseWslList reads UTF-16 or UTF-8, drops Docker Desktop and anything but a plain name', () => {
+  const out = '\uFEFFUbuntu-24.04\r\ndocker-desktop\r\nDebian\r\n-d evil\r\nx & y\r\n\r\n';
+  assert.deepEqual(parseWslList(Buffer.from(out, 'utf16le')), ['Ubuntu-24.04', 'Debian']);
+  assert.deepEqual(parseWslList(Buffer.from(out, 'utf8')), ['Ubuntu-24.04', 'Debian']);
 });
 
 test('pickShell takes a known id and gives the default for anything else', () => {

@@ -194,8 +194,10 @@
       <section id="terminal-panel" aria-label="Terminal">
         <div class="term-head">
           <div id="term-tabs" role="tablist" aria-label="Terminals"></div>
-          <button id="term-new" class="icon-btn" title="New terminal (Ctrl+Shift+`)" aria-label="New terminal">＋</button>
-          <button id="term-shells" class="icon-btn" title="New terminal with…" aria-label="Choose a shell for a new terminal" aria-haspopup="menu">⌄</button>
+          <div class="split-btn" role="group" aria-label="New terminal">
+            <button id="term-new" class="icon-btn" title="New terminal in the default shell (Ctrl+Shift+`)" aria-label="New terminal">＋</button>
+            <button id="term-shells" class="icon-btn" title="Pick a shell: PowerShell, Command Prompt, Git Bash, WSL…" aria-label="New terminal in a chosen shell" aria-haspopup="menu"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+          </div>
           <button class="icon-btn" data-docs="terminal" title="Terminals in the docs" aria-label="Terminals in the docs">?</button>
           <button id="term-toggle" class="icon-btn" title="Hide terminal (Ctrl+`)" aria-label="Hide terminal">▾</button>
         </div>

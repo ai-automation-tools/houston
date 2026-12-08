@@ -896,7 +896,7 @@ async function createWindow() {
     return file;
   };
 
-  handle('app:info', () => ({
+  handle('app:info', async () => (await terminals.ready, {
     hubUrl: hub.url,
     quickLinks: store.settings().quickLinks,
     versions: { electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node },
