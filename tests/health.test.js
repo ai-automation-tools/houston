@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LOG_TARGET_BYTES, bundleName, bytes, coreHealthRows, diagnosticsBundle, healthBody, scrub } from '../src/shared/health.js';
+import { LOG_TARGET_BYTES, bundleName, bytes, coreHealthRows, diagnosticsBundle, healthBody, healthSummary, scrub } from '../src/shared/health.js';
 import { escapeHtml } from '../src/shared/docs.js';
 import { isAllowedNavigation, toUrl } from '../src/shared/url.js';
 
@@ -47,6 +47,21 @@ test('healthBody escapes every value, marks each state and says what is failing'
   assert.match(html, /<td>✗<\/td><td>Project Hub<\/td>/);
   assert.match(html, /<td>✓<\/td><td>Audit chain<\/td>/);
   assert.match(healthBody({ app: {}, rows: coreHealthRows(healthy) }, escapeHtml), /everything checked is working/);
+  // The copyable block is escaped too, and selects whole on a click.
+  assert.match(html, /<pre style="user-select: all[^"]*">Houston health: 1 failing\n/);
+  assert.equal((html.match(/<script>/g) ?? []).length, 0);
+});
+
+test('healthSummary is the page as text, scrubbed like the bundle', () => {
+  const text = healthSummary({
+    app: { Houston: '0.1.0', 'Data folder': 'C:\\Users\\dev\\AppData\\Roaming\\ai-command-center' },
+    rows: [{ id: 'chat', name: 'Chat model', state: 'bad', detail: 'Key sk-made-up-1234 refused', fix: 'Set a new key' }, ...coreHealthRows(healthy)],
+  }, { home: 'C:\\Users\\dev', secrets: ['sk-made-up-1234'] });
+  assert.equal(text.split('\n')[0], 'Houston health: 1 failing');
+  assert.match(text, /^Data folder: %USERPROFILE%\\AppData\\Roaming\\ai-command-center$/m);
+  assert.match(text, /^✗ Chat model: Key \[REDACTED\] refused \(to fix: Set a new key\)$/m);
+  assert.match(text, /^✓ Audit chain: /m);
+  assert.doesNotMatch(text, /sk-made-up|Users\\dev/);
 });
 
 test('scrub: the user folder in any slash, case or JSON escaping, and secret values', () => {

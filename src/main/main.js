@@ -455,7 +455,7 @@ async function createWindow() {
     runlog: { title: 'Run', render: async (url) => runLog(url) },
     transcript: { title: 'Transcript', render: transcriptPage },
     settings: { title: 'Settings', render: () => settingsPage() },
-    health: { title: 'Health', render: async () => docPage({ title: 'Health', trail: 'Houston › Health', body: healthBody(await healthSnapshot(), escapeHtml) }) },
+    health: { title: 'Health', render: async () => docPage({ title: 'Health', trail: 'Houston › Health', body: healthBody(await healthSnapshot(), escapeHtml, { home: os.homedir(), secrets: appSecretValues() }) }) },
     identities: { title: 'Identity Center', render: () => identitiesPage() },
   });
   // Hub rescans on its own; reload the tree and drop the doc index when it says so.

@@ -396,7 +396,7 @@ export function demoHarness({ now, emit, openTerminal, fallback, approvalAfterMs
             { id: 'chat', name: 'Chat model', state: 'off', detail: 'Not set up', fix: 'Set ACC_CHAT_API_KEY and ACC_CHAT_MODEL in .env, then restart the app.' },
             ...coreHealthRows({ audit: { events: events.length, breaks: 0, firstBreak: null }, storage: { audit: 48_000, transcripts: 210_000, backups: 0, total: 1_300_000 }, log: [] }),
           ],
-        }, escapeHtml);
+        }, escapeHtml, { home: 'C:\\Users\\dev' });
       }
       const id = transcriptIdFromUrl(url);
       if (id === null) return null;

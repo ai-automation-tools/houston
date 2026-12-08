@@ -15,6 +15,8 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
+- **Health: copy the summary for a bug report** (2026-12-08). *Later.* The Health page ends with the same checks as plain text, one line each with what to do. A click selects it all and Ctrl+C copies it. It is scrubbed as the diagnostics bundle is: your user folder becomes %USERPROFILE% and the app's own keys are left out.
+
 - **Smoke checks the right-click menus** (2026-12-08). *UI/UX audit.* In a smoke run, every context menu records its items instead of drawing a native menu nothing could click. A new check right-clicks the terminal (its Paste item previews a two-line clipboard and pastes nothing until picked), a tab, a Bookmarks row, a Recent row and the address bar, and checks what each offers. The smoke profile is seeded with one bookmark for it.
 
 - **`Start-Houston.ps1`** (2026-12-08). *Code health.* The launcher that starts Houston with no console window is now `scripts\Start-Houston.ps1`. `Start-AICommandCenter.ps1` stays as a one-line shim that runs it with the same arguments, so existing shortcuts and tasks keep working.

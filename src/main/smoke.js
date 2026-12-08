@@ -1238,7 +1238,10 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           agentRun.health = await hView.view.webContents.executeJavaScript(`({
             rows: Object.fromEntries([...document.querySelectorAll('tbody tr')].filter((r) => r.cells.length === 4).map((r) => [r.cells[1].textContent, r.cells[0].textContent])),
             scripts: document.scripts.length,
+            copy: document.querySelector('pre')?.textContent ?? '',
+            selectAll: document.querySelector('pre') ? getComputedStyle(document.querySelector('pre')).userSelect : '',
           })`);
+          agentRun.health.copyHome = agentRun.health.copy.toLowerCase().includes(os.homedir().toLowerCase());
           tabs.close(hTab.id);
         }
         try {
@@ -1401,8 +1404,9 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           && st.rows['Agent identities and grants']?.startsWith('2 identities, 3 grants (2 ask)') && st.rows.Folder?.toLowerCase() === ws.toLowerCase()
           && agentRun.settingsKey === 'CmdOrCtrl+,'), { ...st, key: agentRun?.settingsKey });
       const hl = agentRun?.health;
-      check('Help › Health shows every check with the Core\'s audit chain and storage; the diagnostics bundle holds them with the user folder scrubbed',
-        Boolean(hl && hl.scripts === 0 && hl.rows['Houston Core'] === '✓' && hl.rows['Audit chain'] === '✓' && hl.rows['Core storage'] === '✓' && hl.rows['MCP server'] === '✓'
+      check('Help › Health shows every check with the Core\'s audit chain and storage, and as text to copy; the copy and the diagnostics bundle have the user folder scrubbed',
+        Boolean(hl && hl.scripts === 0 && hl.rows['Houston Core'] === '✓' && /^Houston health: /.test(hl.copy) && /\n✓ Audit chain: /.test(hl.copy)
+          && hl.selectAll === 'all' && hl.copyHome === false && hl.copy.includes('%USERPROFILE%') && hl.rows['Audit chain'] === '✓' && hl.rows['Core storage'] === '✓' && hl.rows['MCP server'] === '✓'
           && agentRun.bundle?.checks > 5 && agentRun.bundle.coreLog && agentRun.bundle.home === false), { ...hl, bundle: agentRun?.bundle });
       const ig = agentRun?.integrations;
       check('the Integrations tab shows a registered server\'s command before it runs, installs it, lists the tools a pin would serve, shows one whole on a click, and pins them',

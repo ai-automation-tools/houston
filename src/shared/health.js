@@ -54,22 +54,48 @@ export function coreHealthRows(h) {
 /** @type {Record<string, string>} */
 const MARK = { ok: '✓', warn: '!', bad: '✗', off: '–' };
 
-/**
- * The page body: the app's versions, then one table row per check.
- * @param {{ app: Record<string, string>, rows: HealthRow[] }} s
- * @param {(t: string) => string} esc HTML escaping
- */
-export function healthBody({ app, rows }, esc) {
+/** @param {HealthRow[]} rows */
+function verdict(rows) {
   const bad = rows.filter((r) => r.state === 'bad').length;
   const warn = rows.filter((r) => r.state === 'warn').length;
-  const summary = bad || warn ? [bad && `${bad} failing`, warn && `${warn} to look at`].filter(Boolean).join(', ') : 'everything checked is working';
+  return bad || warn ? [bad && `${bad} failing`, warn && `${warn} to look at`].filter(Boolean).join(', ') : 'everything checked is working';
+}
+
+/**
+ * The page as plain text, to paste into a bug report or a chat: the verdict, the versions and
+ * one line per check, scrubbed as the diagnostics bundle is.
+ * @param {{ app: Record<string, string>, rows: HealthRow[] }} s
+ * @param {{ home?: string, secrets?: string[] }} [opts]
+ */
+export function healthSummary({ app, rows }, opts = {}) {
+  const lines = [
+    `Houston health: ${verdict(rows)}`,
+    ...Object.entries(app).map(([k, v]) => `${k}: ${v}`),
+    '',
+    ...rows.map((r) => `${MARK[r.state] ?? '?'} ${r.name}: ${r.detail}${r.fix ? ` (to fix: ${r.fix})` : ''}`),
+  ];
+  return scrub(lines.join('\n'), opts);
+}
+
+/**
+ * The page body: the app's versions, one table row per check, then the same as text to copy.
+ * @param {{ app: Record<string, string>, rows: HealthRow[] }} s
+ * @param {(t: string) => string} esc HTML escaping
+ * @param {{ home?: string, secrets?: string[] }} [opts] what the copyable text leaves out
+ */
+export function healthBody({ app, rows }, esc, opts = {}) {
+  const summary = verdict(rows);
   return `<h1>Health</h1><p class="note">Checked when this page opened: ${esc(summary)}. Reload it to check again. `
     + 'Help › Save Diagnostics Bundle writes all of this and the newest log lines to a file on this machine, for a bug report: your user folder is written as %USERPROFILE% and secret values are left out.</p>'
     + '<h2>This install</h2><table><tbody>'
     + Object.entries(app).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')
     + '</tbody></table><h2>Checks</h2><table><thead><tr><th></th><th>What</th><th>Now</th><th>To fix</th></tr></thead><tbody>'
     + rows.map((r) => `<tr><td>${MARK[r.state] ?? ''}</td><td>${esc(r.name)}</td><td>${esc(r.detail)}</td><td>${esc(r.fix ?? '')}</td></tr>`).join('')
-    + '</tbody></table>';
+    + '</tbody></table>'
+    // The page runs no script, so no Copy button: one click selects the whole block (user-select: all), Ctrl+C copies it.
+    + '<h2 id="copy">Copy for a bug report</h2><p class="note">Click the text once to select all of it, then press Ctrl+C. '
+    + 'Your user folder is written as %USERPROFILE% and secret values are left out.</p>'
+    + `<pre style="user-select: all; white-space: pre-wrap">${esc(healthSummary({ app, rows }, opts))}</pre>`;
 }
 
 /** @param {string} s */
