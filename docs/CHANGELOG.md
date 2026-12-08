@@ -15,6 +15,8 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
+- **The fallback shell runs by its full path** (2026-12-08). *Later.* When no shell is at its usual place, the terminal used to start a bare `powershell.exe`, which Windows looks for in the starting folder first, so a workspace repo holding its own `powershell.exe` would have run instead. It now takes the one on PATH's absolute entries (`onPath()`, as the Git and Dev tabs do), or the usual path, which fails to start rather than run a stray copy.
+
 - **Enter no longer sends while you're choosing an IME candidate** (2026-12-08). *Modern web platform.* Typing Japanese, Chinese or Korean, the Enter that confirms a candidate used to send the chat message, save a rename or a setting, step the find bar or pick a palette or search result. Every text field with its own Enter handler now ignores Enter while a composition is open (`isComposing`, or `keyCode` 229): the chat box and conversation rename, the find bar, the sidebar search, the palette, the bookmark rename box, Settings fields and the Workspaces form.
 
 - **Connections and the palette close on an outside click natively** (2026-12-08). *Modern web platform.* Both dialogs use `closedby="any"`; the old backdrop click listener runs only where that isn't supported.
