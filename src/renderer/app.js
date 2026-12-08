@@ -759,7 +759,7 @@ async function showSpace(w) {
   const cur = w.list.find((x) => x.id === w.active);
   spaceBtn.textContent = `🧭 ${profileName && profileName !== 'Default' ? `${profileName} · ` : ''}${cur && w.active !== 'default' ? cur.name : 'Houston'}`;
   spaceBtn.title = `Workspace: ${cur?.name || 'Default'}${w.folder ? ` (${w.folder})` : ''}. Click to switch, add or remove a workspace.`;
-  sidebar.setRoot(cur?.hubId || '');
+  sidebar.setRoot(cur?.hubId || '', cur?.folder || '');
   terminals.showWorkspace(w.active);
   home.workspaceChanged();
   if (w.live || !layout.terminalOpen) return;
@@ -809,11 +809,15 @@ function renderSpaceMenu(prof) {
     if (w.id !== 'default') {
       // Remove takes two clicks: the first arms it. The folder is never touched.
       const x = mk('button', 'sm-x', '×');
-      x.title = `Remove ${w.name} from Houston (the folder stays)`;
+      x.title = `Remove ${w.name} from Houston: its terminals close, the folder stays`;
       x.addEventListener('click', () => {
         if (!x.classList.contains('armed')) { x.classList.add('armed'); x.textContent = 'Remove'; return; }
         spaceMenu.hidePopover();
-        menuDo(() => api.workspace.remove(w.id));
+        menuDo(async () => {
+          await api.workspace.remove(w.id);
+          // Hidden terminals of a workspace that's gone could never show again.
+          terminals.closeWorkspace(w.id);
+        });
       });
       const wrap = mk('span', 'sm-right');
       wrap.append(...(right ? [right] : []), x);

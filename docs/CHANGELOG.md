@@ -15,6 +15,12 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
+- **Live-test fixes, batch 6** (2026-12-08; [notes](audits/live-test/2026-12-03/LIVE-TEST.md), #24 to #27):
+  - A workspace whose folder isn't in Project Hub's tree gets a note at the top of Files saying why it shows everything; Files also finds a folder added to Hub after the workspace.
+  - Removing a workspace closes its terminals; they used to keep running, hidden for good.
+  - Home's Workspaces card calls the Default workspace **Default**, as the 🧭 menu does.
+  - With Home at start, the workspace open at launch keeps its saved tabs; the first switch used to drop them.
+
 - **Live-test fixes, batch 5** (2026-12-08; [notes](audits/live-test/2026-12-03/LIVE-TEST.md), #16 to #22):
   - The address bar's suggestions show over Home and Settings; they opened underneath them.
   - A file previewed from Files is listed in Recent by its path, with 📄, and a click opens it again.
