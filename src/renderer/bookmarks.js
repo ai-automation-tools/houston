@@ -57,7 +57,7 @@ export function createMarks(api, toast) {
       toast(`Deleted ${what}`, {
         label: 'Undo',
         run: async () => {
-          for (const i of [...items].reverse()) await marks.do({ op: 'import', collection: i.collection, folder: i.folder, before: i.next, nodes: [i.node] });
+          for (const i of items.toReversed()) await marks.do({ op: 'import', collection: i.collection, folder: i.folder, before: i.next, nodes: [i.node] });
         },
       });
     },
@@ -167,7 +167,7 @@ export function editInPlace(label, value, save, aria = 'Name') {
   };
   input.addEventListener('keydown', (e) => {
     e.stopPropagation();
-    if (e.key === 'Enter') finish(true);
+    if (e.key === 'Enter') { e.preventDefault(); if (e.isComposing || e.keyCode === 229) return; finish(true); }
     if (e.key === 'Escape') finish(false);
   });
   input.addEventListener('blur', () => finish(true));

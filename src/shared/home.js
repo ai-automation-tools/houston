@@ -46,7 +46,7 @@ export function homeRuns(starts, ends) {
  */
 export function homeHighlights(feed, max = 6) {
   const marked = feed.items.filter((i) => i.highlight);
-  return (marked.length ? marked : [...feed.items].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))).slice(0, max);
+  return (marked.length ? marked : feed.items.toSorted((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))).slice(0, max);
 }
 
 /**

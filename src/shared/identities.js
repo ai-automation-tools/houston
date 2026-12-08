@@ -47,7 +47,7 @@ const TYPES = { file: 'Files', net: 'Network', tool: 'MCP tools', command: 'Comm
  * @param {(s: string) => string} esc
  */
 export function identitiesBody({ identities, reach, sessions, starts, now }, esc) {
-  const list = [...identities].sort((a, b) => Number(a.kind === 'operator') - Number(b.kind === 'operator')
+  const list = identities.toSorted((a, b) => Number(a.kind === 'operator') - Number(b.kind === 'operator')
     || Number(a.status === 'retired') - Number(b.status === 'retired') || a.id.localeCompare(b.id));
   const runs = (/** @type {Identity} */ i) => `${i.containment === 'unconfined' && i.kind !== 'operator' ? '⚠ broad access, unconfined' : i.containment}${i.backend ? ` · ${i.backend}` : ''}`;
   const overdue = list.filter((i) => reviewState(i, now).state === 'overdue').length;

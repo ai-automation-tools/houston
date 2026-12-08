@@ -68,7 +68,7 @@ function readConfigJson(file) {
   try { raw = fs.readFileSync(file, 'utf8'); }
   catch { throw new Error(`cannot read config: ${file}`); }
   try { return JSON.parse(raw.replace(/^\uFEFF/, '')); }
-  catch (e) { throw new Error(`${file} is not valid JSON — ${e.message}`); }
+  catch (e) { throw new Error(`${file} is not valid JSON — ${e.message}`, { cause: e }); }
 }
 
 /** Read and validate the server's own hub.config.json (port/title/favicon only). */

@@ -27,7 +27,7 @@ export async function startChat(api) {
   const trayEl = $('chat-tray');
   const renderTray = () => {
     const list = $('chat-tray-items');
-    list.innerHTML = '';
+    list.replaceChildren();
     for (const t of tray) {
       const row = document.createElement('div');
       row.className = 'tray-item';
@@ -97,7 +97,7 @@ export async function startChat(api) {
     if (e.type === 'result') line(`tool ${e.ok ? 'ok' : 'failed'}`, `${e.ok ? '✓' : '✗'} ${e.text}`);
   };
   const intro = async () => {
-    log.innerHTML = '';
+    log.replaceChildren();
     const info = await api.chat.info();
     $('chat-model').textContent = info.model;
     model = info.model;
@@ -150,7 +150,7 @@ export async function startChat(api) {
   };
   const renderConvs = () => {
     convTitle.textContent = `${convs.name || 'New conversation'} ▾`;
-    convList.innerHTML = '';
+    convList.replaceChildren();
     if (!convs.list.length) {
       convList.innerHTML = '<div class="panel-note"></div>';
       /** @type {HTMLElement} */ (convList.firstElementChild).textContent = convSearch.value.trim() ? 'No conversation matches.' : 'Nothing saved yet: a conversation is listed after its first message.';
@@ -198,7 +198,7 @@ export async function startChat(api) {
           }
         };
         box.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+          if (e.key === 'Enter') { e.preventDefault(); if (e.isComposing || e.keyCode === 229) return; finish(true); }
           if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
         });
         box.addEventListener('blur', () => finish(true));
@@ -276,6 +276,8 @@ export async function startChat(api) {
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
+      // Enter that confirms an IME candidate (Japanese, Chinese, Korean) doesn't send.
+      if (e.isComposing || e.keyCode === 229) return;
       $('chat-form').requestSubmit();
     }
   });

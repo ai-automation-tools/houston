@@ -70,7 +70,7 @@ export function parseFeed(raw) {
 }
 
 /** Newest first; undated last. @param {Item[]} items */
-const newest = (items) => [...items].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+const newest = (items) => items.toSorted((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
 
 /**
  * What the Feed tab shows: bookmarked items first, then each category with its definition and items, newest first.

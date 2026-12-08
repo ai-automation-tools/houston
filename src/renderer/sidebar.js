@@ -147,7 +147,7 @@ export class Sidebar {
     });
     this.el.search.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { this.el.search.value = ''; this.runSearch(); }
-      if (e.key === 'Enter') /** @type {HTMLElement | null} */ (this.el.results.querySelector('.row'))?.click();
+      if (e.key === 'Enter') { e.preventDefault(); if (e.isComposing || e.keyCode === 229) return; /** @type {HTMLElement | null} */ (this.el.results.querySelector('.row'))?.click(); }
     });
     popMenu(this.el.sources, () => this.renderSources(), this.coverPage);
     popMenu(this.el.actions, () => this.renderActions(), this.coverPage);
@@ -281,7 +281,7 @@ export class Sidebar {
     const nodes = top ? top.children || [] : this.scan.tree;
     // Search covers what the tree shows.
     this.fileIndex = top ? flatten(nodes) : all;
-    this.el.files.innerHTML = '';
+    this.el.files.replaceChildren();
     if (this.rootDir && !top) {
       this.el.files.append(note(`${baseName(this.rootDir)} isn't in Project Hub's tree, so Files shows all of it. Add its folder in Settings › Project Hub to browse it here.`));
     }
@@ -301,7 +301,7 @@ export class Sidebar {
       this.scan = await this.api.hub.scan(fresh);
       this.renderFiles();
     } catch (err) {
-      this.el.files.innerHTML = '';
+      this.el.files.replaceChildren();
       this.el.files.append(note(`${errText(err)}\n\nStart Project Hub (${PROJECT_HUB_REPO}), or point settings.json or ACC_HUB_URL at it, then press Retry.`, true));
       const retry = document.createElement('button');
       retry.textContent = 'Retry';
@@ -468,12 +468,12 @@ export class Sidebar {
       const data = await this.api.hub.webmarks(this.bookmarkSource || undefined);
       const roots = data.roots || [];
       this.bookmarkIndex = flattenBookmarks(roots);
-      tree.innerHTML = '';
+      tree.replaceChildren();
       tree.append(note('Read-only: right-click to copy a bookmark or a folder into one of your collections.'));
       for (const r of roots) tree.append(this.bookmarkRow(r, 0, true));
       if (!this.bookmarkIndex.length) tree.append(note('No bookmarks in this source.'));
     } catch (err) {
-      tree.innerHTML = '';
+      tree.replaceChildren();
       tree.append(note(errText(err), true));
     }
   }
@@ -810,12 +810,12 @@ export class Sidebar {
   async loadNews() {
     this.newsLoaded = true;
     const host = this.el.newsList;
-    host.innerHTML = '';
+    host.replaceChildren();
     host.append(note('Fetching headlines…'));
     this.el.newsSources.textContent = '';
     try {
       const { sources, items } = /** @type {{ sources: { label: string, count: number, error?: string }[], items: import('./shared/news.js').NewsItem[] }} */ (await this.api.news.list());
-      host.innerHTML = '';
+      host.replaceChildren();
       if (!sources.length) {
         host.append(note('No news sources yet: an RSS or Atom feed, a Markdown page, or a local .md file.'), this.setUp());
         return;
@@ -840,7 +840,7 @@ export class Sidebar {
         host.append(row);
       }
     } catch (err) {
-      host.innerHTML = '';
+      host.replaceChildren();
       host.append(note(errText(err), true));
     }
   }
@@ -851,7 +851,7 @@ export class Sidebar {
    */
   async loadFeed() {
     const host = this.el.feedList;
-    host.innerHTML = '';
+    host.replaceChildren();
     try {
       const f = /** @type {any} */ (await this.api.feed.list());
       if (f.error) { host.append(note(f.error)); if (f.unset) host.append(this.setUp()); this.el.feedWhen.textContent = ''; return; }
@@ -881,7 +881,7 @@ export class Sidebar {
         for (const i of c.items) host.append(item(i));
       }
     } catch (err) {
-      host.innerHTML = '';
+      host.replaceChildren();
       host.append(note(errText(err), true));
     }
   }
@@ -933,7 +933,7 @@ export class Sidebar {
 
   renderRecent() {
     const host = this.el.recent;
-    host.innerHTML = '';
+    host.replaceChildren();
     if (!this.recent.length) { host.append(note('Files, pages and terminals you open show up here.')); return; }
     for (const r of this.recent) host.append(this.recentRow(r));
   }
@@ -983,7 +983,7 @@ export class Sidebar {
 
   renderCalls() {
     const host = this.el.mcpList;
-    host.innerHTML = '';
+    host.replaceChildren();
     this.showWorkCount();
     const query = this.el.runsSearch.value.trim();
     if (query) {
@@ -1064,12 +1064,12 @@ export class Sidebar {
    */
   async loadGit() {
     const host = this.el.gitList;
-    host.innerHTML = '';
+    host.replaceChildren();
     this.el.gitBranch.textContent = '';
     host.append(note('Asking git…'));
     try {
       const st = await this.api.git.status();
-      host.innerHTML = '';
+      host.replaceChildren();
       if (!st.repo) {
         host.append(note(st.reason));
         if (st.noFolder) host.append(chooseWorkspace());
@@ -1114,7 +1114,7 @@ export class Sidebar {
         }
       }
     } catch (err) {
-      host.innerHTML = '';
+      host.replaceChildren();
       host.append(note(errText(err), true));
     }
   }
@@ -1130,11 +1130,11 @@ export class Sidebar {
     try {
       info = await this.api.dev.info();
     } catch (err) {
-      host.innerHTML = '';
+      host.replaceChildren();
       host.append(note(errText(err), true));
       return;
     }
-    host.innerHTML = '';
+    host.replaceChildren();
     const folderName = (/** @type {string} */ f) => f.split(/[\\/]/).filter(Boolean).pop() || f;
     this.el.devFolder.textContent = info.folder ? `${folderName(info.folder)}${info.manager ? ` · ${info.manager}` : ''}` : '';
     this.el.devFolder.title = info.folder || '';
@@ -1211,7 +1211,7 @@ export class Sidebar {
     } catch (err) {
       info = { error: errText(err) };
     }
-    host.innerHTML = '';
+    host.replaceChildren();
     this.el.agentsFolder.textContent = info.folder ? baseName(info.folder) : '';
     this.el.agentsFolder.title = info.folder ? `Sessions start in ${info.folder}` : '';
     if (info.error) { host.append(note(info.error, true)); return; }
@@ -1302,7 +1302,7 @@ export class Sidebar {
       info = { error: errText(err) };
     }
     const outer = this.el.integrationsList;
-    outer.innerHTML = '';
+    outer.replaceChildren();
     if (info.error) { outer.append(note(info.error, true)); return; }
     // Each group folds under its heading; what's folded stays folded across reloads.
     const folded = (this.foldedGroups ??= new Set());
@@ -1419,7 +1419,7 @@ export class Sidebar {
     } catch (err) {
       r = { error: errText(err) };
     }
-    host.innerHTML = '';
+    host.replaceChildren();
     if (r.error) { host.append(note(r.error, true)); return; }
     // The choices come back with every answer; keep what's picked, even if it scrolled out.
     /** @param {HTMLSelectElement} sel @param {{ id: string, label: string }[]} options */
@@ -1485,7 +1485,7 @@ export class Sidebar {
   async loadCron() {
     this.cronLoaded = true;
     const host = this.el.cronList;
-    host.innerHTML = '';
+    host.replaceChildren();
     host.append(note('Asking Cronsole…'));
     try {
       const tasks = await this.api.cronsole.tasks();
@@ -1494,7 +1494,7 @@ export class Sidebar {
       this.renderCron(tasks);
     } catch (err) {
       this.cronTasks = null;
-      host.innerHTML = '';
+      host.replaceChildren();
       host.append(note(errText(err), true));
     }
   }
@@ -1510,7 +1510,7 @@ export class Sidebar {
     const tasks = filterTasks(all, { query, docs: pressed('cron-docs'), failed: pressed('cron-failed') });
     const count = document.getElementById('cron-count');
     if (count) count.textContent = tasks.length === all.length ? `${all.length} task${all.length === 1 ? '' : 's'}` : `${tasks.length} of ${all.length}`;
-    host.innerHTML = '';
+    host.replaceChildren();
     if (!all.length) host.append(note('Cronsole has no tasks.'));
     else if (!tasks.length) host.append(note('No task matches the filter.'));
     const now = Date.now();
@@ -1550,7 +1550,7 @@ export class Sidebar {
     try {
       /** @type {import('./shared/cronsole.js').CronRun[]} */
       const runs = await this.api.cronsole.history(taskId);
-      box.innerHTML = '';
+      box.replaceChildren();
       const g = await grant;
       if (g) {
         const s = grantLine(g, Date.now());
@@ -1581,7 +1581,7 @@ export class Sidebar {
         box.append(line);
       }
     } catch (err) {
-      box.innerHTML = '';
+      box.replaceChildren();
       box.append(note(errText(err), true));
     }
   }
@@ -1671,7 +1671,7 @@ export class Sidebar {
     }
     this.el.files.hidden = this.el.bookmarks.hidden = this.el.recent.hidden = this.el.mcp.hidden = this.el.cron.hidden = this.el.git.hidden = this.el.dev.hidden = this.el.news.hidden = this.el.feed.hidden = this.el.agents.hidden = this.el.logs.hidden = this.el.integrations.hidden = true;
     res.hidden = false;
-    res.innerHTML = '';
+    res.replaceChildren();
 
     const { files, bookmarks: marks, recent } = searchAll({ files: this.fileIndex, bookmarks: this.bookmarkIndex, recent: this.recent }, query);
 
