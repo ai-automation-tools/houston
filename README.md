@@ -53,7 +53,7 @@ An agent (Claude Code, or Claude in the sidebar) can drive it, and runs nothing 
 | Part | What it does |
 |:---|:---|
 | **🌐 Browser** | Tabs, extensions, built-in ad blocking |
-| **💻 Terminals** | PowerShell 7, Windows PowerShell, Command Prompt or Git Bash, in tabs |
+| **💻 Terminals** | PowerShell 7, Windows PowerShell, Command Prompt, Git Bash or a WSL distribution, in tabs |
 | **🧭 Workspaces** | A folder with its own tabs, terminals and chat |
 | **⚡ Command palette** | Ctrl+K: actions, tabs, terminals, workspaces and files in one box |
 | **📁 Files** | Every project from [Project Hub](https://github.com/ai-automation-tools/project-hub), opened in a tab |

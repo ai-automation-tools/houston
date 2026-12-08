@@ -15,6 +15,8 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
+- **WSL terminals and a clearer new-terminal button** (2026-12-08). ＋ and its ⌄ are now one split button in the terminal strip: ＋ opens the default shell, ⌄ lists every shell to pick from, so the picker no longer looks like a stray arrow. Each installed WSL distribution joins that list as **<name> (WSL)**, a fixed `wsl.exe -d <name>` profile; Docker Desktop's own distributions are left out. Main reads them once at start from `wsl.exe -l -q` without blocking (`parseWslList()` in `src/shared/shells.js`, tested), and the tab is named after the distribution.
+
 - **Live-test fix, batch 7** (2026-12-08; [notes](audits/live-test/2026-12-03/LIVE-TEST.md), #23): on Windows the terminals reflow the prompt's line when the window narrows or widens, as ConPTY does, so a long prompt no longer stays cut short and typing after a resize lands where it should. The settings are VS Code's for ConPTY (`windowsPty` with the Windows build, and `reflowCursorLine`).
 
 - **Live-test fixes, batch 6** (2026-12-08; [notes](audits/live-test/2026-12-03/LIVE-TEST.md), #24 to #27):
