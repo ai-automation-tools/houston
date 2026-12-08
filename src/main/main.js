@@ -20,7 +20,7 @@ import { setupDownloads, showDownload } from './downloads.js';
 import { Terminals, ptyDrainMs } from './terminal.js';
 import { extensionsMenu, listExtensions, setupExtensions } from './extensions.js';
 import { loadBlocker } from './adblock.js';
-import { smoke } from './smoke.js';
+import { smoke, smokeMenus } from './smoke.js';
 import { serveDocs, invalidateDocsIndex } from './docs.js';
 import { diffPage as gitDiff, status as gitStatus } from './git.js';
 import { DevServers } from './devservers.js';
@@ -92,6 +92,21 @@ const BROWSE_PARTITION = browsePartition(activeProfile());
 
 // Before any renderer or service worker starts: they read navigator.userAgent from this.
 app.userAgentFallback = chromeUserAgent(app.userAgentFallback);
+
+/**
+ * A native context menu. A smoke run records its items (label or role, a disabled one marked)
+ * in smokeMenus and closes it at once instead of drawing a menu nothing could click.
+ * @param {Electron.MenuItemConstructorOptions[]} template
+ * @param {() => void} [closed]
+ */
+function showMenu(template, closed) {
+  if (process.env.ACC_SMOKE_DIR) {
+    smokeMenus.push(template.map((i) => (i.type === 'separator' ? '-' : `${i.label ?? i.role}${i.enabled === false ? ' (off)' : ''}`)));
+    closed?.();
+    return;
+  }
+  Menu.buildFromTemplate(template).popup({ callback: closed });
+}
 
 // One instance: a second launch focuses the first, or with --quit (Start-Houston.ps1
 // -Quit, the Stop-Houston task) makes it quit as File → Quit does; --quit with nothing
@@ -408,10 +423,10 @@ async function createWindow() {
   shellView.webContents.on('context-menu', (_e, params) => {
     if (!params.isEditable) return;
     const f = params.editFlags;
-    Menu.buildFromTemplate([
+    showMenu([
       { role: 'cut', enabled: f.canCut }, { role: 'copy', enabled: f.canCopy }, { role: 'paste', enabled: f.canPaste },
       { type: 'separator' }, { role: 'selectAll', enabled: f.canSelectAll },
-    ]).popup();
+    ]);
   });
 
   const browseSession = session.fromPartition(BROWSE_PARTITION);
@@ -1033,7 +1048,7 @@ async function createWindow() {
       : { label: i.label, click: () => resolve(i.id) }));
     // ponytail: on Windows the close callback can fire before the click, so give the
     // click a moment to win; a picked item always resolves first if it fires at all.
-    Menu.buildFromTemplate(template).popup({ callback: () => setTimeout(() => resolve(null), 100) });
+    showMenu(template, () => setTimeout(() => resolve(null), 100));
   }));
 
   handle('recent:list', () => store.recent());

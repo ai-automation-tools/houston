@@ -59,6 +59,10 @@ if (profile) {
     { role: 'user', content: 'Smoke: how do I ship acme-api?' },
     { role: 'assistant', content: [{ type: 'text', text: 'Merge to main; the release workflow builds it.' }] },
   ]));
+  // One bookmark, so the run can right-click a Bookmarks row.
+  fs.writeFileSync(path.join(profile, 'bookmarks.json'), JSON.stringify({
+    version: 1, collections: [{ id: 'smoke-collection', name: 'Bookmarks', items: [{ id: 'smoke-mark', name: 'Smoke mark', url: 'https://example.com/smoke-mark' }] }], last: { collection: 'smoke-collection', folder: '' },
+  }));
   env.ACC_SMOKE_SEEDED = '1';
 }
 
