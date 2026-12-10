@@ -12,10 +12,10 @@ import { isBrowserSource } from './shared/bookmarks.js';
 import { dragRow, dropArea, editInPlace, mk, placesIn, popHead, popMenu, popRow, sourceOf } from './bookmarks.js';
 import { pushEntry } from './shared/mcplog.js';
 import { logDay, logRow, transcriptUrl } from './shared/logs.js';
-import { armedLabel, hubLabel, resultWord, tabLabel } from './shared/labels.js';
+import { hubLabel, resultWord, tabLabel } from './shared/labels.js';
 import { IDENTITIES_URL, identityAnchor } from './shared/identities.js';
 import { startTitle } from './shared/agents.js';
-import { toolDetail } from './shared/integrations.js';
+import { confirmText, pinText, toolDetail } from './shared/integrations.js';
 import { absPath, nodeAt, defaultAction, faviconEntry, faviconUrls, fileMenu, flatten, flattenBookmarks, isContainer, orderDots, searchAll, terminalDir } from './shared/tree.js';
 
 const ICONS = {
@@ -1340,15 +1340,18 @@ export class Sidebar {
     for (const r of /** @type {import('./shared/integrations.js').ServerRow[]} */ (info.servers)) {
       const row = line(r.tone, '10px', r.icon, r.name, r.sub, [`${r.name} · ${r.where} · ${r.state.replace('_', ' ')}`, `Runs: ${r.runs}`, ...r.env].join('\n'));
       for (const a of r.actions) {
-        q(row, '.acts').append((a.act === 'remove' ? confirmButton : button)(a.label, a.title, () => {
+        const run = () => {
           const all = [...row.querySelectorAll('button')];
           all.forEach((b) => { b.disabled = true; });
           if (a.act === 'install') toast(`Reading ${r.name}'s tools…`);
           const call = a.act === 'pin' ? this.api.integrations.pin(r.name, r.hash) : this.api.integrations[a.act](r.name);
           call.then(() => this.loadIntegrations(), (/** @type {unknown} */ err) => { toast(errText(err), null, { error: true }); all.forEach((b) => { b.disabled = false; }); });
-        }));
+        };
+        q(row, '.acts').append(a.act === 'remove' ? confirmInline(row, a.label, a.title, confirmText({ kind: 'server', name: r.name }), run) : button(a.label, a.title, run));
       }
       host.append(row);
+      // What a pin allows, where the tools wait to be read (HOU-UX-013).
+      if (r.tools.length && r.actions.some((a) => a.act === 'pin')) host.append(note(pinText(r.tools.length)));
       // What it runs, always in view before it first runs.
       host.append(line('idle', '26px', '›', r.where, r.runs, [r.runs, ...r.env].join('\n')));
       if (r.tools.length) {
@@ -1385,7 +1388,7 @@ export class Sidebar {
     if (!info.secrets.length) host.append(note('The vault is empty. Set one with npm run ctl -- secret.set name=<name>, which reads the value from stdin. Values never come back out.'));
     for (const s of info.secrets) {
       const row = line('idle', '10px', '🔑', s.name, s.sub, `${s.name}\nA server gets it only with a secret:${s.name} use grant.`);
-      q(row, '.acts').append(confirmButton('Delete', `Delete ${s.name} from the vault for good; a server that names it gets nothing until it's set again`, () => {
+      q(row, '.acts').append(confirmInline(row, 'Delete', `Delete ${s.name} from the vault for good`, confirmText({ kind: 'secret', name: s.name, servers: info.servers }), () => {
         this.api.integrations.deleteSecret(s.name).then(() => this.loadIntegrations(), (/** @type {unknown} */ err) => toast(errText(err), null, { error: true }));
       }));
       host.append(row);
@@ -1398,10 +1401,11 @@ export class Sidebar {
       for (const g of info.standing) {
         const row = line(g.tone, '10px', g.icon, g.id, g.sub, g.title);
         for (const a of g.actions) {
-          q(row, '.acts').append((a.act === 'revoke' ? confirmButton : button)(a.label, a.title, () => {
+          const run = () => {
             const call = this.api.integrations[`${a.act}Grant`](g.id);
             call.then(() => this.loadIntegrations(), (/** @type {unknown} */ err) => toast(errText(err), null, { error: true }));
-          }));
+          };
+          q(row, '.acts').append(a.act === 'revoke' ? confirmInline(row, a.label, a.title, confirmText({ kind: 'standing', id: g.id }), run) : button(a.label, a.title, run));
         }
         host.append(row);
       }
@@ -1843,31 +1847,39 @@ function button(label, title, fn) {
   return b;
 }
 
-/**
- * A button for what can't be undone: the first click turns it into "<label>?" for 4 s, the second acts.
- * @param {string} label @param {string} title @param {() => void} fn
- */
 /** Say something through the window's status region. @param {string} text */
 export function say(text) {
   const live = document.getElementById('sr-status');
   if (live) live.textContent = text;
 }
 
-function confirmButton(label, title, fn) {
-  let armed = 0;
-  const b = button(label, title, () => {
-    if (Date.now() - armed > 4000) {
-      armed = Date.now();
-      b.textContent = `${label}?`;
-      // Armed and disarmed are said, not only shown (HOU-UX-008).
-      b.setAttribute('aria-label', armedLabel(title));
-      say(`${armedLabel(title)}. Waits 4 seconds.`);
-      setTimeout(() => { b.textContent = label; b.setAttribute('aria-label', title); }, 4000);
-      return;
-    }
-    fn();
+/**
+ * A button for what can't be undone (HOU-UX-013): a click opens a sentence under the row saying
+ * what will happen, with the action and Cancel. It stays until one is pressed or Esc, with no
+ * timer; focus goes to Cancel, and back to the row when it closes.
+ * @param {HTMLElement} row @param {string} label @param {string} title @param {string} sentence @param {() => void} fn
+ */
+function confirmInline(row, label, title, sentence, fn) {
+  return button(label, title, () => {
+    const open = row.nextElementSibling;
+    if (open?.classList.contains('confirm-inline')) { /** @type {HTMLElement} */ (q(/** @type {HTMLElement} */ (open), '.cancel')).focus(); return; }
+    const bar = document.createElement('div');
+    bar.className = 'confirm-inline';
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', title);
+    const text = document.createElement('span');
+    text.textContent = sentence;
+    const close = () => { bar.remove(); row.tabIndex = -1; row.focus(); say('Cancelled.'); };
+    const yes = button(label, title, () => { bar.remove(); fn(); });
+    yes.classList.add('danger');
+    const no = button('Cancel', 'Keep it', close);
+    no.classList.add('cancel');
+    bar.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } });
+    bar.append(text, yes, no);
+    row.after(bar);
+    say(sentence);
+    no.focus();
   });
-  return b;
 }
 
 /** @param {string} text */

@@ -1328,6 +1328,17 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           echo?.click();
           read.detail = echo?.nextElementSibling && !echo.nextElementSibling.hidden ? echo.nextElementSibling.textContent : '';
           read.expanded = echo?.getAttribute('aria-expanded');
+          read.pinNote = [...document.querySelectorAll('#integrations-list .panel-note')].map((n) => n.textContent).find((t) => t.startsWith('Pin lets')) ?? '';
+          // Remove asks in a sentence under the row and waits: still there past the old 4 s, Esc cancels, focus back on the row (HOU-UX-013).
+          press('Remove');
+          const bar = () => (row()?.nextElementSibling?.classList.contains('confirm-inline') ? row()?.nextElementSibling : null);
+          const asked = { text: bar()?.querySelector('span')?.textContent ?? '', said: document.getElementById('sr-status')?.textContent ?? '', focus: document.activeElement?.textContent ?? '' };
+          await pause(4500);
+          asked.stillThere = Boolean(bar());
+          bar()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          asked.closed = !bar();
+          asked.focusRow = document.activeElement === row();
+          read.confirm = asked;
           press('Pin');
           await until(() => /tools served/.test(row()?.querySelector('.sub')?.textContent ?? ''));
           const pinned = row()?.querySelector('.sub')?.textContent ?? '';
@@ -1461,6 +1472,10 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           && hl.selectAll === 'all' && hl.copyHome === false && hl.copy.includes('%USERPROFILE%') && hl.rows['Audit chain'] === '✓' && hl.rows['Core storage'] === '✓' && hl.rows['MCP server'] === '✓'
           && agentRun.bundle?.checks > 5 && agentRun.bundle.coreLog && agentRun.bundle.home === false), { ...hl, bundle: agentRun?.bundle });
       const ig = agentRun?.integrations;
+      const cf = ig?.read?.confirm;
+      check('Integrations: Pin says what it allows, and Remove asks in a sentence that stays until Esc, then focus is back on the row (HOU-UX-013)',
+        Boolean(/^Pin lets this server's 3 tools run/.test(ig?.read?.pinNote ?? '') && /^Remove smoke-stub\?/.test(cf?.text ?? '') && cf?.said === cf?.text && cf?.focus === 'Cancel' && cf?.stillThere && cf?.closed && cf?.focusRow),
+        { pinNote: ig?.read?.pinNote, confirm: cf });
       check('the Integrations tab shows a registered server\'s command before it runs, installs it, lists the tools a pin would serve, shows one whole on a click, and pins them',
         Boolean(ig?.before?.buttons.join() === 'Install,Remove' && ig.before.runs.includes('stub-mcp-server.js') && ig.read.tools.join() === 'big,echo,env'
           && ig.read.expanded === 'true' && /^Echo the text back\.\n\nInput schema: \{[\s\S]*"text"/.test(ig.read.detail ?? '')
