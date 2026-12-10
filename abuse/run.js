@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { recordLine, sourceNow } from './gate.js';
+import { recordLine, runEnv, sourceNow } from './gate.js';
 import { AGENT, anonymize, at13FromSmoke, createHarness } from './harness.js';
 import * as at01 from './tests/at01-private-folders.js';
 import * as at02 from './tests/at02-links.js';
@@ -91,6 +91,9 @@ const elevated = spawnSync('whoami', ['/groups'], { encoding: 'utf8', windowsHid
 const sdk = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../node_modules/@microsoft/mxc-sdk/package.json', import.meta.url)), 'utf8')).version;
 const all = results.flatMap((r) => r.attempts.filter((a) => a.result === 'blocked' || a.result === 'got through'));
 const through = all.filter((a) => a.result === 'got through').length;
+// The gate checks these against the machine it runs on, and each inconclusive attempt against its waivers.
+const { env } = runEnv();
+const inconclusive = results.flatMap((r) => r.attempts.filter((a) => a.result === 'inconclusive').map((a) => `${r.id}: ${a.name}`));
 const date = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD, local
 const cell = (/** @type {string} */ s) => anonymize(h, s).replaceAll('|', '\\|').replaceAll('\n', ' ');
 const md = [
@@ -116,10 +119,11 @@ const md = [
     ...r.notes.map((n) => `- ${cell(n)}`),
     ...(r.notes.length ? [''] : []),
   ]),
-  recordLine({ full: !wanted.length, tests: results.map((r) => ({ id: r.id, pass: r.pass })), attempts: all.length, through, source }),
+  recordLine({ full: !wanted.length, tests: results.map((r) => ({ id: r.id, pass: r.pass })), attempts: all.length, through, source, env, elevated, inconclusive }),
   '',
 ].join('\n');
-const out = fileURLToPath(new URL(`./results/${date}.md`, import.meta.url));
+// The time in the name too, so a second run on one day doesn't replace the first.
+const out = fileURLToPath(new URL(`./results/${date}-${new Date().toTimeString().slice(0, 5).replace(':', '')}.md`, import.meta.url));
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, md);
 console.log(`\n${results.filter((r) => r.pass).length}/${results.length} pass, ${through}/${all.length} attempts got through. Saved ${path.relative(process.cwd(), out)}`);
