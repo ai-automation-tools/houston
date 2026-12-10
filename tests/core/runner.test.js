@@ -480,7 +480,7 @@ test('a sub-agent runs under a running parent: its toolchain, no later end, at m
   assert.ok(child.endsAt <= parent.endsAt + 5, 'ends no later than its parent');
   assert.match(s.sdk.calls[1].request.environment.PATH ?? s.sdk.calls[1].request.environment.Path, /nodejs/i, 'the parent\'s toolchain');
   assert.equal(/** @type {any} */ (s.db.prepare('SELECT parent_session_id FROM sessions WHERE id = ?').get(child.id)).parent_session_id, parent.id);
-  assert.equal(s.events().find((e) => e.type === 'session.start' && e.session_id === child.id).parent_session, parent.id);
+  assert.equal(s.events().find((e) => e.type === 'session.start' && e.session_id === child.id).parent_session_id, parent.id);
   const grandchild = await s.runner.start({ identity: 'local:dev/sub-1/sub-1', workspace: s.ws, command: 'cmd.exe', parentSession: child.id });
   assert.equal(grandchild.depth, 2);
   await assert.rejects(s.runner.start({ identity: 'local:dev/sub-1/sub-1/sub-1', workspace: s.ws, command: 'cmd.exe', parentSession: grandchild.id }), /nest at most 2 deep/);

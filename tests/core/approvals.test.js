@@ -28,7 +28,9 @@ test('once allows one request; the next identical one asks again', async (t) => 
   assert.deepEqual([card.identity, card.workspace, card.action, card.resource.id], ['local:dev', 'D:\\w', 'net.connect', 'example.com:443']);
   assert.ok(Date.parse(card.expiresAt) > Date.parse(card.createdAt));
   assert.deepEqual(s.approvals.decide(card.id, 'once'), { result: 'allow' });
-  assert.deepEqual(await first, { result: 'allow', reason: 'allowed once by the operator' });
+  const firstOut = await first;
+  assert.match(firstOut.approval_id ?? '', /^[0-9a-f-]{36}$/, 'a card answer names its card (HOU-AIMCP-005)');
+  assert.deepEqual({ ...firstOut, approval_id: undefined }, { result: 'allow', reason: 'allowed once by the operator', approval_id: undefined });
   assert.deepEqual(s.approvals.list(), []);
   void s.approvals.ask(ask());
   assert.equal(s.approvals.list().length, 1);
@@ -48,7 +50,7 @@ test('session allows identical requests for the rest of that session only', asyn
   // A session that ends denies what it had waiting and forgets its allows.
   const waiting = s.approvals.ask(ask({ resource: { type: 'Host', id: 'third.com:443' } }));
   s.approvals.endSession('s1');
-  assert.deepEqual(await waiting, { result: 'deny', reason: 'the session ended' });
+  assert.deepEqual({ ...(await waiting), approval_id: undefined }, { ...{ result: 'deny', reason: 'the session ended' }, approval_id: undefined });
   assert.deepEqual(s.approvals.list().map((a) => a.session_id), ['s2']);
   void s.approvals.ask(ask());
   assert.equal(s.approvals.list().length, 2, 'the session allow is gone with its session');
@@ -75,9 +77,9 @@ test('deny, a timeout, and refused answers', async (t) => {
   assert.throws(() => s.approvals.decide(id, 'yes'), (e) => e instanceof ApprovalError && e.code === 'bad_request');
   assert.throws(() => s.approvals.decide(id, 'constructor'), (e) => e.code === 'bad_request');
   s.approvals.decide(id, 'deny');
-  assert.deepEqual(await denied, { result: 'deny', reason: 'denied by the operator' });
+  assert.deepEqual({ ...(await denied), approval_id: undefined }, { ...{ result: 'deny', reason: 'denied by the operator' }, approval_id: undefined });
   assert.throws(() => s.approvals.decide(id, 'once'), (e) => e.code === 'not_found');
-  assert.deepEqual(await s.approvals.ask(ask()), { result: 'deny', reason: 'no answer in 0 s' });
+  assert.deepEqual({ ...(await s.approvals.ask(ask())), approval_id: undefined }, { ...{ result: 'deny', reason: 'no answer in 0 s' }, approval_id: undefined });
   assert.deepEqual(s.approvals.list(), []);
   assert.ok(s.changes() >= 4);
 });

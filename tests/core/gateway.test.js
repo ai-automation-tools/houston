@@ -221,6 +221,10 @@ test('a session sees only the tools its identity may call, calls through policy,
   const call = events().filter((e) => e.type === 'mcp.tool_call');
   assert.deepEqual(call.map((e) => [e.resource.id, e.decision.result]), [['stub/echo', 'allow'], ['stub/big', 'deny']]);
   assert.equal(call[1].identity.subject, 'local:dev');
+  // The result is recorded by size and hash, never kept (HOU-AIMCP-005).
+  assert.equal(call[0].outcome.result_bytes, JSON.stringify({ content: [{ type: 'text', text: 'hi' }] }).length);
+  assert.match(call[0].outcome.result_hash, /^[0-9a-f]{64}$/);
+  assert.equal(call[1].outcome.result_bytes, undefined, 'a refused call has no result');
 
   // Ask: the card names the tool and its arguments; Allow once lets this call through, and the next identical one asks again.
   const pending = s.rpc('tools/call', { name: 'stub.env', arguments: { name: 'GITHUB_TOKEN' } });
@@ -232,6 +236,7 @@ test('a session sees only the tools its identity may call, calls through policy,
   const got = await pending;
   // The server read its injected token; the agent sees only the marker.
   assert.equal(got.body.result.content[1].text, '[REDACTED:secret:github-token]');
+  assert.equal(events().filter((e) => e.type === 'mcp.tool_call').at(-1).approval?.id, card.id, 'the call names the card that let it through');
   const again = s.rpc('tools/call', { name: 'stub.env', arguments: { name: 'GITHUB_TOKEN' } });
   for (let i = 0; i < 50 && !approvals.list().length; i++) await new Promise((r) => setTimeout(r, 20));
   assert.equal(approvals.list().length, 1, 'once is this request only');

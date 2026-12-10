@@ -529,7 +529,12 @@ export function createGateway({
       /** @param {'allow' | 'deny'} result @param {string} reason @param {any} [extra] */
       const recordEvent = (result, reason, extra = {}) => event('mcp.tool_call', 'tool.call', s.identity, s.id, resource,
         { result, policy_version: s.policy.policyVersion, ...(extra.live_policy_version ? { live_policy_version: extra.live_policy_version } : {}), policy_ids: extra.policy_ids ?? [], reasons: [reason] },
-        { outcome: { status: extra.status ?? (result === 'allow' ? 'ok' : 'denied'), duration_ms: Date.now() - started, ...(extra.error_code ? { error_code: extra.error_code } : {}) } });
+        {
+          outcome: { status: extra.status ?? (result === 'allow' ? 'ok' : 'denied'), duration_ms: Date.now() - started, ...(extra.error_code ? { error_code: extra.error_code } : {}),
+            // What came back, without keeping it: its size before any cut and the hash of what the agent got (HOU-AIMCP-005).
+            ...(extra.result_bytes !== undefined ? { result_bytes: extra.result_bytes, result_hash: extra.result_hash } : {}) },
+          ...(extra.approval_id ? { approval: { id: extra.approval_id } } : {}),
+        });
       /** @param {string} reason @param {object} [extra] */
       const refuse = (reason, extra, hint = '') => {
         record('deny', reason, extra);
@@ -583,6 +588,8 @@ export function createGateway({
       if (!JSON.parse(reg.tools ?? '[]').some((/** @type {any} */ t) => t?.name === tool)) return refuse(`${server} has no pinned tool '${tool.slice(0, 80)}'`);
 
       const d = check('tool.call', `${server}/${tool}`);
+      /** @type {string | undefined} */
+      let approvalId;
       if (d.decision === 'deny') return refuse(`not granted (${d.reasons.join('; ')})`, { ...basis(d) }, explainHint('tool.call', `${server}/${tool}`));
       if (d.decision === 'ask') {
         if (!approvals) return refuse('ask is deny without an approval inbox', { ...basis(d) });
@@ -592,7 +599,8 @@ export function createGateway({
           identity: s.identity, containment: containmentOf(s.identity), session_id: s.id, workspace: s.workspace.replaceAll('/', '\\'), action: 'tool.call', resource,
           policy_version: s.policy.policyVersion, policy_ids: d.determining_policies,
         });
-        if (o.result !== 'allow') return refuse(o.reason, { ...basis(d) });
+        if (o.result !== 'allow') return refuse(o.reason, { ...basis(d), approval_id: o.approval_id });
+        approvalId = o.approval_id;
       }
       if (signal.aborted) return refuse('the agent went away before the call', { ...basis(d) });
 
@@ -605,6 +613,7 @@ export function createGateway({
         const shaped = shapeResult(out, server, vault.redact);
         record('allow', d.decision === 'ask' ? 'allowed by the operator' : 'allowed', {
           policy_ids: d.determining_policies, status: shaped.result.isError ? 'error' : 'ok', ...(shaped.truncated ? { error_code: 'truncated' } : {}),
+          result_bytes: shaped.bytes, result_hash: crypto.createHash('sha256').update(JSON.stringify(shaped.result)).digest('hex'), approval_id: approvalId,
         });
         return shaped.result;
       } catch (e) {

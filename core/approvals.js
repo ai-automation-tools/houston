@@ -42,7 +42,7 @@ export class ApprovalError extends Error {
  * @property {string} policy_version
  * @property {string[]} [policy_ids]  the grants that said ask
  *
- * @typedef {{ result: 'allow' | 'deny', reason: string }} Outcome
+ * @typedef {{ result: 'allow' | 'deny', reason: string, approval_id?: string }} Outcome  approval_id: the card that decided it, when one did
  */
 
 /**
@@ -107,7 +107,8 @@ export function createApprovals({ audit, now = () => new Date(), timeoutMs = TIM
       return new Promise((resolve) => {
         const timer = setTimeout(() => settle(id, 'timeout', { result: 'deny', reason: `no answer in ${Math.round(timeoutMs / 1000)} s` }), timeoutMs);
         timer.unref?.();
-        pending.set(id, { ...a, settle: resolve, timer });
+        // The answer carries its card's id, so the call it let through names it (HOU-AIMCP-005).
+        pending.set(id, { ...a, settle: (/** @type {Outcome} */ o) => resolve({ ...o, approval_id: id }), timer });
         onChange();
       });
     },
