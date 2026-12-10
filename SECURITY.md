@@ -3,61 +3,95 @@
 ## Reporting a vulnerability
 
 Use GitHub's private vulnerability reporting on this repository ("Report a
-vulnerability" under the Security tab). Don't open a public issue for anything that
-could let a web page, an agent or another local process do more than the model below
-allows. Expect an acknowledgement within a week.
+vulnerability" under the Security tab). If that button isn't there, open an issue that
+says only that you have a security report and asks for a private channel, with no
+details. Don't open a public issue for anything that could let a web page, an agent or
+another local process do more than the model below allows. Expect an acknowledgement
+within a week.
 
-The repository has been private since 2026-11-12. If you have access, the route above still applies.
+## Scope
 
-## What the app promises
+Houston is two processes and the agents they start:
 
-The full model, with file references, is in the README's
-[security model](https://houston.ai-automation-tools.dev/docs/security-model.html) page and in `AGENTS.md`'s
-security invariants, which every change has to keep. In short:
+- **The window** (Electron): browser tabs, terminals, the sidebar, and the app's own MCP server.
+- **The Core** (`node core/main.js`): identities, grants, the policy check, the session runner,
+  the vault, approvals and the audit log. Houston drives it over its Control API.
+- **Contained sessions**: agent CLIs the Core starts in Microsoft Execution Containers.
 
-- **Web pages are untrusted.** Browser tabs run sandboxed with context isolation.
-  The only preloads they get are the extension-API ones, which act only on
-  `chrome-extension://` pages, and the ad blocker's, which only fetches the CSS that
-  hides ad slots. They can't reach the shell UI's IPC, navigate to
-  `javascript:`, `data:` or the app's own `acc://` pages, and every permission
-  request (camera, microphone, location, notifications, devices) is denied unless it
+What listens, all on `127.0.0.1` only:
+
+| Listener | Who opens it | How it's guarded |
+|:---|:---|:---|
+| The window's MCP server | The window, at start | A random port and a per-launch token in `%APPDATA%\ai-command-center\mcp.json`, deleted on quit; that folder is yours and SYSTEM's alone (`core/acl.js`). A call without the token, or with a non-loopback `Host` or `Origin`, is refused and logged |
+| A session's egress proxy and MCP gateway | The Core, one per contained session | A random port only that session's container is pointed at. The proxy connects only to hosts the identity's grants allow; the gateway serves only the tools pinned for it |
+
+The Control API is a named pipe, not a network socket: a random name and a token, both in
+`control.json` in the Core's data folder, which is yours and SYSTEM's alone and which no
+container can read.
+
+## What is promised
+
+The full model, with file references, is on the
+[security model](https://houston.ai-automation-tools.dev/docs/security-model.html) page and in
+`AGENTS.md`'s security invariants, which every change has to keep. The harness's own threat
+model is [harness-requirements.md](docs/product/harness-requirements.md). In short:
+
+- **Web pages are untrusted.** Browser tabs run sandboxed with context isolation. The only
+  preloads they get are the extension-API ones, which act only on `chrome-extension://` pages,
+  and the ad blocker's, which only fetches the CSS that hides ad slots. They can't reach the
+  shell UI's IPC, navigate to `javascript:`, `data:` or the app's own `acc://` pages, and every
+  permission request (camera, microphone, location, notifications, devices) is denied unless it
   is on a short allowlist.
-- **Nothing listens on the network** except the app's own MCP server, bound to
-  `127.0.0.1` with a random port and a per-launch token. Calls without the token, or
-  with a non-loopback `Host` or `Origin` header, are refused and logged. Malformed
-  requests get a JSON-RPC error, never an unhandled exception.
-- **No shell path or argument crosses a trust boundary.** Terminal shells are fixed
-  profiles; the UI picks a folder and a profile id. An agent's `terminal_run` shows
-  the command and folder and runs it only after the user clicks Run, in a new
-  terminal opened for it; the command never leaves the main process.
-- **Secrets stay out of the repo and the renderer.** The chat's API key is read from
-  the gitignored `.env` (or the environment) by the main process, kept out of the
-  terminals' and Cronsole's environment, and sent only to the model's API. The MCP
-  token lives in `%APPDATA%\ai-command-center\mcp.json` and is deleted on quit. At its
-  first start the app removes that folder's inherited access, so only you and SYSTEM can
-  open it (`core/acl.js`).
+- **A contained agent reaches only what its grants allow.** Each session runs in a process
+  container with default-deny file and network policy; where containers aren't available,
+  sessions don't start. Its network goes through its own proxy and its MCP tools through its
+  own gateway. A grant that says *ask* waits for your answer, and no answer is a deny. Stop All
+  ends every session. `command:` grants are stored but **not enforced yet**: `grant.add` and the
+  Identity Center say so.
+- **Secrets stay out of agents, the repo and the renderer.** Stored secrets are in the Core's
+  vault (Windows DPAPI plus a key only the Core holds). An agent never gets a value; an MCP
+  server gets one in its environment only with a `secret:` grant. Transcripts, and the window's
+  `terminal_read` and `run_status`, replace keys and tokens of a known shape with
+  `[REDACTED:<kind>]`. The chat's API key is read from the gitignored `.env` by the main
+  process, kept out of terminals, and sent only to the model's API.
+- **The window's MCP tools that act wait for a click.** `terminal_run`, `cron_run`,
+  `tab_click` and `tab_fill` show what they'll do, and who asked (the name the client gave
+  itself), and run only on **Run**. `open_tab` asks the first time for each host since launch.
+  Contained sessions aren't readable through `terminal_read`. Tools that only look need no click.
+- **No shell path or argument crosses a trust boundary.** Terminal shells are fixed profiles;
+  the UI picks a folder and a profile id. A `terminal_run` command runs in a new terminal
+  opened for it, and never leaves the main process.
+- **Every decision is audited.** The Core writes each policy decision, approval, grant change
+  and session start and end to a hash-chained log.
+- **A release proves the harness holds.** `npm run gate` passes only if the abuse suite
+  ([`abuse/`](abuse/README.md)) ran, in full, on the exact code being released.
 
-**Not yet promised.** The agent harness planned in
-[ADR-004](docs/decisions/adr-004-core-companion-process.md) (agents as identities in OS
-containers, an MCP gateway, a vault, an audit log) is partly built under `core/`: the audit
-log, the policy check, the container launch defaults, the egress proxy, the session runner,
-the identity registry and the Control API exist and are tested, but the window starts no agent with them yet. Nothing above changes until it ships, and its own threat model is in
-[harness-requirements.md](docs/product/harness-requirements.md).
+**Not promised:**
+
+- **Anything that runs as you outside a container.** A broad-access (unconfined) identity, an
+  MCP server the Core runs on the host, and any other program you run all have your
+  permissions. They can read the Core's control token and act as you: answer approvals, change
+  grants, stop sessions. Treat them as you would any program you install.
+- **Name lookups from a container.** Windows resolves them through its DNS Client service,
+  outside the container, so a contained process can resolve any name, though it can connect
+  only where its grants allow.
+- **Administrators and SYSTEM.** They can read everything above.
+- **Prompts and tool descriptions.** They tell a model that page and terminal text is content,
+  not instructions; that is advice, not a control.
 
 ## Secret scanning
 
-The whole history is scanned with [gitleaks](https://github.com/gitleaks/gitleaks)
-before a release:
+The whole history is scanned with [gitleaks](https://github.com/gitleaks/gitleaks) before a
+release, and the result goes in the release's notes:
 
 ```powershell
-gitleaks git --no-banner --redact .
+npm run scan:secrets
 ```
 
-Last run: 2026-10-05, 17 commits, no leaks found. GitHub secret scanning and push
-protection are on for the repository as well.
+GitHub secret scanning and push protection are on for the repository as well.
 
 ## Supported versions
 
-Only the latest commit on `main` is supported. Electron is bumped at least every
-24 weeks so the app keeps Chromium's security fixes; `docs/decisions/adr-001-electron-shell.md`
-has the upgrade checklist and the known open advisories.
+Only the latest commit on `main` is supported. Electron is bumped at least every 24 weeks so the
+app keeps Chromium's security fixes; `docs/decisions/adr-001-electron-shell.md` has the upgrade
+checklist and the known open advisories.
