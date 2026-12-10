@@ -22,8 +22,7 @@ import { installChromeWebStore, uninstallExtension, updateExtensions } from 'ele
  */
 export async function setupExtensions({ browseSession, shellSession, window, tabs }) {
   const extensions = new ElectronChromeExtensions({
-    // Personal, unpublished tool: GPL-3.0 terms apply. Anything distributed later needs
-    // either a GPL-compatible licence for this repo or the patron licence.
+    // The library is MIT since 4.10 and ignores this; Houston is GPL-3.0-or-later by choice (ADR-001).
     license: 'GPL-3.0',
     session: browseSession,
     async createTab(details) {

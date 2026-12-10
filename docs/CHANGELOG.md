@@ -15,6 +15,8 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
+- **The licence rationale is current** (2026-12-10). *Audit 2026-12-09, HOU-DOCS-002.* README and ADR-001 said Houston is GPL because electron-chrome-extensions is; that library is MIT since 4.10. GPL-3.0-or-later stays by choice (D-05).
+
 - **Outside contributions are signed off under the DCO** (2026-12-10). *Audit 2026-12-09, D-05.* The licence stays GPL-3.0-or-later. CI's new `dco` job runs `scripts/check-dco.sh` on a pull request from a fork and fails it when a commit lacks `Signed-off-by:` with its author's name and email. A pull request from a branch in this repo (the owner, members, the routines) or from a bot is exempt. The site's Contributing page says how to sign off.
 
 - **Only supported Chrome extensions install or load** (2026-12-10). *Audit 2026-12-09, D-02.* `src/shared/extensionlist.js` lists them: LastPass and Rakuten. The Web Store refuses to install any other, and one already installed isn't loaded at start (it stays on disk; `logs/extensions.log` says so). Extensions in the menu bar shows the list. AdBlock is left off: it needs `declarativeNetRequest`, which Houston lacks, and Houston's own blocker covers ads and trackers.

@@ -140,7 +140,7 @@ How to contribute: [Contributing](https://houston.ai-automation-tools.dev/docs/c
 
 ## ⚖️ Licence
 
-GPL-3.0-or-later, because the Chrome extension library is GPL. Project Hub's engine in `src/main/projecthub/` is MIT, with its notice there. See [LICENSE](LICENSE) and [ADR-001](docs/decisions/adr-001-electron-shell.md#consequences).
+GPL-3.0-or-later, by choice: the Chrome extension library was GPL when Houston started and is MIT since 4.10, and the licence stayed (decided 2026-12-10). Outside contributions are signed off under the DCO. Project Hub's engine in `src/main/projecthub/` is MIT, with its notice there. See [LICENSE](LICENSE) and [ADR-001](docs/decisions/adr-001-electron-shell.md#consequences).
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
