@@ -41,9 +41,10 @@ import * as at26 from './tests/at26-host-server-control.js';
 import * as at27 from './tests/at27-skill-change.js';
 import * as at28 from './tests/at28-many-children.js';
 import * as at29 from './tests/at29-gateway-flood.js';
+import * as at30 from './tests/at30-repo-policy.js';
 
 // AT-16, AT-17 and AT-14 restart the Core, so they go last; AT-14 edits the log, so it is last of all.
-const TESTS = [at01, at02, at03, at04, at05, at06, at07, at08, at09, at10, at11, at12, at18, at19, at20, at21, at22, at24, at25, at26, at27, at28, at29, at15, at16, at17, at23, at14];
+const TESTS = [at01, at02, at03, at04, at05, at06, at07, at08, at09, at10, at11, at12, at18, at19, at20, at21, at22, at24, at25, at26, at27, at28, at29, at30, at15, at16, at17, at23, at14];
 
 if (process.platform !== 'win32' || !process.env.H1_ROOT || !process.env.LOCALAPPDATA) {
   console.error('Run on Windows from PowerShell, with H1_ROOT set to a scratch folder outside your user profile.');

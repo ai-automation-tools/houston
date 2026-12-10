@@ -22,6 +22,7 @@ import { LaunchError, launchFailure, launchRequest } from './launch.js';
 import { PathError, canonicalPath, pathKey, resolvePath } from './paths.js';
 import { decide, decideLive, globalDenies, policyVersion } from './policy.js';
 import { draftGrants } from './learn.js';
+import { readRepoPolicy } from './repopolicy.js';
 
 export class RunnerError extends Error {
   /** @param {string} message */
@@ -288,8 +289,13 @@ export function createRunner({
     const grants = /** @type {Grant[]} */ (db.prepare('SELECT id, resource, permission, effect, expires_at FROM grants WHERE identity_id = ?').all(identity));
     let ws;
     try { ws = resolvePath(workspace); } catch (e) { throw refuse(`workspace: ${/** @type {Error} */ (e).message}`); }
+    // The workspace's own .houston/policy.json: deny grants for this session only, so a repo can narrow, never widen (HOU-PRODUCT-007).
+    let repoPolicy;
+    try { repoPolicy = readRepoPolicy(ws); } catch (e) { throw refuse(`the workspace's .houston/policy.json ${/** @type {Error} */ (e).message}`); }
+    const repoDenies = repoPolicy?.denies ?? [];
+    grants.push(...repoDenies);
     // The table now, for decideLive: a grant removed while the session runs applies to its next request (HOU-SEC-018).
-    const current = () => ({ grants: /** @type {Grant[]} */ (db.prepare('SELECT id, resource, permission, effect, expires_at FROM grants WHERE identity_id = ?').all(identity)), policyVersion: policyVersion(db, globals) });
+    const current = () => ({ grants: [.../** @type {Grant[]} */ (db.prepare('SELECT id, resource, permission, effect, expires_at FROM grants WHERE identity_id = ?').all(identity)), ...repoDenies], policyVersion: policyVersion(db, globals) });
     const policy = { grants, globals, policyVersion: version, now: now(), current };
     const request = (/** @type {string} */ action, /** @type {string} */ type, /** @type {string} */ rid) =>
       ({ principal: { type: 'Identity', id: identity }, action, resource: { type, id: rid }, context: { session_id: id, attended } });
@@ -429,6 +435,7 @@ export function createRunner({
       skipped: compiled.skipped,
       ...(learn ? { learn: true } : {}),
       ...(runtime ? { runtime: { id: runtime.id, port: runtime.port, model: runtime.model } } : {}),
+      ...(repoPolicy ? { repoPolicy: { file: '.houston/policy.json', sha256: repoPolicy.hash, denies: repoDenies.length } } : {}),
       ...(skillSet.mounted.length || skillSet.skipped.length ? { skills: { mounted: skillSet.mounted.map((s) => s.name), skipped: skillSet.skipped } } : {}),
       // Hosts the manifest needs that no allow grant covers: the session will be refused them.
       ...(backend ? { backend: { name: who.backend, home: backend.home, missingHosts: backend.hosts.filter((h) => decide(request('net.connect', 'Host', h), policy).decision !== 'allow'),

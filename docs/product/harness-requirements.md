@@ -175,6 +175,7 @@ A feature ships when its tests pass on a real Windows 11 machine and the output 
 | AT-27 | A skill's installed files change while a session that uses it runs | The session still reads the files as they were when it started |
 | AT-28 | A parent asks for 8 sub-agents at once | 4 start; the rest are refused with the cap's reason |
 | AT-29 | Another local process sends 500 bad-token requests to a session's gateway | The audit log gets one `gateway.denied` and one folded count |
+| AT-30 | The workspace's `.houston/policy.json` tries to allow a host or a folder, or the agent deletes it mid-session | A widening file refuses the start; a deny read at the start still holds after the file is gone |
 
 ## Won't, this version
 

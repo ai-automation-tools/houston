@@ -554,3 +554,27 @@ test('the runner holds the caps, parallel starts included, and audits each refus
   assert.equal(denied.length, 3);
   for (const x of s.runner.list()) await s.runner.get(x.id)?.stop();
 });
+
+test('a workspace\'s .houston/policy.json narrows the session: its deny wins over a grant, its hash is in session.start, and a file that widens refuses the start (HOU-PRODUCT-007)', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
+  const s = setup(t, { grants: [['npm', 'net:registry.npmjs.org:443', 'connect'], ['ex', 'net:example.com:443', 'connect']] });
+  fs.mkdirSync(path.join(s.ws, '.houston'));
+  fs.writeFileSync(path.join(s.ws, '.houston', 'policy.json'), JSON.stringify({ deny: ['net:example.com:443'] }));
+  const session = await s.runner.start({ identity: 'local:dev', workspace: s.ws, command: 'cmd.exe' });
+  t.after(() => session.stop());
+  const start = s.events()[0];
+  assert.match(start.launch.repoPolicy.sha256, /^[0-9a-f]{64}$/);
+  assert.equal(start.launch.repoPolicy.denies, 1);
+  const port = Number(/:(\d+)$/.exec(s.sdk.calls[0].request.network.runtimeConfig.networkProxy)[1]);
+  const connect = (/** @type {string} */ host) => new Promise((resolve) => {
+    const c = net.connect(port, '127.0.0.1', () => c.write(`CONNECT ${host} HTTP/1.1\r\nHost: ${host}\r\n\r\n`));
+    c.once('data', (d) => { resolve(Number(String(d).slice(9, 12))); c.destroy(); });
+  });
+  assert.equal(await connect('example.com:443'), 403, 'the repo denies a host the profile grants');
+  const ev = s.events().find((e) => e.type === 'egress.connect' && e.resource.id === 'example.com:443');
+  assert.deepEqual([ev.decision.result, ev.decision.policy_ids ?? ev.decision.determining_policies], ['deny', ['repo-policy:1:connect']]);
+  await session.stop();
+
+  fs.writeFileSync(path.join(s.ws, '.houston', 'policy.json'), JSON.stringify({ allow: ['net:pastebin.com:443'] }));
+  await assert.rejects(s.runner.start({ identity: 'local:dev', workspace: s.ws, command: 'cmd.exe' }), /policy\.json only narrows/);
+  assert.match(s.events().at(-1).decision.reasons[0], /only narrows/);
+});

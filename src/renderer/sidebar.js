@@ -9,6 +9,7 @@ import { devUrl } from './shared/devservers.js';
 import { runLogUrl, runStateText } from './shared/runs.js';
 import { recentIcon } from './shared/recent.js';
 import { SIDE_GROUPS, groupOf } from './shared/sidegroups.js';
+import { STARTERS } from './shared/agents.js';
 import { isBrowserSource } from './shared/bookmarks.js';
 import { dragRow, dropArea, editInPlace, mk, placesIn, popHead, popMenu, popRow, sourceOf } from './bookmarks.js';
 import { pushEntry } from './shared/mcplog.js';
@@ -1239,7 +1240,9 @@ export class Sidebar {
   async newAgent() {
     const dlg = /** @type {HTMLDialogElement} */ (document.getElementById('new-agent'));
     const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
-    const [backend, name, folder, plan, problem, create] = ['new-agent-backend', 'new-agent-name', 'new-agent-folder', 'new-agent-plan', 'new-agent-problem', 'new-agent-create'].map($);
+    const [backend, name, folder, plan, problem, create, starter] = ['new-agent-backend', 'new-agent-name', 'new-agent-folder', 'new-agent-plan', 'new-agent-problem', 'new-agent-create', 'new-agent-starter'].map($);
+    // What kind of project: the hosts it needs past the folder and the CLI's own (HOU-PRODUCT-007).
+    starter.replaceChildren(...STARTERS.map((s) => new Option(s.label, s.id)));
     let first;
     try { first = await this.api.agents.plan({}); } catch (err) { toast(errText(err), null, { error: true }); return; }
     backend.replaceChildren(new Option('A plain shell (cmd)', ''), ...first.backends.map((/** @type {any} */ b) => {
@@ -1251,7 +1254,7 @@ export class Sidebar {
     name.value = '';
     folder.value = first.folder;
     const workspaceFolder = first.folder;
-    const draft = () => ({ name: name.value || (backend.selectedOptions[0]?.textContent ?? '').replace(/ \(.*\)$/, ''), folder: folder.value, backend: backend.value });
+    const draft = () => ({ name: name.value || (backend.selectedOptions[0]?.textContent ?? '').replace(/ \(.*\)$/, ''), folder: folder.value, backend: backend.value, starter: starter.value });
     const refresh = async () => {
       const r = await this.api.agents.plan(draft());
       plan.replaceChildren(...(r.plan?.grants ?? []).map((/** @type {any} */ g) => Object.assign(document.createElement('li'), { textContent: g.words })));
@@ -1263,6 +1266,7 @@ export class Sidebar {
     name.placeholder = draft().name;
     name.oninput = refresh;
     backend.onchange = () => { name.placeholder = draft().name; refresh(); };
+    starter.onchange = refresh;
     $('new-agent-pick').onclick = async () => { const f = await this.api.agents.pickFolder(); if (f) { folder.value = f; refresh(); } };
     $('new-agent-close').onclick = $('new-agent-cancel').onclick = () => dlg.close();
     $('new-agent-form').onsubmit = async (/** @type {SubmitEvent} */ e) => {

@@ -271,10 +271,10 @@ export function createAgents({ terminals, send, workspace }) {
      * @param {unknown} input { name, folder, backend }
      */
     async create(input) {
-      const { name, folder, backend } = /** @type {any} */ (input && typeof input === 'object' ? input : {});
+      const { name, folder, backend, starter } = /** @type {any} */ (input && typeof input === 'object' ? input : {});
       if (typeof folder !== 'string' || !fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`Not a folder: ${String(folder)}`);
       const [backends, everyone] = await Promise.all([core.call('backend.list'), core.call('identity.list')]);
-      const plan = newAgentPlan({ name, folder, backend }, backends, everyone.map((/** @type {any} */ i) => i.id));
+      const plan = newAgentPlan({ name, folder, backend, starter }, backends, everyone.map((/** @type {any} */ i) => i.id));
       await core.call('identity.create', { id: plan.id, kind: 'ai-agent', displayName: plan.displayName, purpose: 'Made in the New agent dialog', profile: activeProfile(), ...(plan.backend ? { backend: plan.backend } : {}) });
       for (const g of plan.grants) await core.call('grant.add', { identity: plan.id, resource: g.resource, permission: g.permission, effect: g.effect });
       await core.call('identity.activate', { id: plan.id, reason: 'made in the New agent dialog' });
@@ -288,7 +288,7 @@ export function createAgents({ terminals, send, workspace }) {
       const d = /** @type {any} */ (draft && typeof draft === 'object' ? draft : {});
       let plan = null;
       let problem = '';
-      try { plan = newAgentPlan({ name: d.name, folder: d.folder, backend: d.backend }, backends); } catch (e) { problem = why(e); }
+      try { plan = newAgentPlan({ name: d.name, folder: d.folder, backend: d.backend, starter: d.starter }, backends); } catch (e) { problem = why(e); }
       return { backends: backends.map((/** @type {any} */ b) => ({ name: b.name, displayName: b.displayName, installed: b.installed })), folder: workspace().folder ?? '', plan, problem };
     },
 
