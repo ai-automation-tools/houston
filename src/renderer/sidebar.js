@@ -12,6 +12,7 @@ import { isBrowserSource } from './shared/bookmarks.js';
 import { dragRow, dropArea, editInPlace, mk, placesIn, popHead, popMenu, popRow, sourceOf } from './bookmarks.js';
 import { pushEntry } from './shared/mcplog.js';
 import { logDay, logRow, transcriptUrl } from './shared/logs.js';
+import { armedLabel, hubLabel, resultWord, tabLabel } from './shared/labels.js';
 import { IDENTITIES_URL, identityAnchor } from './shared/identities.js';
 import { startTitle } from './shared/agents.js';
 import { toolDetail } from './shared/integrations.js';
@@ -226,6 +227,7 @@ export class Sidebar {
     const h = await this.api.hub.health();
     this.el.status.className = `dot ${h.ok ? 'ok' : 'bad'}`;
     this.el.status.title = `Project Hub: ${h.ok ? 'ready' : h.state}. Click for Connections.`;
+    this.el.status.setAttribute('aria-label', hubLabel(h));
   }
 
   /**
@@ -255,6 +257,7 @@ export class Sidebar {
       btn.append(badge);
       btn.title = `MCP:\n${open.slice(0, 10).map((w) => `${w.label}: ${w.text}`).join('\n')}`;
     }
+    btn.setAttribute('aria-label', tabLabel('MCP', open.length, 'call waiting or running', 'calls waiting or running'));
     this.markMore();
   }
 
@@ -272,6 +275,7 @@ export class Sidebar {
       const names = failed.slice(0, 10).map((t) => t.name).join('\n');
       btn.title = `Cron: ${failed.length} Cronsole task${failed.length === 1 ? '' : 's'} failed the last run:\n${names}${failed.length > 10 ? '\n…' : ''}`;
     }
+    btn.setAttribute('aria-label', tabLabel('Cron', failed.length, 'task failed', 'tasks failed'));
     this.markMore();
   }
 
@@ -1469,7 +1473,9 @@ export class Sidebar {
       row.style.paddingLeft = '10px';
       row.innerHTML = '<span class="icon"></span><span class="name"></span><span class="sub"></span><span class="acts"></span>';
       q(row, '.icon').textContent = v.icon;
+      q(row, '.icon').setAttribute('aria-hidden', 'true');
       q(row, '.name').textContent = v.name;
+      if (resultWord(v.result)) q(row, '.name').insertAdjacentHTML('afterbegin', `<span class="sr-only">${resultWord(v.result)}: </span>`);
       q(row, '.sub').textContent = v.sub;
       row.title = v.title;
       if (e.session_id && (e.type === 'session.start' || e.type === 'session.end')) {
@@ -1829,13 +1835,22 @@ function button(label, title, fn) {
  * A button for what can't be undone: the first click turns it into "<label>?" for 4 s, the second acts.
  * @param {string} label @param {string} title @param {() => void} fn
  */
+/** Say something through the window's status region. @param {string} text */
+function say(text) {
+  const live = document.getElementById('sr-status');
+  if (live) live.textContent = text;
+}
+
 function confirmButton(label, title, fn) {
   let armed = 0;
   const b = button(label, title, () => {
     if (Date.now() - armed > 4000) {
       armed = Date.now();
       b.textContent = `${label}?`;
-      setTimeout(() => { b.textContent = label; }, 4000);
+      // Armed and disarmed are said, not only shown (HOU-UX-008).
+      b.setAttribute('aria-label', armedLabel(title));
+      say(`${armedLabel(title)}. Waits 4 seconds.`);
+      setTimeout(() => { b.textContent = label; b.setAttribute('aria-label', title); }, 4000);
       return;
     }
     fn();
