@@ -91,8 +91,11 @@ model is [harness-requirements.md](docs/product/harness-requirements.md). In sho
 
 ## Secret scanning
 
-The whole history is scanned with [gitleaks](https://github.com/gitleaks/gitleaks) before a
-release, and the result goes in the release's notes:
+The whole history is scanned with [gitleaks](https://github.com/gitleaks/gitleaks) on every push
+to `main`, every pull request and weekly (`.github/workflows/security.yml`). The same workflow runs
+CodeQL on the JavaScript and, on a pull request, a dependency review that fails on a high-severity
+advisory or a licence GPL-3.0-or-later can't take. Every action is pinned to a commit. A release
+carries a CycloneDX SBOM of its runtime dependencies. Locally:
 
 ```powershell
 npm run scan:secrets
