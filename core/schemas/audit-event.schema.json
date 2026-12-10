@@ -68,6 +68,7 @@
       "description": "On an 'audit.segment' event and a 'log.deleted' event for an AuditSegment: the highest audit segment number deleted on purpose so far. Missing segments up to it are not breaks.",
       "type": "integer", "minimum": 0
     },
+    "node": { "description": "On a 'core.start' event: the Node version the Core runs on (ADR-006, HOU-RELEASE-004).", "type": "string" },
     "migration": {
       "description": "On a 'core.start' event whose start upgraded the database: the schema versions, and the copy made first (absent for a new database).",
       "type": "object",

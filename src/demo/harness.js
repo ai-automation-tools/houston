@@ -264,7 +264,7 @@ export function demoHarness({ now, emit, openTerminal, fallback, approvalAfterMs
   // What the Settings page shows, and the read-only rows of the Settings pane.
   const settingsData = () => ({
     quickLinks: 2, newsSources: 2, bookmarkSource: 'chrome', adBlock: true, closeToTray: true,
-    chat: { model: '', missing: ['ACC_CHAT_API_KEY', 'ACC_CHAT_MODEL'] }, cronsole: { configured: true, ui: 'http://localhost:7373' }, mcpUrl: 'http://127.0.0.1:52011/mcp',
+    chat: { model: '', missing: ['HOUSTON_CHAT_API_KEY', 'HOUSTON_CHAT_MODEL'] }, cronsole: { configured: true, ui: 'http://localhost:7373' }, mcpUrl: 'http://127.0.0.1:52011/mcp',
     workspaces: 2, workspace: { name: 'acme-api', folder: WS.replaceAll('/', '\\'), tabs: 2, terminals: 1 + [...sessions.values()].filter((s) => s.term).length },
     core: { dir: 'C:\\Users\\dev\\AppData\\Local\\houston-core', sessions: sessions.size, identities: IDENTITIES.length, grants: grants.length, askGrants: grants.filter((g) => g.effect === 'ask').length, approvals: pending.length,
       limits: { approvalSeconds: APPROVAL_MS / 1000, logBytes: 5 * 1024 ** 3, sessionTranscriptBytes: 100 * 1024 ** 2 }, mcp: { servers: servers.length, pinned: servers.filter((x) => x.state === 'pinned').length, review: servers.filter((x) => x.state === 'needs_review').length }, secrets: SECRETS.length },
@@ -404,7 +404,7 @@ export function demoHarness({ now, emit, openTerminal, fallback, approvalAfterMs
           rows: [
             { id: 'core', name: 'Houston Core', state: 'ok', detail: `Running · containment: container · ${sessions.size} session${sessions.size === 1 ? '' : 's'} · pid 4242` },
             { id: 'hub', name: 'Project Hub', state: 'ok', detail: 'http://127.0.0.1:4273 · ready' },
-            { id: 'chat', name: 'Chat model', state: 'off', detail: 'Not set up', fix: 'Set ACC_CHAT_API_KEY and ACC_CHAT_MODEL in .env, then restart the app.' },
+            { id: 'chat', name: 'Chat model', state: 'off', detail: 'Not set up', fix: 'Set HOUSTON_CHAT_API_KEY and HOUSTON_CHAT_MODEL in .env, then restart the app.' },
             ...coreHealthRows({ audit: { events: events.length, breaks: 0, firstBreak: null }, storage: { audit: 48_000, transcripts: 210_000, backups: 0, total: 1_300_000 }, log: [] }),
           ],
         }, escapeHtml, { home: 'C:\\Users\\dev' });

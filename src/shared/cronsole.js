@@ -22,14 +22,14 @@ const PROTOCOL_VERSION = '2025-06-18';
 const str = (v) => (typeof v === 'string' && v ? v : null);
 
 /**
- * Where Cronsole is. ACC_CRONSOLE_MCP is the path to its MCP server's entry script
+ * Where Cronsole is. HOUSTON_CRONSOLE_MCP is the path to its MCP server's entry script
  * (`mcp-server/dist/index.js` in a Cronsole checkout); unset means no task list.
- * ACC_CRONSOLE_UI is its web UI, http or https only, else Cronsole's default port.
+ * HOUSTON_CRONSOLE_UI is its web UI, http or https only, else Cronsole's default port.
  * @param {Record<string, string | undefined>} env
  */
 export function cronsoleConfig(env) {
-  const server = (env.ACC_CRONSOLE_MCP || '').trim().replace(/^"(.*)"$/, '$1');
-  return { server, ui: uiOrigin(env.ACC_CRONSOLE_UI) };
+  const server = (env.HOUSTON_CRONSOLE_MCP || '').trim().replace(/^"(.*)"$/, '$1');
+  return { server, ui: uiOrigin(env.HOUSTON_CRONSOLE_UI) };
 }
 
 /** @param {string | undefined} raw */

@@ -73,3 +73,14 @@ test('newAgentPlan: an id from the name, a write grant on the folder only, and t
   assert.throws(() => newAgentPlan({ name: 'a', folder: 'C:/x', backend: 'codex' }, backends), /isn't installed/);
   assert.throws(() => newAgentPlan({ name: 'a', folder: 'C:/x', backend: 'other' }, backends), /Unknown backend/);
 });
+
+test('a starter adds only the package registry its kind of project needs, for either CLI (HOU-PRODUCT-007)', async () => {
+  const { STARTERS, newAgentPlan } = await import('../src/shared/agents.js');
+  const backends = [{ name: 'claude-code', displayName: 'Claude Code', installed: true, hosts: ['api.anthropic.com:443'] }, { name: 'codex', displayName: 'Codex', installed: true, hosts: ['api.openai.com:443'] }];
+  const hosts = (/** @type {string} */ backend, /** @type {string} */ starter) => newAgentPlan({ name: 'A', folder: 'D:/work/app', backend, starter }, /** @type {any} */ (backends)).grants.filter((g) => g.resource.startsWith('net:')).map((g) => g.resource);
+  assert.deepEqual(STARTERS.map((s) => s.id), ['', 'node', 'python']);
+  assert.deepEqual(hosts('claude-code', 'node'), ['net:api.anthropic.com:443', 'net:registry.npmjs.org:443']);
+  assert.deepEqual(hosts('codex', 'python'), ['net:api.openai.com:443', 'net:pypi.org:443', 'net:files.pythonhosted.org:443']);
+  assert.deepEqual(hosts('codex', ''), ['net:api.openai.com:443']);
+  assert.throws(() => hosts('codex', 'rust'), /Unknown starter/);
+});

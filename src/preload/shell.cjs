@@ -21,6 +21,7 @@ const listen = (channel) => (/** @type {(...args: any[]) => void} */ fn) => {
 
 contextBridge.exposeInMainWorld('acc', {
   info: invoke('app:info'),
+  shells: invoke('app:shells'),
   saveLayout: invoke('layout:save'),
   // The Settings pane: main checks every change (src/shared/prefs.js) before it's saved.
   prefs: {

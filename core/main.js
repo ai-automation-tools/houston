@@ -81,7 +81,8 @@ export function start(dir = dataDir()) {
     const schema = migrate(db, undefined, { backup: (v) => backupFile(dir, v) });
     // After the lock on purpose: the log has one writer because the database has one owner.
     const audit = openAudit(path.join(dir, 'audit'), { anchor: readAnchor(db) });
-    audit.system('core.start', schema.from < schema.to ? { migration: schema } : undefined);
+    // The Node it runs on, so a runtime that moved (ADR-006) shows in the log (HOU-RELEASE-004).
+    audit.system('core.start', { node: process.version, ...(schema.from < schema.to ? { migration: schema } : {}) });
     saveAnchor(db, audit.head());
     // Sessions a dead Core left open: end any container still running, close the record (AT-16).
     // The operator owns every other identity, so it exists from the first start.
@@ -190,7 +191,7 @@ if (import.meta.main) {
     if (gateway && runner && registry) gateway.useDelegation(createDelegation({ db: core.db, registry, runner, transcripts, tap: (s) => control?.tap(s) }));
     control = runner && registry ? await startControl({ dir: core.dir, runner, audit: core.audit, schema: core.schema.to, approvals, transcripts, registry, gateway, vault, standing, profiles, skills, memory, onSessionEnd: retain }) : null;
     if (!control) setInterval(() => {}, 2 ** 30);
-    const line = { event: 'core.start', pid: process.pid, dir: core.dir, schema: core.schema, auditBreaks: core.audit.breaks.length, interrupted: core.interrupted.length, pipe: control?.pipe ?? null };
+    const line = { event: 'core.start', pid: process.pid, node: process.version, dir: core.dir, schema: core.schema, auditBreaks: core.audit.breaks.length, interrupted: core.interrupted.length, pipe: control?.pipe ?? null };
     console.log(JSON.stringify(line));
     logLine(core.dir, line);
     let stopping = false;

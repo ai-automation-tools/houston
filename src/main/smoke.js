@@ -21,6 +21,7 @@ import { HOME_SECTIONS } from '../shared/home.js';
 import { store } from './store.js';
 import { smokeDialogs, smokeMenus } from './smokemenus.js';
 import { savePage } from './downloads.js';
+import { marks } from './startup.js';
 
 /** @typedef {import('./tabs.js').Tabs} Tabs */
 /** @typedef {import('./terminal.js').Terminals} Terminals */
@@ -40,7 +41,8 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
   /** @type {{ name: string, result: 'pass' | 'fail' | 'skip' | 'warn', detail?: string }[]} */
   const results = [];
   /** Measurements that are noted, never passed or failed (the Cron list's timing). @type {Record<string, unknown>} */
-  const notes = {};
+  // How long this launch took to start, filled in as it goes (HOU-PERF-001).
+  const notes = { startup: marks };
   /**
    * Write summary.json as it stands. After every check, with `complete: false`, so a run the
    * launcher's time limit kills still leaves each check it reached (AT-13 reads its own); at the end, `complete: true`.
@@ -672,7 +674,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         && /^Shipping notes/.test(convRun.reopened.title) && convRun.reopened.log && convRun.armed === 'Delete?'
         && convRun.after.names.length === 0 && /^New conversation/.test(convRun.after.title) && !files.legacy && files.index, { convRun, files });
     }
-    // The Cron tab (Cronsole's tasks through its MCP server, when ACC_CRONSOLE_MCP is set):
+    // The Cron tab (Cronsole's tasks through its MCP server, when HOUSTON_CRONSOLE_MCP is set):
     // the first task with recorded runs unfolds them and its newest opens as an acc://run
     // page; then Open Cronsole twice: one pinned tab, first in the strip, reused.
     const cronPanel = await wc.executeJavaScript(`(async () => {
@@ -805,6 +807,18 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       return { names, missing };
     })()`);
     check('Ctrl+K has a Show action for every sidebar tab, first for its name (Show Agents too)', shows.names.length >= 12 && !shows.missing.length, shows);
+    // One section at a time (HOU-UX-014): Agents holds its four tabs, and returns to the one it showed last.
+    const sections = await wc.executeJavaScript(`(() => {
+      const press = (g) => document.querySelector('.side-groups [data-group="' + g + '"]').click();
+      press('agents');
+      const inRow = [...document.querySelectorAll('.side-tabs [role="tab"]')].filter((b) => !b.hasAttribute('data-out')).map((b) => b.dataset.panel);
+      const selected = document.querySelector('.side-tabs [aria-selected="true"]')?.dataset.panel;
+      const pressed = document.querySelector('.side-groups [aria-pressed="true"]')?.dataset.group;
+      press('work');
+      return { inRow, selected, pressed, back: document.querySelector('.side-tabs [aria-selected="true"]')?.dataset.panel };
+    })()`);
+    check('The sidebar shows one section at a time, Agents with Agents, Activity, Logs and Integrations', sections.inRow.join() === 'agents,mcp,logs,integrations'
+      && ['agents', 'mcp', 'logs', 'integrations'].includes(sections.selected) && sections.pressed === 'agents' && ['files', 'git', 'dev'].includes(sections.back), sections);
     // Address-bar suggestions: example.com is in Recent by now; typing lists it, the
     // arrow highlights it, Escape closes the list without navigating.
     if (!process.env.ACC_SMOKE_URL) {
@@ -970,7 +984,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
     // opened as a workspace; a click opens the diff as an acc://git page. The repo sits in
     // the throwaway profile, which scripts/smoke.js deletes once the app has quit (Windows
     // won't let it go while the app runs); with --profile it falls back to the temp folder.
-    const repo = process.env.ACC_USER_DATA
+    const repo = process.env.HOUSTON_USER_DATA
       ? fs.mkdtempSync(path.join(app.getPath('userData'), 'git-'))
       : fs.mkdtempSync(path.join(os.tmpdir(), 'acc-git-'));
     let gitRun = null;
@@ -1013,7 +1027,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       const held = terminals.listSessions().filter((s) => s.ws === 'git-smoke');
       for (const s of held) terminals.kill(s.id);
       console.log(`[smoke] git: closed ${held.length} terminal(s) in the repo`);
-      if (!process.env.ACC_USER_DATA) {
+      if (!process.env.HOUSTON_USER_DATA) {
         try {
           fs.rmSync(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
         } catch (err) {
@@ -1029,7 +1043,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
     // The Dev tab on a throwaway package: `npm run dev` starts a tiny server that prints
     // its address. Start from the row, wait for ready, fetch it, open the log page, then
     // Stop and check the port is closed. Same folder rules as the Git check.
-    const pkg = process.env.ACC_USER_DATA
+    const pkg = process.env.HOUSTON_USER_DATA
       ? fs.mkdtempSync(path.join(app.getPath('userData'), 'dev-'))
       : fs.mkdtempSync(path.join(os.tmpdir(), 'acc-dev-'));
     /** @type {any} */
@@ -1077,7 +1091,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       devRun = { error: err instanceof Error ? err.message : String(err) };
     } finally {
       for (const s of terminals.listSessions().filter((t) => t.ws === 'dev-smoke')) terminals.kill(s.id);
-      if (!process.env.ACC_USER_DATA) {
+      if (!process.env.HOUSTON_USER_DATA) {
         try {
           fs.rmSync(pkg, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
         } catch (err) {
@@ -1125,8 +1139,10 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           await window.acc.workspace.add({ folder: ${JSON.stringify(ws)}, name: 'Agents smoke' });
           await pause(1500);
           document.querySelector('.side-tabs [data-panel="agents"]').click();
-          for (let i = 0; i < 50 && !document.querySelector('#agents-list .dev-server'); i++) await pause(100);
-          const row = document.querySelector('#agents-list .dev-server');
+          // Its own row: the list can still hold the real Core's rows from an earlier load until this one answers.
+          const own = () => [...document.querySelectorAll('#agents-list .dev-server')].find((r) => r.querySelector('.name')?.textContent === 'Smoke shell');
+          for (let i = 0; i < 100 && !own(); i++) await pause(100);
+          const row = own();
           const before = { name: row?.querySelector('.name').textContent, sub: row?.querySelector('.sub').textContent, buttons: [...(row?.querySelectorAll('.acts button') ?? [])].map((b) => b.textContent),
             // Without hover or focus, Start is in view and the rest wait (HOU-UX-006).
             shown: [...(row?.querySelectorAll('.acts button') ?? [])].filter((b) => b.offsetParent).map((b) => b.textContent) };

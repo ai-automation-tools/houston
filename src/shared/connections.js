@@ -31,7 +31,7 @@ export function hubRow(health) {
 export function cronsoleRow(info, result) {
   const name = 'Cronsole';
   if (!info.configured || !result) {
-    return { id: 'cronsole', name, state: 'off', detail: 'Not set up', fix: 'Set ACC_CRONSOLE_MCP in .env to <cronsole>/mcp-server/dist/index.js, then restart the app.' };
+    return { id: 'cronsole', name, state: 'off', detail: 'Not set up', fix: 'Set HOUSTON_CRONSOLE_MCP in .env to <cronsole>/mcp-server/dist/index.js, then restart the app.' };
   }
   if ('error' in result) {
     return { id: 'cronsole', name, state: 'bad', detail: result.error, fix: "Check Cronsole's backend is running and CRONSOLE_TOKEN is set, then Retry." };

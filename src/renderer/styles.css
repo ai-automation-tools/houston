@@ -93,6 +93,14 @@ button.brand:hover::after { color: var(--text); }
 .side-tabs button:hover { color: var(--text); background: var(--panel-2); }
 .side-tabs button[aria-selected="true"], .side-tabs .side-more.has-current { color: var(--text); border-bottom-color: var(--accent); }
 .side-tabs button[hidden] { display: none; }
+/* The sections above the tab row (HOU-UX-014): only the pressed one's tabs are in the row. */
+.side-tabs [role="tab"][data-out] { display: none !important; }
+.side-groups { display: flex; gap: 4px; padding: 6px 8px 2px; }
+.side-groups button { flex: 1 1 0; min-width: 0; min-height: 24px; padding: 2px 6px; font: inherit; font-size: 12px; color: var(--text-2); background: none; border: 1px solid var(--line-2); border-radius: 6px; cursor: pointer; }
+.side-groups button:hover { color: var(--text); background: var(--panel-2); }
+.side-groups button[aria-pressed="true"] { color: var(--text); background: var(--panel-2); border-color: var(--accent); }
+.side-groups button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.side-groups button[hidden] { display: none; }
 .side-tabs .side-more { margin-left: auto; }
 .side-tabs svg, .side-foot svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .side-tabs .tab-badge { position: absolute; top: 1px; right: -1px; margin: 0; padding: 0 4px; font-size: 9px; line-height: 13px; }
