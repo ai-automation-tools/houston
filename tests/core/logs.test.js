@@ -39,6 +39,18 @@ test('retainLogs: transcripts go first, and the audit log is pruned only when th
   assert.deepEqual(s.audit.verify().breaks, []);
 });
 
+test('retainLogs never prunes the audit log for a running session\'s transcript, however big (HOU-SEC-015)', (t) => {
+  const s = setup(t, 6000);
+  for (let i = 0; i < 6; i++) s.audit.append(event(i));
+  assert.ok(s.audit.bytes() < 6000);
+  const w = s.transcripts.open({ id: 'live', identity: 'local:dev', workspace: 'D:/w', startedAt: '2026-12-10T00:00:00.000Z' });
+  w.write(`${'y'.repeat(200)}\n`.repeat(40));
+  assert.ok(s.transcripts.bytes() > 6000);
+  assert.deepEqual(retainLogs(s), []);
+  assert.ok(fs.existsSync(path.join(s.tdir, 'live.txt')));
+  w.close();
+});
+
 test('exportLogs writes the audit log, the transcripts and a manifest into a new exports folder', (t) => {
   const s = setup(t, 1e9);
   for (let i = 0; i < 3; i++) s.audit.append(event(i));

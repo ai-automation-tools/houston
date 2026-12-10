@@ -63,6 +63,7 @@
       "required": ["segment", "line", "reason"],
       "properties": { "segment": { "type": "string" }, "line": { "type": "integer", "minimum": 0 }, "reason": { "type": "string" } }
     },
+    "repeated": { "description": "How many more events like this one came in its minute and were folded into it (HOU-SEC-015): approvals past the cap, gateway and Control API refusals before authentication.", "type": "integer", "minimum": 1 },
     "pruned_through": {
       "description": "On an 'audit.segment' event and a 'log.deleted' event for an AuditSegment: the highest audit segment number deleted on purpose so far. Missing segments up to it are not breaks.",
       "type": "integer", "minimum": 0

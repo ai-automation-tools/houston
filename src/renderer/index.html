@@ -65,7 +65,7 @@
         <div class="panel-tools">
           <input id="runs-search" type="search" placeholder="Search past runs: command, folder, output, files" aria-label="Search past runs" autocomplete="off" spellcheck="false">
         </div>
-        <div id="mcp-list" aria-live="polite"></div>
+        <div id="mcp-list"></div>
       </section>
       <section id="panel-cron" class="panel" role="tabpanel" aria-labelledby="tab-cron" hidden>
         <div class="panel-tools cron-tools">
@@ -88,16 +88,17 @@
         </div>
         <div id="git-list"></div>
       </section>
-      <section id="panel-dev" class="panel" role="tabpanel" aria-labelledby="tab-dev" aria-live="polite" hidden>
+      <section id="panel-dev" class="panel" role="tabpanel" aria-labelledby="tab-dev" hidden>
         <div class="panel-tools git-tools">
           <span id="dev-folder" class="git-branch"></span>
           <button id="dev-refresh" title="Read package.json again">Refresh</button>
         </div>
         <div id="dev-list"></div>
       </section>
-      <section id="panel-agents" class="panel" role="tabpanel" aria-labelledby="tab-agents" aria-live="polite" hidden>
+      <section id="panel-agents" class="panel" role="tabpanel" aria-labelledby="tab-agents" hidden>
         <div class="panel-tools git-tools">
           <span id="agents-folder" class="git-branch"></span>
+          <button id="agents-new" title="Make an agent identity that may work in one folder">New agent</button>
           <button id="agents-identities" title="Every identity: attributes, grants, sessions, review dates and what it can reach">Identities</button>
           <button id="agents-refresh" title="Ask the Core again">Refresh</button>
         </div>
@@ -114,9 +115,9 @@
           <select id="logs-result" aria-label="Decision"><option value="">Every decision</option><option value="allow">Allowed</option><option value="ask">Asked</option><option value="deny">Denied</option></select>
           <button id="logs-refresh" title="Read the audit log again">Refresh</button>
         </div>
-        <div id="logs-list" aria-live="polite"></div>
+        <div id="logs-list"></div>
       </section>
-      <section id="panel-integrations" class="panel" role="tabpanel" aria-labelledby="tab-integrations" aria-live="polite" hidden>
+      <section id="panel-integrations" class="panel" role="tabpanel" aria-labelledby="tab-integrations" hidden>
         <div class="panel-tools git-tools">
           <span class="git-branch">Core gateway</span>
           <button id="integrations-refresh" title="Ask the Core again">Refresh</button>
@@ -225,10 +226,12 @@
           <span id="approval-note"></span>
           <span id="approval-live" class="sr-only" aria-live="polite"></span>
           <span id="sr-status" class="sr-only" role="status" aria-live="polite"></span>
+          <span id="sr-alert" class="sr-only" role="alert"></span>
         </div>
         <div id="term-host"></div>
       </section>
     </main>
+    <div id="toasts" role="status" aria-live="polite"></div>
 
     <div id="chat-split" class="splitter vertical" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize chat"></div>
 
@@ -240,6 +243,7 @@
           <button type="button" class="icon-btn" data-docs="chat" title="The Chat tab in the docs" aria-label="The Chat tab in the docs">?</button>
           <button type="button" id="chat-hide" class="icon-btn" title="Hide chat (Ctrl+Shift+L)" aria-label="Hide chat">×</button>
         </div>
+        <p id="chat-trust" class="chat-trust">Your assistant, not a contained agent: it acts as you through Houston's MCP server, outside the Core's grants and audit log. Commands it runs wait for your click.</p>
         <div id="chat-convs" hidden>
           <input id="chat-conv-search" type="search" placeholder="Search this workspace's conversations" aria-label="Search conversations" autocomplete="off">
           <div id="chat-conv-list" role="list"></div>
@@ -270,6 +274,31 @@
       <button type="button" id="connections-close" aria-label="Close">×</button>
     </div>
     <div id="connections-list"></div>
+  </dialog>
+  <!-- New agent (HOU-UX-001): an identity, a write grant on one folder, its backend's hosts; nothing is made before Create. -->
+  <dialog id="new-agent" closedby="any" aria-labelledby="new-agent-title">
+    <form id="new-agent-form" method="dialog">
+      <div class="conn-head">
+        <h2 id="new-agent-title">New agent</h2>
+        <button type="button" data-docs="first-agent" title="Your first contained agent, in the docs" aria-label="Your first contained agent, in the docs">?</button>
+        <button type="button" id="new-agent-close" aria-label="Close">×</button>
+      </div>
+      <div class="na-body">
+        <label for="new-agent-backend">Runs</label>
+        <select id="new-agent-backend" name="backend"></select>
+        <label for="new-agent-name">Name</label>
+        <input id="new-agent-name" name="name" type="text" maxlength="60" autocomplete="off" spellcheck="false" required>
+        <label for="new-agent-folder">Folder</label>
+        <div class="na-folder"><input id="new-agent-folder" name="folder" type="text" readonly required><button type="button" id="new-agent-pick">Choose…</button></div>
+        <div class="na-plan-head">It will be able to</div>
+        <ul id="new-agent-plan" class="na-plan"></ul>
+        <p id="new-agent-problem" class="panel-note bad" role="alert"></p>
+      </div>
+      <div class="na-foot">
+        <button type="button" id="new-agent-cancel">Cancel</button>
+        <button type="submit" id="new-agent-create" class="primary">Create and start</button>
+      </div>
+    </form>
   </dialog>
   <dialog id="palette" closedby="any" aria-label="Command palette">
     <input id="palette-input" type="text" placeholder="Actions, workspaces, tabs, terminals, files…  (↑↓ to pick, Enter to go, Esc to close)" autocomplete="off" spellcheck="false" role="combobox" aria-controls="palette-list" aria-expanded="true" aria-autocomplete="list">

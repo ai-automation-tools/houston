@@ -31,6 +31,7 @@ Project Hub's engine, built into Houston since ADR-005 (`src/main/projecthub/`):
 ```powershell
 npm run lint     # node --check on every .js/.cjs/.mjs in src, scripts, tests
 npm test         # unit tests (count in tests/README.md)
+npm run coverage # the same tests with Node's line/branch coverage; counts only files the tests load (CI prints it on Windows, report-only)
 npm run smoke    # the real app on a throwaway profile: named checks, .smoke/summary.json, exit 1 on a failure (needs a desktop session; -- --live adds the Cronsole checks)
 npm run demo     # builds the browser demo (renderer + src/demo's fake window.acc) into _site/
 ```

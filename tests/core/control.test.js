@@ -462,3 +462,10 @@ test('transcript.delete, audit.prune and log.export: the operator\'s, checked an
   assert.deepEqual(events.filter((e) => e.type === 'log.exported').map((e) => [e.identity.subject, e.action]), [['local:operator', 'log.export']]);
   assert.deepEqual(events.filter((e) => e.type === 'log.deleted').map((e) => [e.identity.subject, e.resource.id]), [['local:operator', 's1']]);
 });
+
+test('METHODS lists every method the Control API answers, so unknown_method and the docs name them all', () => {
+  const src = fs.readFileSync(new URL('../../core/control.js', import.meta.url), 'utf8');
+  const handlers = [...src.matchAll(/^\s+'([a-z]+\.[a-zA-Z]+)': (?:\(|async|\w)/gm)].map((m) => m[1]);
+  // session.attach is answered before the handler table: it turns the connection into a stream.
+  assert.deepEqual([...METHODS].sort(), [...handlers, 'session.attach'].sort());
+});

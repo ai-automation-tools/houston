@@ -243,4 +243,15 @@ export const MIGRATIONS = [
   ALTER TABLE mcp_servers ADD COLUMN pinned_tools TEXT;
   UPDATE mcp_servers SET pinned_tools = tools WHERE pinned_hash IS NOT NULL AND pinned_hash = tools_hash;
   `,
+
+  // v15 (audit 2026-12-09, HOU-SEC-012): the audit log's head as the Core last saw it, so a log cut
+  // short, rolled back, replaced or emptied is caught at the next start (audit.js anchorBreak).
+  `
+  CREATE TABLE audit_anchor (
+    id    INTEGER PRIMARY KEY CHECK (id = 1),
+    seq   INTEGER NOT NULL,
+    hash  TEXT NOT NULL,
+    at    TEXT NOT NULL
+  ) STRICT;
+  `,
 ];

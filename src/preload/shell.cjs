@@ -170,13 +170,17 @@ contextBridge.exposeInMainWorld('acc', {
     stop: invoke('agents:stop'),
     lifecycle: invoke('agents:lifecycle'),
     stopAll: invoke('agents:stopAll'),
+    /** New agent (HOU-UX-001): what it would make, make it, and Windows' folder dialog. */
+    plan: invoke('agents:plan'),
+    create: invoke('agents:create'),
+    pickFolder: invoke('agents:pickFolder'),
     onChanged: listen('agents:changed'),
     /** Stop All's result, whichever of the button, hotkey or tray pressed it. */
     onStopped: listen('agents:stopped'),
   },
 
   /** The Core's audit log, filtered by identity, session and decision. */
-  logs: { query: invoke('logs:query') },
+  logs: { query: invoke('logs:query'), explain: invoke('logs:explain') },
 
   /** The Core's MCP servers, secret names, standing grants and backends; install, pin, disable and remove a server by name, delete a secret by name, pause, resume and revoke a standing grant by id, approve or reject a memory item. */
   integrations: {

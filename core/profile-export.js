@@ -1,6 +1,7 @@
 // Profile export and restore (H7; SET-01, SET-02, SEC-08's export): what a profile holds in the
 // Core as one JSON document with no secret in it, and back. A secret leaves as its name only, and
-// every other string the export carries goes through the vault's exact-value redaction first.
+// every other string the export carries goes through the vault's exact-value redaction and the
+// transcript shapes first, and the document says how many it replaced.
 //
 // Restore never writes rows itself. It replays the document through the same calls the operator
 // makes (profiles.create, registry.create and addGrant, gateway.add, standing.create, memory.add),
@@ -10,6 +11,7 @@
 // listed for the operator to set and reinstall. Anything a check refuses is skipped with its reason.
 
 import { OPERATOR } from './identities.js';
+import { VAULT_REF, redactText } from './redact.js';
 import { ProfileError } from './profiles.js';
 
 export const FORMAT = 'houston-profile';
@@ -53,7 +55,15 @@ const event = (audit, action, id, reason) => audit.append({
 export function exportProfile(parts, id, now = new Date()) {
   const p = profilesOf(parts).get(id);
   const { registry, gateway, standing, memory, skills, vault } = parts;
-  const clean = vault ? vault.redact : (/** @type {string} */ s) => s;
+  const exact = vault ? vault.redact : (/** @type {string} */ s) => s;
+  let redacted = 0;
+  /** @param {string} s */
+  const clean = (s) => {
+    if (typeof s !== 'string' || VAULT_REF.test(s)) return s;
+    const out = redactText(exact(s));
+    if (out !== s) redacted++;
+    return out;
+  };
   /** @param {any[]} list */
   const grants = (list) => list.filter((g) => g.expiresAt == null || Date.parse(g.expiresAt) > now.getTime())
     .map((g) => ({ resource: g.resource, permission: g.permission, effect: g.effect, expiresAt: g.expiresAt }));
@@ -61,8 +71,8 @@ export function exportProfile(parts, id, now = new Date()) {
     format: FORMAT, version: VERSION, exportedAt: now.toISOString(),
     profile: { id: p.id, displayName: p.displayName, preset: p.preset },
     identities: registry.list({ profile: p.id }).filter((i) => KINDS.includes(i.kind) && i.status !== 'retired').map((i) => ({
-      id: i.id, kind: i.kind, displayName: i.displayName, owner: i.owner, parent: i.parent, purpose: i.purpose, backend: i.backend,
-      containment: i.containment, expiresAt: i.expiresAt, tags: i.tags, status: i.status, grants: grants(i.grants),
+      id: i.id, kind: i.kind, displayName: clean(i.displayName), owner: i.owner, parent: i.parent, purpose: clean(i.purpose), backend: i.backend,
+      containment: i.containment, expiresAt: i.expiresAt, tags: Array.isArray(i.tags) ? i.tags.map(clean) : i.tags, status: i.status, grants: grants(i.grants),
     })),
     servers: (gateway?.list(p.id) ?? []).map((s) => ({
       name: s.name, transport: s.transport, ...(s.transport === 'http' ? { url: s.url } : { command: clean(s.command) }),
@@ -76,8 +86,11 @@ export function exportProfile(parts, id, now = new Date()) {
     memory: (memory?.list({ profile: p.id, state: 'approved' }) ?? []).reverse().map((m) => clean(m.text)),
     skills: (skills?.list(p.id) ?? []).map((s) => ({ name: s.name, source: s.source, hash: s.hash })),
     secrets: (vault?.list(p.id) ?? []).map((s) => s.name),
+    /** Strings that looked like credentials and were replaced (HOU-SEC-014). */
+    redacted: 0,
   };
-  event(parts.audit, 'profile.export', p.id, `exported by the operator, without secret values: ${doc.identities.length} identities, ${doc.servers.length} servers, ${doc.standing.length} standing grants, ${doc.memory.length} memory items`);
+  doc.redacted = redacted;
+  event(parts.audit, 'profile.export', p.id, `exported by the operator, without secret values: ${doc.identities.length} identities, ${doc.servers.length} servers, ${doc.standing.length} standing grants, ${doc.memory.length} memory items; ${redacted} strings looked like credentials and were replaced`);
   return doc;
 }
 

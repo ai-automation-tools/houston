@@ -186,12 +186,31 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       const results = document.querySelectorAll('#panel-search .row').length;
       const groups = [...document.querySelectorAll('#panel-search .group-title')].map((g) => g.textContent);
       const terminals = document.querySelectorAll('.term-tab').length;
-      return { expandedRows: expanded, searchResults: results, groups, terminals, hubDot: document.getElementById('hub-status').className };
+      // Back from the search results to the tree.
+      s.value = '';
+      s.dispatchEvent(new Event('input'));
+      await new Promise((r) => setTimeout(r, 300));
+      const tree = document.querySelector('#panel-files [role=tree]');
+      // Open a folder from the keyboard, the way the tree's own keys do.
+      tree?.querySelector('[role=treeitem][aria-expanded=false]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      const items = [...(tree?.querySelectorAll('[role=treeitem]') ?? [])];
+      // Down moves to the next row the tree shows; End to its last.
+      items[0]?.focus();
+      items[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      const downMoved = document.activeElement === items.filter((i) => i.offsetParent)[1];
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+      const endMoved = document.activeElement === items.filter((i) => i.offsetParent).at(-1);
+      const treeInfo = { label: tree?.getAttribute('aria-label') ?? null, items: items.length, levels: [...new Set(items.map((i) => i.getAttribute('aria-level')))], expanded: items.filter((i) => i.hasAttribute('aria-expanded')).map((i) => i.getAttribute('aria-expanded')), tabStops: items.filter((i) => i.tabIndex === 0).length, downMoved, endMoved };
+      const live = ['toasts', 'sr-status', 'sr-alert'].filter((id) => document.getElementById(id)?.matches('[role=status],[role=alert],[aria-live]'));
+      const noisy = ['mcp-list', 'panel-dev', 'panel-agents', 'logs-list', 'panel-integrations'].filter((id) => document.getElementById(id)?.hasAttribute('aria-live'));
+      return { expandedRows: expanded, searchResults: results, groups, terminals, hubDot: document.getElementById('hub-status').className, live, noisy, tree: treeInfo };
     })()`);
     console.log(`[smoke] shell checks=${JSON.stringify(checks)}`);
     check('a terminal opened at start', checks.terminals >= 1, checks);
     check('Hub: the Files tree loads and expands', checks.expandedRows > 1 && /ok/.test(checks.hubDot), checks);
     check('Hub: the search box finds README files', checks.searchResults > 0, checks);
+    check('Files is a tree: treeitems with levels and open state, one Tab stop (HOU-UX-006)', checks.tree.label === 'Files' && checks.tree.items > 1 && checks.tree.levels.includes('2') && checks.tree.expanded.includes('true') && checks.tree.tabStops === 1 && checks.tree.downMoved && checks.tree.endMoved, checks.tree);
+    check('the status and alert regions are there from load, and no list is a live region (HOU-UX-007)', checks.live.length === 3 && !checks.noisy.length, { live: checks.live, noisy: checks.noisy });
     fs.mkdirSync(dir, { recursive: true });
     await shot('tab.png', tab.view.webContents);
     console.log(`[smoke] tab url=${tab.view.webContents.getURL()} title=${tab.view.webContents.getTitle()}`);
@@ -1108,7 +1127,9 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           document.querySelector('.side-tabs [data-panel="agents"]').click();
           for (let i = 0; i < 50 && !document.querySelector('#agents-list .dev-server'); i++) await pause(100);
           const row = document.querySelector('#agents-list .dev-server');
-          const before = { name: row?.querySelector('.name').textContent, sub: row?.querySelector('.sub').textContent, buttons: [...(row?.querySelectorAll('.acts button') ?? [])].map((b) => b.textContent) };
+          const before = { name: row?.querySelector('.name').textContent, sub: row?.querySelector('.sub').textContent, buttons: [...(row?.querySelectorAll('.acts button') ?? [])].map((b) => b.textContent),
+            // Without hover or focus, Start is in view and the rest wait (HOU-UX-006).
+            shown: [...(row?.querySelectorAll('.acts button') ?? [])].filter((b) => b.offsetParent).map((b) => b.textContent) };
           [...(row?.querySelectorAll('.acts button') ?? [])].find((b) => b.textContent === 'Start')?.click();
           let tab = null;
           for (let i = 0; i < 150 && !(tab = document.querySelector('.term-tab.agent.active')); i++) await pause(200);
@@ -1185,7 +1206,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           for (let i = 0; i < 100; i++) { left = (await window.acc.agents.info()).rows?.[0]?.sessions.length; if (left === 0) break; await pause(50); }
           const ms = Date.now() - t0;
           let toast = null;
-          for (let i = 0; i < 50 && !toast; i++) { toast = [...document.body.children].find((d) => d.textContent.startsWith('Stop All:'))?.textContent ?? null; if (!toast) await pause(100); }
+          for (let i = 0; i < 50 && !toast; i++) { toast = [...document.querySelectorAll('#toasts > div')].find((d) => d.textContent.startsWith('Stop All:'))?.textContent ?? null; if (!toast) await pause(100); }
           return { running, left, ms, toast };
         })()`);
         agentRun.stopAll.audit = (await ctl('audit.query', { type: 'stop.all' })).events.map((/** @type {any} */ e) => `${e.identity.subject} ${e.decision.reasons[0]}`);
@@ -1205,6 +1226,11 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           sel('result').dispatchEvent(new Event('change'));
           const denied = await settle(all.join());
           const deniedClasses = [...document.querySelectorAll('#logs-list .row.log')].map((r) => r.className);
+          // Why? on the denied example.org connect: the decision and the grant that would open it (HOU-AIMCP-006).
+          const whyRow = [...document.querySelectorAll('#logs-list .row.log')].find((r) => /example\.org:443/.test(r.querySelector('.name')?.textContent ?? '') && r.querySelector('.acts button')?.textContent === 'Why?');
+          whyRow?.querySelector('.acts button')?.click();
+          for (let i = 0; i < 50 && !document.querySelector('#logs-list .log-why'); i++) await new Promise((r) => setTimeout(r, 100));
+          const why = document.querySelector('#logs-list .log-why')?.textContent ?? '';
           sel('result').value = '';
           sel('result').dispatchEvent(new Event('change'));
           await settle(denied.join());
@@ -1214,7 +1240,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           const first = document.querySelector('#logs-list .row.log');
           first?.click();
           const detail = document.querySelector('#logs-list .log-detail')?.textContent ?? '';
-          return { all: all.length, stopAll: all.includes('stop.all sessions') && all[0] === 'session.end', identities, sessions, denied, deniedClasses, oneSession: sel('session').value !== '' && one.length > 0 && one.length < all.length, detail: detail.includes('"event_id"') };
+          return { all: all.length, stopAll: all.includes('stop.all sessions') && all[0] === 'session.end', identities, sessions, denied, deniedClasses, oneSession: sel('session').value !== '' && one.length > 0 && one.length < all.length, detail: detail.includes('"event_id"'), why };
         })()`);
         // The first session's transcript, from its session.start row's Transcript button.
         await wc.executeJavaScript(`(async () => {
@@ -1325,6 +1351,17 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           echo?.click();
           read.detail = echo?.nextElementSibling && !echo.nextElementSibling.hidden ? echo.nextElementSibling.textContent : '';
           read.expanded = echo?.getAttribute('aria-expanded');
+          read.pinNote = [...document.querySelectorAll('#integrations-list .panel-note')].map((n) => n.textContent).find((t) => t.startsWith('Pin lets')) ?? '';
+          // Remove asks in a sentence under the row and waits: still there past the old 4 s, Esc cancels, focus back on the row (HOU-UX-013).
+          press('Remove');
+          const bar = () => (row()?.nextElementSibling?.classList.contains('confirm-inline') ? row()?.nextElementSibling : null);
+          const asked = { text: bar()?.querySelector('span')?.textContent ?? '', said: document.getElementById('sr-status')?.textContent ?? '', focus: document.activeElement?.textContent ?? '' };
+          await pause(4500);
+          asked.stillThere = Boolean(bar());
+          bar()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          asked.closed = !bar();
+          asked.focusRow = document.activeElement === row();
+          read.confirm = asked;
           press('Pin');
           await until(() => /tools served/.test(row()?.querySelector('.sub')?.textContent ?? ''));
           const pinned = row()?.querySelector('.sub')?.textContent ?? '';
@@ -1401,6 +1438,33 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         const me = await ctl('identity.get', { id: 'local:smoke-shell' });
         agentRun.lifecycle.core = { status: me.status, reviewBy: me.reviewBy, actions: (await ctl('audit.query', { type: 'identity.lifecycle' })).events.map((/** @type {any} */ e) => e.action) };
 
+        // New agent (HOU-UX-001): the dialog makes a shell identity with a write grant on this workspace and starts it.
+        agentRun.newAgent = await wc.executeJavaScript(`(async () => {
+          const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+          document.querySelector('.side-tabs [data-panel="agents"]').click();
+          document.getElementById('agents-new').click();
+          const dlg = document.getElementById('new-agent');
+          for (let i = 0; i < 50 && !dlg.open; i++) await pause(100);
+          const b = document.getElementById('new-agent-backend');
+          b.value = '';
+          b.dispatchEvent(new Event('change'));
+          const n = document.getElementById('new-agent-name');
+          n.value = 'Smoke new';
+          n.dispatchEvent(new Event('input'));
+          await pause(600);
+          const plan = [...document.querySelectorAll('#new-agent-plan li')].map((li) => li.textContent);
+          const button = document.getElementById('new-agent-create').textContent;
+          const focused = document.activeElement?.id;
+          document.getElementById('new-agent-create').click();
+          const row = () => [...document.querySelectorAll('#agents-list .dev-server .name')].find((x) => x.textContent === 'Smoke new');
+          for (let i = 0; i < 100 && !(row() && !dlg.open && document.querySelector('.term-tab.active')?.textContent.includes('Smoke new')); i++) await pause(100);
+          return { plan, button, focused, closed: !dlg.open, row: Boolean(row()), tab: document.querySelector('.term-tab.active')?.textContent ?? '', problem: document.getElementById('new-agent-problem').textContent };
+        })()`);
+        const made = await ctl('identity.get', { id: 'local:smoke-new' }).catch((e) => ({ error: e.message }));
+        const reach = await ctl('identity.reach', { id: 'local:smoke-new' }).catch(() => ({ types: {} }));
+        agentRun.newAgent.core = { status: made.status, grants: Object.entries(reach.types ?? {}).flatMap(([type, by]) => Object.entries(/** @type {any} */ (by)).flatMap(([effect, list]) => /** @type {any[]} */ (list).map((g) => `${type}:${g.resource} ${g.permission} ${effect}`))) };
+        for (const x of (await ctl('session.list')).filter((/** @type {any} */ x) => x.identity === 'local:smoke-new')) await ctl('session.stop', { id: x.id });
+
         // Profiles (H5): another profile's identity is not listed here, and Start refuses it whatever the renderer sends.
         await ctl('profile.create', { id: 'smoke-lab', displayName: 'Smoke lab' });
         await ctl('identity.create', { id: 'local:smoke-lab-agent', kind: 'ai-agent', displayName: 'Lab agent', profile: 'smoke-lab' });
@@ -1424,7 +1488,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       }
       console.log(`[smoke] agents=${JSON.stringify(agentRun)}`);
       check('the Agents tab starts a contained shell for an identity in the workspace folder, types into it, and Stop ends it',
-        Boolean(agentRun?.before?.name === 'Smoke shell' && agentRun.before.buttons.includes('Start') && /Smoke shell/.test(agentRun.tab ?? '')
+        Boolean(agentRun?.before?.name === 'Smoke shell' && agentRun.before.buttons.includes('Start') && agentRun.before.shown?.join() === 'Start' && /Smoke shell/.test(agentRun.tab ?? '')
           && agentRun.prompt && agentRun.wrote === 'agent-smoke-ok' && agentRun.cwd?.toLowerCase() === ws.toLowerCase()
           && agentRun.after?.sessions === 0 && agentRun.after.exited && agentRun.ended?.includes('stopped')), agentRun);
       check('the approval bar shows the exact request, identity and workspace; Deny refuses it, Allow for this session lets the same request through again without asking',
@@ -1442,6 +1506,9 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         Boolean(lg?.all > 5 && lg.stopAll && lg.identities.includes('local:smoke-shell') && lg.sessions === 3
           && lg.denied.includes('egress.connect example.org:443') && lg.deniedClasses.every((/** @type {string} */ c) => c.endsWith(' deny'))
           && lg.oneSession && lg.detail), lg);
+      // The operator denied example.org at a card: Why? names the ask grant that put the card up.
+      check('Why? on a denied row says what decided it and what would change it (HOU-AIMCP-006)',
+        Boolean(/^ask: ask grant \(net:example\.org:443\)/.test(lg?.why ?? '') && /It asks: the operator answers a card/.test(lg.why)), lg?.why);
       const st = agentRun?.settings;
       const pn = agentRun?.pane;
       check('Settings opens a pane: a checkbox saves through main and a bad value is refused with the reason; the agent controls are read-only there',
@@ -1458,10 +1525,14 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           && hl.selectAll === 'all' && hl.copyHome === false && hl.copy.includes('%USERPROFILE%') && hl.rows['Audit chain'] === '✓' && hl.rows['Core storage'] === '✓' && hl.rows['MCP server'] === '✓'
           && agentRun.bundle?.checks > 5 && agentRun.bundle.coreLog && agentRun.bundle.home === false), { ...hl, bundle: agentRun?.bundle });
       const ig = agentRun?.integrations;
+      const cf = ig?.read?.confirm;
+      check('Integrations: Pin says what it allows, and Remove asks in a sentence that stays until Esc, then focus is back on the row (HOU-UX-013)',
+        Boolean(/^Pin lets this server's 3 tools run/.test(ig?.read?.pinNote ?? '') && /^Remove smoke-stub\?/.test(cf?.text ?? '') && cf?.said === cf?.text && cf?.focus === 'Cancel' && cf?.stillThere && cf?.closed && cf?.focusRow),
+        { pinNote: ig?.read?.pinNote, confirm: cf });
       check('the Integrations tab shows a registered server\'s command before it runs, installs it, lists the tools a pin would serve, shows one whole on a click, and pins them',
         Boolean(ig?.before?.buttons.join() === 'Install,Remove' && ig.before.runs.includes('stub-mcp-server.js') && ig.read.tools.join() === 'big,echo,env'
           && ig.read.expanded === 'true' && /^Echo the text back\.\n\nInput schema: \{[\s\S]*"text"/.test(ig.read.detail ?? '')
-          && ig.read.buttons[0] === 'Pin 3 tools' && ig.pinned === '3 tools served' && ig.state === 'pinned'
+          && ig.read.buttons[0] === 'Pin 3 tools' && /^3 tools served · last start \d+\.\d s ok$/.test(ig.pinned) && ig.state === 'pinned'
           // Install asked first: the server runs as you (HOU-SEC-004).
           && smokeDialogs.includes('Run smoke-stub outside a container?')
           // Local models depend on the machine, so that group is left out of the comparison.
@@ -1475,6 +1546,10 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       check('the Integrations tab lists a standing grant with who it runs as, and Pause and Resume change it in the Core',
         Boolean(ig?.grantBefore?.sub === 'local:smoke-shell · up to 5 min' && ig.grantBefore.buttons.join() === 'Pause,Revoke' && /^paused/.test(ig.grantPaused)
           && ig.grantStatus === 'active' && ig.grantChanges?.join() === 'standing.create,standing.pause,standing.resume'), ig);
+      const na = agentRun?.newAgent;
+      check('New agent makes an identity that may change only this folder, activates it and starts it (HOU-UX-001)',
+        Boolean(na && na.plan.length === 1 && /nowhere else/.test(na.plan[0]) && na.button === 'Create and start' && na.focused === 'new-agent-name' && na.closed && na.row
+          && /Smoke new/.test(na.tab) && na.core?.status === 'active' && na.core.grants.length === 1 && /^file:.*\/\*\* write allow$/.test(na.core.grants[0])), na);
       const lc = agentRun?.lifecycle;
       const due = lc?.core?.reviewBy ? Math.round((Date.parse(lc.core.reviewBy) - Date.now()) / 86_400_000) : null;
       check('the Agents tab marks an identity reviewed, suspends and activates it in the Core, and opens the Identity Center with its grants and reach',

@@ -431,7 +431,7 @@ export function createRunner({
     db.prepare('INSERT INTO sessions (id, identity_id, workspace, containment, attended, policy_version, started_at, standing_grant_id, parent_session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(id, identity, ws, unconfined ? 'unconfined' : 'container', attended ? 1 : 0, version, startedAt, standingGrant ?? null, parentSession ?? null);
     db.prepare('UPDATE identities SET last_used_at = ? WHERE id = ?').run(startedAt, identity);
-    event('session.start', identity, id, { result: 'allow', policy_version: version, policy_ids: onWs.determining_policies, reasons: ['started'] }, { launch, ...(standingGrant ? { standing_grant: standingGrant } : {}), ...(parentSession ? { parent_session: parentSession } : {}) });
+    event('session.start', identity, id, { result: 'allow', policy_version: version, policy_ids: onWs.determining_policies, reasons: ['started'] }, { launch, ...(standingGrant ? { standing_grant: standingGrant } : {}), ...(parentSession ? { parent_session_id: parentSession } : {}) });
 
     /**
      * A learning run's draft grants, each one a grant.proposed event. Read before cleanup removes the report.

@@ -66,12 +66,12 @@ test('the vault refuses bad names and values, and deletes', async (t) => {
   assert.throws(() => vault.remove('gone'), (e) => e instanceof VaultError && e.code === 'not_found');
 });
 
-test('redact replaces every stored value, longest first, and leaves short ones', async (t) => {
+test('redact replaces every stored value, longest first; a value too short to redact is refused', async (t) => {
   const { dir, db, audit } = setup(t);
   const vault = await openVault({ db, dir, audit });
   vault.set('long', `${VALUE}-extended`);
   vault.set('short', VALUE);
-  vault.set('pin', '1234');
+  assert.throws(() => vault.set('pin', '1234567'), (e) => e instanceof VaultError && e.code === 'bad_request' && /at least 8/.test(e.message));
   assert.equal(vault.redact(`a ${VALUE}-extended b ${VALUE} c 1234`), 'a [REDACTED:secret:long] b [REDACTED:secret:short] c 1234');
   // A change is seen at once.
   vault.remove('short');
@@ -80,6 +80,19 @@ test('redact replaces every stored value, longest first, and leaves short ones',
   assert.equal(vault.redact(`set X=${VALUE.slice(0, 10)}`, { edges: true }), 'set X=[REDACTED:secret:long]');
   assert.equal(vault.redact(`${`${VALUE}-extended`.slice(-12)} done`, { edges: true }), '[REDACTED:secret:long] done');
   assert.equal(vault.redact(`set X=${VALUE.slice(0, 10)}`), `set X=${VALUE.slice(0, 10)}`, 'only with edges');
+});
+
+test('redact finds a value JSON-escaped, base64, hex or URL-encoded too (HOU-SEC-013)', async (t) => {
+  const { dir, db, audit } = setup(t);
+  const vault = await openVault({ db, dir, audit });
+  const odd = 'pa"ss\\word/+?=&1';
+  vault.set('odd', odd);
+  const b = Buffer.from(odd);
+  for (const form of [JSON.stringify(odd).slice(1, -1), b.toString('base64'), b.toString('base64').replace(/=+$/, ''), b.toString('base64url'), b.toString('hex'), b.toString('hex').toUpperCase(), encodeURIComponent(odd)]) {
+    assert.equal(vault.redact(`x ${form} y`), 'x [REDACTED:secret:odd] y', form);
+  }
+  // In JSON text, the escaped form is the one there.
+  assert.equal(vault.redact(JSON.stringify({ v: odd })), '{"v":"[REDACTED:secret:odd]"}');
 });
 
 test('a secret belongs to one profile: listed there, revealed only to a server there, and its name not reused in another', async (t) => {

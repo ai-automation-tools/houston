@@ -19,6 +19,17 @@ export function scanGap(lastScanMs) {
   return Math.min(GAP_MAX, Math.max(GAP_MIN, ms * GAP_FACTOR));
 }
 
+/**
+ * How long a scan may run before its worker is ended and started again (HOU-PERF-003): five
+ * minutes, or four times the last scan on a library that takes longer.
+ * @param {number | undefined} lastScanMs
+ */
+export function scanDeadline(lastScanMs) {
+  return Math.max(300_000, 4 * (Number.isFinite(lastScanMs) && /** @type {number} */ (lastScanMs) > 0 ? /** @type {number} */ (lastScanMs) : 0));
+}
+/** A settings or file call waits this long, plus any scan ahead of it in the worker. */
+export const CALL_TIMEOUT_MS = 30_000;
+
 /** The first scan may take this long before the engine counts as stalled. */
 export const WARMING_MS = 180_000;
 /** Read failures across the last three scans past which something is wrong (a descriptor leak looks like this). */

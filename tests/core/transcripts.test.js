@@ -31,12 +31,23 @@ test('redact replaces well-known key shapes and NAME=value secrets with a marker
     ['Authorization: Bearer abcdefghijklmnop1234', 'Authorization: Bearer [REDACTED:credential]'],
     ['DB_PASSWORD=hunter22 next', 'DB_PASSWORD=[REDACTED:secret] next'],
     ['"api_key": "abcdef123456"', '"api_key": "[REDACTED:secret]"'],
+    // HOU-SEC-013: the shapes the first list missed.
+    [`sk_live_${'a1'.repeat(12)}`, '[REDACTED:stripe-key]'],
+    [`npm_${'a'.repeat(36)}`, '[REDACTED:npm-token]'],
+    [`hf_${'b'.repeat(34)}`, '[REDACTED:huggingface-token]'],
+    [`pypi-${'c'.repeat(60)}`, '[REDACTED:pypi-token]'],
+    [`glpat-${'d'.repeat(20)}`, '[REDACTED:gitlab-token]'],
+    [`SG.${'e'.repeat(22)}.${'f'.repeat(43)}`, '[REDACTED:sendgrid-key]'],
+    [`ya29.${'g'.repeat(40)}`, '[REDACTED:google-oauth]'],
+    ['git clone https://mike:hunter2pass@example.com/r.git', 'git clone https://mike:[REDACTED:password]@example.com/r.git'],
+    ['Cookie: session=abc123; theme=dark', 'Cookie: [REDACTED:cookie]'],
+    ['{"pass": "letmein99", "auth": "zzzzzzzz"}', '{"pass": "[REDACTED:secret]", "auth": "[REDACTED:secret]"}'],
     // A known shape keeps its kind, not the generic one.
     ['ANTHROPIC_API_KEY=sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123', 'ANTHROPIC_API_KEY=[REDACTED:anthropic-key]'],
   ];
   for (const [input, want] of cases) assert.equal(redact(input), want, input);
   // Ordinary text is left alone.
-  for (const s of ['npm install left-pad', 'TOKEN=abc', 'see the key below', 'C:\\Users\\me\\keys\\README.md']) assert.equal(redact(s), s);
+  for (const s of ['npm install left-pad', 'author: Mike Schecht', 'https://example.com/a@b', 'TOKEN=abc', 'see the key below', 'C:\\Users\\me\\keys\\README.md']) assert.equal(redact(s), s);
 });
 
 test('plainLines resolves the escape sequences a terminal writes into text', () => {
@@ -61,6 +72,17 @@ test('a transcript is redacted before write, even a secret split across chunks o
   ].join('\n'));
   assert.ok(!/sk-ant|b3Blbn|AAAABG/.test(text));
   assert.equal(s.transcripts.read('s1').text, text);
+});
+
+test('a long line with no end is written in pieces cut at a space, so a token arriving at the cut stays whole (HOU-SEC-013)', (t) => {
+  const s = setup(t);
+  const w = s.transcripts.open(session('s1'));
+  w.write(`${'a '.repeat(8190)}ghp_${'b'.repeat(20)}`);
+  w.write(`${'c'.repeat(16)} done\r\n`);
+  w.close();
+  const text = s.transcripts.read('s1')?.text ?? '';
+  assert.match(text, /\[REDACTED:github-token\] done/);
+  assert.doesNotMatch(text, /ghp_/);
 });
 
 test('a repaint\'s piece of a secret already seen is redacted: the tail left at the top of the screen, or a row split mid-key', (t) => {
@@ -174,4 +196,13 @@ test('copyTo copies every transcript, or those written since a time', (t) => {
   const dest = path.join(s.tdir, '..', 'copy');
   assert.equal(s.transcripts.copyTo(dest, { since: '2026-11-20T00:01:00.000Z' }), 2);
   assert.deepEqual(fs.readdirSync(dest).sort(), ['mid.txt', 'new.txt']);
+});
+
+test('redactDeep redacts every string in a saved conversation and leaves its shape (HOU-AIMCP-004)', async () => {
+  const { redactDeep } = await import('../../core/redact.js');
+  const key = 'sk-ant-api03-' + 'a'.repeat(40);
+  const saved = redactDeep([{ role: 'user', content: `use ${key}` }, { role: 'assistant', content: [{ type: 'text', text: `ok ${key}` }, { type: 'tool_use', input: { token: key } }] }]);
+  assert.ok(!JSON.stringify(saved).includes(key));
+  assert.equal(saved[1].content[1].type, 'tool_use');
+  assert.match(saved[0].content, /^use \[REDACTED:/);
 });

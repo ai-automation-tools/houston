@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ARGS_SHOWN_MAX, createApprovals } from '../../core/approvals.js';
+import { importPlan } from '../../core/mcp-import.js';
 import { openAudit } from '../../core/audit.js';
 import { migrate, openDb } from '../../core/db.js';
 import { createMemory } from '../../core/memory.js';
@@ -40,6 +41,10 @@ test('shapeResult marks a result untrusted, redacts, and cuts an oversized one',
   assert.deepEqual(r.result.structuredContent, { v: '[REDACTED:secret:t]' });
   assert.deepEqual(r.result._meta['houston/untrusted-content'], { server: 'stub' });
   assert.equal(r.truncated, false);
+  // Each string is redacted as itself, so a value with a quote or backslash is found (HOU-SEC-013).
+  const odd = 'a"b\\c-secret-value';
+  const q = shapeResult({ content: [{ type: 'text', text: `got ${odd}` }] }, 'stub', (s) => s.split(odd).join('[R]'));
+  assert.equal(q.result.content[1].text, 'got [R]');
   const big = shapeResult({ content: [{ type: 'text', text: 'x'.repeat(MAX_RESULT * 2) }], structuredContent: { a: 1 } }, 'stub', (s) => s);
   assert.equal(big.truncated, true);
   assert.ok(JSON.stringify(big.result).length < MAX_RESULT + 4096);
@@ -149,6 +154,11 @@ test('add registers a server, discovered, with its own active identity; bad spec
   bad({ name: 'ok', command: 'two\nlines' }, /command/);
   bad({ name: 'ok', command: 'x', env: { T: 'secret:Bad Name' } }, /secret:<name>/);
   bad({ name: 'ok', command: 'x', env: { 'bad-name': 'v' } }, /env/);
+  // A credential typed in as text goes to the vault instead (HOU-SEC-014).
+  bad({ name: 'ok', command: 'x', env: { MODE: `ghp_${'a'.repeat(36)}` } }, /looks like a credential.*secret\.set/);
+  bad({ name: 'ok', command: 'x', env: { API_KEY: 'plain-text-key' } }, /looks like a credential/);
+  bad({ name: 'ok', transport: 'http', url: 'http://127.0.0.1:4100/mcp', env: { Authorization: 'Bearer abcdefghijklmnopqrst' } }, /looks like a credential/);
+  assert.equal(gateway.add({ name: 'fine', command: 'x', env: { DISABLE_AUTH: '1', API_KEY: 'secret:github-token' } }).state, 'discovered');
   bad({ name: 'ok', command: 'x', pathDirs: ['relative'] }, /pathDirs/);
   assert.throws(() => gateway.pin('stub', 'x'), /install/);
 });
@@ -159,12 +169,15 @@ test('install runs the server as its own identity and reads its tools; a secret 
   gateway.add({ name: 'stub', command: `"${process.execPath}" "${STUB}"`, env: { GITHUB_TOKEN: 'secret:github-token' }, pathDirs: [path.dirname(process.execPath)] });
   await assert.rejects(gateway.install('stub'), (e) => e instanceof GatewayError && /no use grant on secret:github-token/.test(e.message));
   assert.equal(sdk.requests.length, 0, 'not started without its secret');
+  // HOU-AIMCP-008: the failed start is on its row, with the reason.
+  assert.deepEqual([gateway.get('stub').lastStart?.ok, /no use grant/.test(gateway.get('stub').lastStart?.error ?? '')], [false, true]);
   assert.equal(events().filter((e) => e.type === 'credential.inject').at(-1).decision.result, 'deny');
 
   registry.addGrant({ identity: 'local:mcp/stub', resource: 'secret:github-token', permission: 'use' }, OPERATOR);
   const s = await gateway.install('stub');
   assert.equal(s.state, 'installed');
   assert.deepEqual(s.tools.map((x) => x.name), ['echo', 'env', 'big']);
+  assert.equal(gateway.get('stub').lastStart?.ok, true);
   assert.match(s.toolsHash, /^[0-9a-f]{64}$/);
   const req = sdk.requests[0];
   assert.equal(req.environment.GITHUB_TOKEN, TOKEN_VALUE);
@@ -209,6 +222,10 @@ test('a session sees only the tools its identity may call, calls through policy,
   const call = events().filter((e) => e.type === 'mcp.tool_call');
   assert.deepEqual(call.map((e) => [e.resource.id, e.decision.result]), [['stub/echo', 'allow'], ['stub/big', 'deny']]);
   assert.equal(call[1].identity.subject, 'local:dev');
+  // The result is recorded by size and hash, never kept (HOU-AIMCP-005).
+  assert.equal(call[0].outcome.result_bytes, JSON.stringify({ content: [{ type: 'text', text: 'hi' }] }).length);
+  assert.match(call[0].outcome.result_hash, /^[0-9a-f]{64}$/);
+  assert.equal(call[1].outcome.result_bytes, undefined, 'a refused call has no result');
 
   // Ask: the card names the tool and its arguments; Allow once lets this call through, and the next identical one asks again.
   const pending = s.rpc('tools/call', { name: 'stub.env', arguments: { name: 'GITHUB_TOKEN' } });
@@ -220,6 +237,7 @@ test('a session sees only the tools its identity may call, calls through policy,
   const got = await pending;
   // The server read its injected token; the agent sees only the marker.
   assert.equal(got.body.result.content[1].text, '[REDACTED:secret:github-token]');
+  assert.equal(events().filter((e) => e.type === 'mcp.tool_call').at(-1).approval?.id, card.id, 'the call names the card that let it through');
   const again = s.rpc('tools/call', { name: 'stub.env', arguments: { name: 'GITHUB_TOKEN' } });
   for (let i = 0; i < 50 && !approvals.list().length; i++) await new Promise((r) => setTimeout(r, 20));
   assert.equal(approvals.list().length, 1, 'once is this request only');
@@ -265,8 +283,9 @@ test('the gateway refuses a wrong or another session\'s token, a foreign Host or
   const b = await session('local:dev');
   assert.equal((await a.rpc('tools/list', {}, { token: b.gw.token })).status, 401);
   assert.equal((await a.rpc('tools/list', {}, { token: 'nope' })).status, 401);
+  // The same refusal twice in a minute is one event now; the count follows when the session closes (HOU-SEC-015).
   const denied = events().filter((e) => e.type === 'gateway.denied');
-  assert.equal(denied.length, 2);
+  assert.equal(denied.length, 1);
   assert.equal(denied[0].session_id, a.id);
   assert.equal(denied[0].identity.subject, 'local:dev');
 
@@ -278,6 +297,8 @@ test('the gateway refuses a wrong or another session\'s token, a foreign Host or
   assert.equal(await raw({ origin: 'https://evil.example' }), 403);
   assert.equal(await raw({}), 200);
   await a.gw.close();
+  const folded = events().filter((e) => e.type === 'gateway.denied' && e.repeated);
+  assert.deepEqual(folded.map((e) => [e.repeated, e.decision.reasons[0]]), [[1, 'Missing or wrong token']]);
   assert.equal((await a.rpc('ping')).status, 401, 'Stop All and session end kill the token');
 });
 
@@ -542,4 +563,23 @@ test('a tool grant removed while a session runs refuses its next call, and one a
   const fresh = await session('local:dev');
   assert.equal((await fresh.rpc('tools/call', { name: 'stub.big', arguments: { bytes: 1 } })).body.result.isError, undefined, 'a new session has it');
   void gateway;
+});
+
+test('mcp.import turns a client config into registrations with every value a secret reference, and skips what it can\'t run (HOU-AIMCP-009)', () => {
+  const plan = importPlan({ mcpServers: {
+    GitHub: { command: 'C:\\tools\\gh-mcp.exe', args: ['stdio', '--read only'], env: { GITHUB_TOKEN: 'ghp_never_shown', LOG_LEVEL: 'debug' } },
+    fs: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem'] },
+    local: { type: 'http', url: 'http://127.0.0.1:4100/mcp', headers: { Authorization: 'Bearer abc', 'X-Team': 'red' } },
+    remote: { type: 'http', url: 'https://mcp.example.com/mcp' },
+    old: { type: 'sse', url: 'http://127.0.0.1:9/sse' },
+  } });
+  const by = Object.fromEntries(plan.map((x) => [x.name, x]));
+  assert.deepEqual(by.github.spec, { name: 'github', transport: 'container', command: 'C:\\tools\\gh-mcp.exe stdio "--read only"', env: { GITHUB_TOKEN: 'secret:github-github_token', LOG_LEVEL: 'secret:github-log_level' }, pathDirs: ['C:\\tools'] });
+  assert.ok(!JSON.stringify(plan).includes('ghp_never_shown') && !JSON.stringify(plan).includes('abc'), 'no value is carried');
+  assert.deepEqual(by.fs.spec?.pathDirs, [], 'npx: its folder is the operator\'s to add');
+  assert.deepEqual(by.local.spec, { name: 'local', transport: 'http', url: 'http://127.0.0.1:4100/mcp', env: { Authorization: 'Bearer secret:local-authorization', 'X-Team': 'secret:local-x-team' } });
+  assert.match(by.remote.skip ?? '', /not on loopback/);
+  assert.match(by.old.skip ?? '', /SSE/);
+  assert.deepEqual(importPlan({ mcpServers: { a: { command: 'x' }, b: { command: 'y' } } }, ['b']).map((x) => x.name), ['b']);
+  assert.throws(() => importPlan({}), /no mcpServers/);
 });

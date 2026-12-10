@@ -191,9 +191,10 @@ test('the Core writes core.start and core.stop, and reports a break it finds at 
   assert.deepEqual(readLines(file).map((l) => JSON.parse(l).type), ['core.start', 'identity.lifecycle', 'core.stop']);
   writeLines(file, readLines(file).map((l) => l.replace('core.stop', 'core.nap')));
   const core = start(dir);
-  assert.deepEqual(core.audit.newBreaks.map((b) => b.line), [3]);
+  // The edited line breaks the chain, and the good log now ends before the anchored core.stop.
+  assert.deepEqual(core.audit.newBreaks.map((b) => `${b.segment}:${b.line}`), ['audit-000001.jsonl:3', 'anchor:2']);
   core.close();
-  assert.deepEqual(readLines(seg(path.join(dir, 'audit'), 2)).map((l) => JSON.parse(l).type), ['audit.break', 'core.start', 'core.stop']);
+  assert.deepEqual(readLines(seg(path.join(dir, 'audit'), 2)).map((l) => JSON.parse(l).type), ['audit.break', 'audit.break', 'core.start', 'core.stop']);
 });
 
 test('a full segment rolls over: the next starts with audit.segment chained to the last event, and the log verifies whole', (t) => {
@@ -285,4 +286,68 @@ test('exportTo since leaves out older events', (t) => {
   log.close();
   assert.deepEqual([r.events, r.pruned], [3, 0]);
   assert.deepEqual(readLines(dest).map((l) => JSON.parse(l).audit.seq), [2, 3, 4]);
+});
+
+test('caller text in an event is redacted before it is written: arguments, a launch command, a server env; ids and vault references stay (HOU-SEC-014)', (t) => {
+  const dir = tmp(t);
+  const log = openAudit(dir);
+  const gh = `ghp_${'a'.repeat(36)}`;
+  log.append(event(0, { resource: { type: 'Tool', id: 'github/create', args_preview: `{"token":"${gh}"}` } }));
+  log.append(event(1, { launch: { command: `claude -p "use ${gh}"` }, server: { name: 'gh', env: { GITHUB_TOKEN: 'secret:github-token', AUTH: 'Bearer secret:gh' } } }));
+  log.useRedact((s) => s.split('plain-vault-value').join('[REDACTED:secret:v]'));
+  log.append(event(2, { standing_grant: { id: 'nightly', prompt: 'call with plain-vault-value' } }));
+  log.close();
+  const text = fs.readFileSync(seg(dir), 'utf8');
+  assert.ok(!text.includes(gh), 'no token in the log');
+  const [a, b, c] = readLines(seg(dir)).map((l) => JSON.parse(l));
+  assert.equal(a.resource.args_preview, '{"token":"[REDACTED:github-token]"}');
+  assert.equal(a.resource.id, 'github/create');
+  assert.equal(b.launch.command, 'claude -p "use [REDACTED:github-token]"');
+  assert.deepEqual(b.server.env, { GITHUB_TOKEN: 'secret:github-token', AUTH: 'Bearer secret:gh' });
+  assert.equal(c.standing_grant.prompt, 'call with [REDACTED:secret:v]');
+  assert.equal(c.standing_grant.id, 'nightly');
+  assert.deepEqual(verifyDir(dir).breaks, []);
+});
+
+test('the database anchors the head, so a tail cut, a deleted newest segment, an older copy or an emptied folder is a break at start (HOU-SEC-012)', (t) => {
+  const dir = tmp(t);
+  const adir = path.join(dir, 'audit');
+  const reopen = () => { const c = start(dir); const got = c.audit.newBreaks.filter((b) => b.segment === 'anchor').map((b) => b.reason); c.close(); return got; };
+  start(dir).close();
+  assert.deepEqual(reopen(), [], 'an untouched log reaches its anchor');
+  // (b) The last lines cut off: the chain alone can't see it.
+  const lines = readLines(seg(adir));
+  writeLines(seg(adir), lines.slice(0, -2));
+  assert.match(reopen().join(), /ends at seq .* before the anchor/);
+  // (d) An older copy put back: same length as before, so only the anchor sees it.
+  const before = fs.readFileSync(seg(adir));
+  start(dir).close();
+  const now = fs.readdirSync(adir).map((f) => [f, fs.readFileSync(path.join(adir, f))]);
+  for (const [f] of now) fs.rmSync(path.join(adir, String(f)));
+  fs.writeFileSync(seg(adir), before);
+  assert.match(reopen().join(), /before the anchor|not the one anchored/);
+  // (c) The newest segment deleted.
+  start(dir).close();
+  const segs = fs.readdirSync(adir).sort();
+  fs.rmSync(path.join(adir, segs.at(-1)));
+  assert.equal(reopen().length, 1);
+  // (e) Every segment deleted.
+  for (const f of fs.readdirSync(adir)) fs.rmSync(path.join(adir, f));
+  assert.match(reopen().join(), /log is empty/);
+  // (a) A line edited and every hash after it recomputed: the chain verifies, the anchor doesn't.
+  start(dir).close();
+  const file = seg(adir, fs.readdirSync(adir).length);
+  let prev = null;
+  const rehashed = readLines(file).map((l, i) => {
+    const e = JSON.parse(l);
+    if (i === 0) { prev = e.audit.prev_hash; }
+    if (e.type === 'core.stop') e.action = 'core.nap';
+    e.audit.prev_hash = prev;
+    e.audit.hash = hashEvent(e);
+    prev = e.audit.hash;
+    return JSON.stringify(e);
+  });
+  writeLines(file, rehashed);
+  assert.deepEqual(verifyDir(adir).breaks, [], 'the rewrite chains');
+  assert.match(reopen().join(), /not the one anchored/);
 });

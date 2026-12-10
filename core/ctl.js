@@ -2,8 +2,10 @@
 //   node core/ctl.js <method> [key=value ...]       or   node core/ctl.js <method> '<JSON params>'
 //   npm run ctl -- identity.create id=local:dev-shell kind=ai-agent displayName="Dev shell"
 // A value that parses as JSON (a number, true, ["a","b"]) is taken as JSON, anything else as text.
+import fs from 'node:fs';
 import readline from 'node:readline/promises';
 import { callControl, dataDir } from './client.js';
+import { importPlan } from './mcp-import.js';
 
 const [method, ...args] = process.argv.slice(2);
 if (!method) {
@@ -60,6 +62,43 @@ async function review(result, identity) {
   } finally { rl.close(); }
 }
 
+/**
+ * mcp.import (HOU-AIMCP-009): another client's servers, each shown as the registration it would
+ * be and added only on a y. Env values and headers become secret: references; no value is printed.
+ * @param {Record<string, unknown>} p from=<file>, only=a,b
+ */
+async function importServers(p) {
+  if (typeof p.from !== 'string') throw new Error('from=<path to .mcp.json or .claude.json>');
+  const plan = importPlan(JSON.parse(fs.readFileSync(p.from, 'utf8').replace(/^\uFEFF/, '')), typeof p.only === 'string' ? p.only.split(',') : []);
+  const rl = process.stdin.isTTY ? readline.createInterface({ input: process.stdin, output: process.stderr }) : null;
+  if (!rl) console.error('Not a terminal: showing what would be added, adding nothing.');
+  /** @type {string[]} */
+  const after = [];
+  try {
+    for (const x of plan) {
+      if (x.skip) { console.error(`\n${x.name}: skipped, ${x.skip}`); continue; }
+      console.error(`\n${x.name}`);
+      if (x.secrets.length) console.error(`  values to store in the vault, not shown: ${x.secrets.map((s) => `${s.from} -> secret:${s.name}`).join(', ')}`);
+      // A bare command (npx, uvx): the folder it's in on this PATH is the one its container needs.
+      if (x.spec?.transport === 'container' && !/** @type {string[]} */ (x.spec.pathDirs).length) {
+        const prog = String(x.spec.command).replace(/^"([^"]+)".*|^(\S+).*/, '$1$2');
+        const dir = (process.env.PATH ?? '').split(';').find((d) => d && ['', '.exe', '.cmd', '.bat'].some((ext) => fs.existsSync(`${d}\\${prog}${ext}`)));
+        if (dir) x.spec.pathDirs = [dir];
+        console.error(dir ? `  pathDirs: ${dir} (where ${prog} is on your PATH)` : `  ${prog} is not on your PATH: it won't start in its container; register it by hand with pathDirs`);
+      }
+      console.error(`  npm run ctl -- mcp.add '${JSON.stringify(x.spec)}'`);
+      if (!rl || !/^y(es)?$/i.test((await rl.question(`Register ${x.name}? [y/N] `)).trim())) { console.error('  not added'); continue; }
+      await callControl(dataDir(), 'mcp.add', x.spec);
+      console.error('  registered: nothing runs until you Install it in Integrations');
+      for (const s of x.secrets) {
+        after.push(`Get-Clipboard | npm run ctl -- secret.set name=${s.name}    # the ${s.from} value${x.spec?.transport === 'http' ? ', without "Bearer "' : ''}`);
+        after.push(`npm run ctl -- grant.add identity=local:mcp/${x.name} resource=secret:${s.name} permission=use`);
+      }
+    }
+  } finally { rl?.close(); }
+  if (after.length) console.error(`\nThen store each value and let its server use it:\n${after.join('\n')}`);
+}
+
 /** @type {Record<string, unknown>} */
 let params = {};
 try {
@@ -78,6 +117,7 @@ try {
     if (process.stdin.isTTY) throw new Error('pipe the export in: Get-Content lab.json -Raw | node core/ctl.js profile.restore');
     params.export = JSON.parse((await readValue()).replace(/^﻿/, ''));
   }
+  if (method === 'mcp.import') { await importServers(params); process.exit(0); }
   // A learning run answers when it ends: its budget, and a minute more.
   const timeoutMs = method === 'identity.learn' ? ((Number(params.minutes) || 5) + 1) * 60_000 : undefined;
   const result = await callControl(dataDir(), method, params, timeoutMs ? { timeoutMs } : undefined);

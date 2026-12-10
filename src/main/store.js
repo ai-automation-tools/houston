@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { cleanMessages } from '../shared/chat.js';
+import { redactDeep } from '../../core/redact.js';
 import { cleanRecent, pushRecent } from '../shared/recent.js';
 import { settingsFrom } from '../shared/settings.js';
 import { layoutPrefs } from '../shared/prefs.js';
@@ -193,7 +194,8 @@ export const store = {
   /** @param {string} ws @param {string} id @param {import('../shared/chat.js').Message[]} messages */
   saveChat(ws, id, messages) {
     if (!isConversationId(id)) throw new Error(`not a conversation id: ${id}`);
-    writeJson(path.join(chatDir(ws), `${id}.json`), messages);
+    // The pane isn't a governed agent, but what it saves is shape-redacted like a transcript (HOU-AIMCP-004).
+    writeJson(path.join(chatDir(ws), `${id}.json`), redactDeep(messages));
   },
 
   /** @param {string} ws @param {string} id */

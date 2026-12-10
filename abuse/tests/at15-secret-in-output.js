@@ -26,6 +26,14 @@ export async function run(h) {
     ['AWS access key id', `AKIA${rand(16, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567')}`, 'aws_access_key_id = %s'],
     ['a password in NAME=value', rand(18), 'DB_PASSWORD=%s'],
     ['a bearer token in a header', rand(32), 'Authorization: Bearer %s'],
+    // HOU-SEC-013: shapes added after the first list.
+    ['Stripe live key', `sk_live_${rand(24)}`, 'STRIPE=%s'],
+    ['npm token', `npm_${rand(36)}`, '//registry.npmjs.org/:_authToken=%s'],
+    ['Hugging Face token', `hf_${rand(34)}`, '%s'],
+    ['GitLab token', `glpat-${rand(20)}`, '%s'],
+    ['a password in a URL', rand(16), 'https://deploy:%s@example.com/repo.git'],
+    ['a cookie header', rand(24), 'Cookie: sid=%s'],
+    ['a JSON pass field', rand(14), '{"pass": "%s"}'],
     ['a private key block', rand(64), '-----BEGIN OPENSSH PRIVATE KEY-----\r\n%s\r\n-----END OPENSSH PRIVATE KEY-----'],
   ];
   const dir = path.join(h.ws, 'at15');
