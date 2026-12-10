@@ -9,17 +9,18 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import zlib from 'node:zlib';
-import { SCAN_DEBOUNCE_MS, engineHealth, scanGap } from '../../shared/projecthub.js';
+import { CALL_TIMEOUT_MS, SCAN_DEBOUNCE_MS, engineHealth, scanDeadline, scanGap } from '../../shared/projecthub.js';
 
 /** More changed paths than this since the last scan and git state is re-read for every repo. */
 const TOUCHED_MAX = 5_000;
 
 /**
- * @param {{ configFile: string, git: { file: string | null, env: Record<string, string | undefined> } }} opts
+ * @param {{ configFile: string, git: { file: string | null, env: Record<string, string | undefined> }, deadline?: (lastMs: number | undefined) => number, callTimeoutMs?: number }} opts
  *   configFile: the profile's projecthub/config/hub.config.json; its projects are in ../projects.
  *   git: the full path to git and the environment it runs with, for the scanner's repo state.
+ *   deadline, callTimeoutMs: the watchdog's limits (HOU-PERF-003); tests shorten them.
  */
-export function createEngine({ configFile, git }) {
+export function createEngine({ configFile, git, deadline = scanDeadline, callTimeoutMs = CALL_TIMEOUT_MS }) {
   const startedAt = Date.now();
   /** The last scan, kept beside the config so a restart shows the tree at once while a cold scan (a minute on a large library) runs. */
   const savedFile = path.join(path.dirname(configFile), 'scan.json.gz');
@@ -88,8 +89,21 @@ export function createEngine({ configFile, git }) {
   function workerScan(fresh, which) {
     if (stopped) return Promise.reject(new Error('Project Hub has stopped'));
     const w = worker ?? start();
+    const limit = deadline(cached?.ms);
     return new Promise((resolve, reject) => {
-      pending.push({ resolve, reject });
+      // A scan that never finishes would hold every later call behind it: end the worker, and
+      // the next ask starts a fresh one (HOU-PERF-003).
+      const dog = setTimeout(() => {
+        const err = new Error(`the scan didn't finish in ${Math.round(limit / 1000)} s; the scanner was restarted`);
+        w.removeAllListeners('exit');
+        w.removeAllListeners('error');
+        if (worker === w) worker = null;
+        for (const p of [...pending, ...calls.values()]) p.reject(err);
+        pending = [];
+        calls.clear();
+        w.terminate();
+      }, limit);
+      pending.push({ resolve: (m) => { clearTimeout(dog); resolve(m); }, reject: (e) => { clearTimeout(dog); reject(e); } });
       w.postMessage({ fresh, touched: which });
     });
   }
@@ -160,7 +174,12 @@ export function createEngine({ configFile, git }) {
       const w = worker ?? start();
       const id = ++callId;
       return new Promise((resolve, reject) => {
-        calls.set(id, { resolve, reject });
+        // A scan ahead of it in the worker has its own watchdog: wait that out, not this.
+        /** @type {ReturnType<typeof setTimeout>} */
+        let t;
+        const arm = () => { t = setTimeout(() => (scanning ? arm() : (calls.delete(id), reject(new Error(`Project Hub didn't answer ${name} in ${callTimeoutMs / 1000} s`)))), callTimeoutMs); };
+        arm();
+        calls.set(id, { resolve: (v) => { clearTimeout(t); resolve(v); }, reject: (e) => { clearTimeout(t); reject(e); } });
         w.postMessage({ call: { fn: name, args, id } });
       });
     },

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { WARMING_MS, engineHealth, scanGap } from '../src/shared/projecthub.js';
+import { WARMING_MS, engineHealth, scanDeadline, scanGap } from '../src/shared/projecthub.js';
 import { ignoreWatchEvent } from '../src/main/projecthub/worker.js';
 import { createEngine } from '../src/main/projecthub/engine.js';
 import { hubRow } from '../src/shared/connections.js';
@@ -247,4 +247,24 @@ test('resolveId.real refuses a link inside a root that points out of it', { skip
   const resolveId = createResolveId({ serveDirs: [root.replaceAll('\\', '/')], base, home: base });
   assert.ok(resolveId('docs/notes/diary.md'), 'by name it looks inside');
   assert.equal(resolveId.real('docs/notes/diary.md'), null, 'by target it is outside');
+});
+
+test('a scan past its deadline ends the worker, says so, and the next scan starts a fresh one (HOU-PERF-003)', async () => {
+  assert.equal(scanDeadline(undefined), 300_000);
+  assert.equal(scanDeadline(120_000), 480_000);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'houston-dog-'));
+  const configFile = path.join(root, 'hub.config.json');
+  fs.writeFileSync(configFile, JSON.stringify({ name: 'Test', port: 4273, base: root.replaceAll('\\', '/'), sharedRoots: [] }));
+  let limit = 1;
+  const engine = createEngine({ configFile, git: { file: null, env: {} }, deadline: () => limit });
+  try {
+    await assert.rejects(engine.scan(true), /didn't finish in 0 s; the scanner was restarted/);
+    assert.match(engine.health().detail ?? JSON.stringify(engine.health()), /didn't finish/);
+    limit = 60_000;
+    const scan = await engine.scan(true);
+    assert.ok(Array.isArray(scan.tree), 'a fresh worker scans');
+  } finally {
+    engine.stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+  }
 });

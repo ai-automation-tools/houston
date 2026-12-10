@@ -15,6 +15,7 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
+- **A stuck Project Hub scan no longer hangs Files and Cron.** A scan that runs past five minutes (or four times the last one, on a big library) is stopped and the scanner restarts; Health shows why. A settings or file request that gets no answer in 30 s fails with a message instead of waiting forever. *Audit 2026-12-09, HOU-PERF-003.*
 - **Fixed: Project Hub could serve a key file under another spelling.** A path ending `::$DATA` or with a trailing dot (`id.pem.`) opens the same file on Windows, and the hub's file endpoint didn't treat it as the key file it is. Both are now refused. A doc named like `secretary-notes.md` is no longer hidden from a repo's tree as if it were a secret. *Audit 2026-12-09, HOU-QUALITY-004.*
 - **CI checks the terminal library and reports coverage.** A Windows job installs node-pty the way you do and opens a terminal with it, so an update with a broken Windows build fails CI instead of your first terminal. `npm run coverage` prints line and branch coverage, and CI shows it on Windows. *Audit 2026-12-09, HOU-QUALITY-003.*
 - **Light mode is easier to read, and High Contrast works.** Red, green, amber and blue text now reach 4.5:1 on every light panel, search and text boxes have a visible edge in both themes, and the red and amber tab badges are readable. With Windows High Contrast on, the focused row has an outline and status dots keep their colour. *Audit 2026-12-09, HOU-UX-010.*
