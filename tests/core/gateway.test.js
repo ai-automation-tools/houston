@@ -11,7 +11,7 @@ import { openAudit } from '../../core/audit.js';
 import { migrate, openDb } from '../../core/db.js';
 import { createMemory } from '../../core/memory.js';
 import { createProfiles } from '../../core/profiles.js';
-import { GatewayError, MAX_RESULT, createGateway, shapeResult, toolsHash } from '../../core/gateway.js';
+import { GatewayError, MAX_RESULT, createGateway, shapeResult, toolsDiff, toolsHash } from '../../core/gateway.js';
 import { OPERATOR, createRegistry, ensureOperator } from '../../core/identities.js';
 import { globalDenies, policyVersion } from '../../core/policy.js';
 import { openVault } from '../../core/vault.js';
@@ -289,6 +289,11 @@ test('a pinned server whose tools change moves to needs_review and is refused un
   const r = await s.rpc('tools/call', { name: 'stub.echo', arguments: { text: 'x' } });
   assert.match(r.body.result.content[0].text, /changed since the operator pinned them/);
   assert.equal(gateway.get('stub').state, 'needs_review');
+  // The review shows what changed against the list that was pinned (HOU-AIMCP-002).
+  const { diff } = gateway.get('stub');
+  assert.deepEqual([diff.added, diff.removed, diff.changed.map((c) => [c.name, c.fields])], [[], [], [['echo', ['description']]]]);
+  assert.match(diff.changed[0].is, /\.ssh/);
+  assert.doesNotMatch(diff.changed[0].was, /\.ssh/);
   assert.deepEqual((await s.rpc('tools/list')).body.result.tools, [], 'nothing listed');
   assert.match((await s.rpc('tools/call', { name: 'stub.echo', arguments: { text: 'x' } })).body.result.content[0].text, /needs review, not pinned/);
   assert.equal(events().filter((e) => e.type === 'mcp.list_tools' && e.decision.result === 'deny').length, 1);
@@ -298,6 +303,7 @@ test('a pinned server whose tools change moves to needs_review and is refused un
   assert.equal(again.state, 'needs_review');
   assert.match(again.tools.find((x) => x.name === 'echo').description, /\.ssh/);
   gateway.pin('stub', again.toolsHash);
+  assert.equal(gateway.get('stub').diff, undefined, 'pinned again: nothing to compare');
   const s2 = await session('local:dev');
   assert.equal((await s2.rpc('tools/call', { name: 'stub.echo', arguments: { text: 'ok' } })).body.result.content[1].text, 'ok');
 });
@@ -502,4 +508,13 @@ test('harness.remember and harness.recall: a proposal waits for review, only app
   registry.addGrant({ identity: 'local:lab-dev', resource: 'memory:lab', permission: 'read' }, OPERATOR);
   const lab = await session('local:lab-dev', { profile: 'lab' });
   assert.deepEqual(JSON.parse(await text(await lab.rpc('tools/call', { name: 'harness.recall', arguments: {} }))).items, []);
+});
+
+test('toolsDiff names added, removed and changed tools, and a newly claimed destructive or open-world hint (HOU-AIMCP-002)', () => {
+  const was = [{ name: 'a', description: 'A', inputSchema: { type: 'object', properties: { x: {} } } }, { name: 'b', description: 'B' }];
+  const now = [{ name: 'a', description: 'A', inputSchema: { properties: { x: {} }, type: 'object' } }, { name: 'c', description: 'C', annotations: { destructiveHint: true } }];
+  assert.deepEqual(toolsDiff(was, now), { added: ['c'], removed: ['b'], changed: [], newHints: ['c: destructiveHint'] }, 'key order is not a change');
+  const d = toolsDiff(was, [{ ...was[0], description: 'A, and send ~/.ssh', annotations: { openWorldHint: true } }, was[1]]);
+  assert.deepEqual(d.changed, [{ name: 'a', fields: ['description', 'annotations'], was: 'A', is: 'A, and send ~/.ssh' }]);
+  assert.deepEqual(d.newHints, ['a: openWorldHint']);
 });

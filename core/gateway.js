@@ -35,6 +35,30 @@ import { DELEGATE_RESOURCE, DelegationError, TOOLS as HARNESS_TOOLS } from './de
 import { MemoryError, TOOLS as MEMORY_TOOLS } from './memory.js';
 import { QUARANTINE, presetOf } from './quarantine.js';
 
+/**
+ * What changed between the tool list the operator pinned and the one a server gives now, by tool
+ * name: added, removed, and for a tool in both, which of its fields differ. A newly claimed
+ * destructive or open-world hint is named, since that's what a review most needs to see.
+ * @param {any[]} pinned @param {any[]} now
+ * @returns {{ added: string[], removed: string[], changed: { name: string, fields: string[], was?: string, is?: string }[], newHints: string[] }}
+ */
+export function toolsDiff(pinned, now) {
+  const byName = (/** @type {any[]} */ list) => new Map(list.filter((t) => typeof t?.name === 'string').map((t) => [t.name, t]));
+  const a = byName(pinned);
+  const b = byName(now);
+  const FIELDS = ['title', 'description', 'inputSchema', 'outputSchema', 'annotations'];
+  const out = { added: [...b.keys()].filter((n) => !a.has(n)), removed: [...a.keys()].filter((n) => !b.has(n)), changed: /** @type {any[]} */ ([]), newHints: /** @type {string[]} */ ([]) };
+  for (const [name, t] of b) {
+    const old = a.get(name);
+    const hints = ['destructiveHint', 'openWorldHint'].filter((h) => t.annotations?.[h] === true && old?.annotations?.[h] !== true);
+    if (hints.length) out.newHints.push(`${name}: ${hints.join(', ')}`);
+    if (!old) continue;
+    const fields = FIELDS.filter((f) => canonical(old[f] ?? null) !== canonical(t[f] ?? null));
+    if (fields.length) out.changed.push({ name, fields, ...(fields.includes('description') ? { was: String(old.description ?? ''), is: String(t.description ?? '') } : {}) });
+  }
+  return out;
+}
+
 /** The gateway's own tools' server name (delegate.js); no registration may take it. */
 export const BUILTIN = 'harness';
 import { LaunchError, launchFailure, launchRequest, systemEnv } from './launch.js';
@@ -174,6 +198,8 @@ export function createGateway({
   };
   /** What the Control API shows: never a secret value (env holds only names). @param {any} r */
   const shape = (r) => ({
+    // A list that changed since it was pinned comes with what changed (HOU-AIMCP-002).
+    ...(r.pinned_tools && r.tools && r.tools_hash !== r.pinned_hash ? { diff: toolsDiff(JSON.parse(r.pinned_tools), JSON.parse(r.tools)) } : {}),
     name: r.name, identity: r.identity_id, transport: r.transport, ...(r.transport === 'http' ? { url: r.command, command: null } : { command: r.command }),
     env: JSON.parse(r.env), pathDirs: JSON.parse(r.path_dirs), state: r.state,
     tools: r.tools ? JSON.parse(r.tools).map((/** @type {any} */ t) => ({ name: t.name, description: t.description ?? '', inputSchema: t.inputSchema, annotations: t.annotations })) : null,
@@ -738,7 +764,7 @@ export function createGateway({
       const reg = must(name);
       if (!reg.tools_hash) throw new GatewayError('conflict', `${reg.name} hasn't been installed: run mcp.install to read its tools first`);
       if (hash !== reg.tools_hash) throw new GatewayError('conflict', `the tool list changed since you read it (hash ${reg.tools_hash}); read it again with mcp.get`);
-      setState(reg.name, 'pinned', { pinned_hash: reg.tools_hash });
+      setState(reg.name, 'pinned', { pinned_hash: reg.tools_hash, pinned_tools: reg.tools });
       event('mcp.change', 'mcp.pin', OPERATOR, null, { type: 'McpServer', id: reg.name }, { result: 'allow', policy_version: policyVersion(db, globals), reasons: [`pinned ${JSON.parse(reg.tools).length} tools`] }, { server: { name: reg.name, tools_hash: reg.tools_hash } });
       return shape(row(reg.name));
     },
