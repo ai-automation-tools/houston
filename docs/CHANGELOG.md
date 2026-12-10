@@ -15,6 +15,8 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
+- **`command:` grants say they are not enforced** (2026-12-09). *Audit 2026-12-09, HOU-AIMCP-001.* Nothing checks a `command:` grant yet, so a deny such as `command:git push*` never stopped anything while the Identity Center listed it as denied. `grant.add` now returns a `warning` for a command grant, and `identity.reach` (the Identity Center's "What it can reach") lists every command grant under what is not applied. Limit an agent with `file:` and `net:` grants.
+
 - **Rename a terminal tab; terminal output in batches** (2026-12-09). *Daily use, round 2.* Double-click a terminal tab's title, or right-click it and pick **Rename…**, to give it a name of your own; it stays when the shell changes its title, and **Use the shell's title** (or an empty name) goes back. Terminal output now reaches the window in batches, one message every few milliseconds instead of one per chunk, so a noisy build no longer floods the window with messages; nothing is lost or reordered, and a terminal's last output still arrives before its exit.
 
 - **Cron list timing measured** (2026-12-09). *UI/UX audit.* `npm run smoke -- --live` notes how long the Cron tab takes to show its rows and each filter keystroke to redraw, as `notes.cronTiming` in `.smoke/summary.json`. Over 500 real tasks the slowest keystroke took 34 ms, under the 100 ms that would have called for paging the list, so the list stays as it is.
