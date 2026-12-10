@@ -521,7 +521,7 @@ test('toolsDiff names added, removed and changed tools, and a newly claimed dest
   assert.deepEqual(d.newHints, ['a: openWorldHint']);
 });
 
-test('a tool grant removed while a session runs refuses its next call, and one added waits for a new session (HOU-SEC-018)', async (t) => {
+test('a tool grant removed while a session runs refuses its next call, and one added waits for a new session (HOU-SEC-018)', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
   const { gateway, registry, events, session, pinnedStub, agent, db } = await setup(t);
   await pinnedStub();
   agent('local:dev', [['tool:stub/echo', 'call']]);
