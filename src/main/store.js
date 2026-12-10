@@ -9,7 +9,6 @@ import { settingsFrom } from '../shared/settings.js';
 import { layoutPrefs } from '../shared/prefs.js';
 import { chatFileName, cleanWorkspaces } from '../shared/workspaces.js';
 import { cleanIndex, isConversationId, touchConversation } from '../shared/conversations.js';
-import { env } from './env.js';
 import { profileBase } from './profile.js';
 
 /** @param {string} name */
@@ -46,9 +45,9 @@ function writeJson(name, data) {
 }
 
 export const store = {
-  /** settings.json with neutral defaults; ACC_HUB_URL in .env or the environment overrides the file. */
+  /** settings.json with neutral defaults. */
   settings() {
-    return settingsFrom(readJson('settings.json', {}), env);
+    return settingsFrom(readJson('settings.json', {}));
   },
 
   /** settings.json as written, for the Settings pane's fields (store.settings() fills in defaults). */

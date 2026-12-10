@@ -1,6 +1,6 @@
 // Launch the real app on a throwaway profile, run its checks, save screenshots, quit.
 // Usage: npm run smoke [-- <url>] [--install <id>,<id>] [--live] [--profile]
-//          --live     also count the checks that need Project Hub and Cronsole running
+//          --live     also count the checks that need Cronsole running
 //          --profile  use the real profile in %APPDATA%\ai-command-center instead
 //        npm run spike:extensions   (installs LastPass and Rakuten, then loads a shop page)
 // Screenshots and summary.json land in .smoke/ (gitignored). Exits 1 when a check fails,
@@ -34,7 +34,7 @@ if (install) { env.ACC_SMOKE_INSTALL = install; env.ACC_SMOKE_WAIT_MS = '25000';
 const profile = realProfile ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'acc-smoke-'));
 if (profile) {
   env.ACC_USER_DATA = profile;
-  // settings.json only (the Hub address and quick links): nothing signed in, no history.
+  // settings.json only (the quick links): nothing signed in, no history.
   const settings = path.join(process.env.APPDATA || '', 'ai-command-center', 'settings.json');
   /** @type {Record<string, unknown>} */
   let copied = {};
@@ -54,6 +54,10 @@ if (profile) {
     ],
   }));
   fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({ ...copied, newsSources: [{ label: 'Smoke digest', url: news }], feedIndex }));
+  // The built-in Project Hub (ADR-005) shows this repo's docs, so the Files, search and document checks need nothing running.
+  const hubConfig = path.join(profile, 'projecthub', 'config', 'hub.config.json');
+  fs.mkdirSync(path.dirname(hubConfig), { recursive: true });
+  fs.writeFileSync(hubConfig, JSON.stringify({ base: root.replaceAll('\\', '/'), sharedRoots: [{ name: 'Houston docs', dir: path.join(root, 'docs').replaceAll('\\', '/') }] }));
   // An old single-conversation chat.json, so the run checks it moves into the conversation list.
   fs.writeFileSync(path.join(profile, 'chat.json'), JSON.stringify([
     { role: 'user', content: 'Smoke: how do I ship acme-api?' },

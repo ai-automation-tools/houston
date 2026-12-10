@@ -8,7 +8,6 @@ import { diffAreas, gitUrl } from './shared/git.js';
 import { devUrl } from './shared/devservers.js';
 import { runLogUrl, runStateText } from './shared/runs.js';
 import { recentIcon } from './shared/recent.js';
-import { PROJECT_HUB_REPO } from './shared/settings.js';
 import { isBrowserSource } from './shared/bookmarks.js';
 import { dragRow, dropArea, editInPlace, mk, placesIn, popHead, popMenu, popRow, sourceOf } from './bookmarks.js';
 import { pushEntry } from './shared/mcplog.js';
@@ -304,7 +303,7 @@ export class Sidebar {
       this.renderFiles();
     } catch (err) {
       this.el.files.replaceChildren();
-      this.el.files.append(note(`${errText(err)}\n\nStart Project Hub (${PROJECT_HUB_REPO}), or point settings.json or ACC_HUB_URL at it, then press Retry.`, true));
+      this.el.files.append(note(`${errText(err)}\n\nCheck the folders in Settings › Sources, then press Retry.`, true));
       const retry = document.createElement('button');
       retry.textContent = 'Retry';
       retry.className = 'panel-note';

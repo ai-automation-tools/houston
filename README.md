@@ -56,7 +56,7 @@ An agent (Claude Code, or Claude in the sidebar) can drive it, and runs nothing 
 | **💻 Terminals** | PowerShell 7, Windows PowerShell, Command Prompt, Git Bash or a WSL distribution, in tabs |
 | **🧭 Workspaces** | A folder with its own tabs, terminals and chat |
 | **⚡ Command palette** | Ctrl+K: actions, tabs, terminals, workspaces and files in one box |
-| **📁 Files** | Every project from [Project Hub](https://github.com/ai-automation-tools/project-hub), opened in a tab |
+| **📁 Files** | Your folders and projects, from [Project Hub](https://github.com/ai-automation-tools/project-hub)'s engine built in, opened in a tab |
 | **🔖 Bookmarks · 🕘 Recent · 🔍 Search** | Your own bookmark collections with folders and drag and drop, your browser's bookmarks, what you opened, one search over all of it |
 | **📰 News** | Headlines from the RSS, Atom or Markdown sources you list in `settings.json` |
 | [**🤖 MCP server**](https://houston.ai-automation-tools.dev/docs/mcp-server.html) | Sixteen tools so Claude Code can see and act in the window, a tab you attach included, and what it asked to run and how that went |
@@ -74,7 +74,7 @@ The full tour is in [Features](https://houston.ai-automation-tools.dev/docs/feat
 
 ## 🚀 Quick start
 
-Needs Windows 11, Node.js 24, PowerShell 7 and a running [Project Hub](https://github.com/ai-automation-tools/project-hub), or Hub's config in Houston's profile for the built-in engine ([setup](https://houston.ai-automation-tools.dev/docs/setup.html#project-hub-built-in-preview)).
+Needs Windows 11, Node.js 24 and PowerShell 7. Project Hub is built in: add folders in Settings › Sources, or import a Hub config you ran before ([setup](https://houston.ai-automation-tools.dev/docs/setup.html#project-hub-built-in-preview)).
 
 ```powershell
 git clone https://github.com/ai-automation-tools/houston

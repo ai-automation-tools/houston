@@ -354,7 +354,7 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
   const prefs = {
     closeToTray: true, adBlock: true, theme: demoTheme?.get() ?? 'system', startTab: 'restore', startTerminal: true, defaultShell: 'pwsh', tabLabels: 'both', menuBar: 'alt', dotsFirst: false, browserBookmarks: true, homeSections: HOME_SECTIONS.map(([id]) => id), ...TERM_DEFAULTS, shells: SHELLS,
     terminalFolder: '', terminalFolders: [{ name: 'Projects', dir: 'D:/work/projects' }, { name: 'Notes', dir: 'D:/work/notes' }], home: 'C:\\Users\\dev',
-    hubUrl: '', hubDefault: 'http://127.0.0.1:4273', hubFromEnv: false, hubNow: 'http://127.0.0.1:4273', hubBuiltIn: true, hubFound: false,
+    hubImportable: false,
     quickLinks: [{ label: 'Project Hub demo', url: 'https://project-hub.ai-automation-tools.dev' }],
     quickLinksShown: [{ label: 'Project Hub demo', url: 'https://project-hub.ai-automation-tools.dev' }],
     newsSources: [{ label: 'Team digest', url: 'D:\\work\\notes\\digest.md' }, { label: 'Release notes', url: 'https://example.com/releases.xml' }],
@@ -362,7 +362,6 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
   };
   const api = {
     info: async () => ({
-      hubUrl: 'http://localhost:8765',
       quickLinks: [
         { label: 'Project Hub demo', url: 'https://project-hub.ai-automation-tools.dev/' },
         { label: 'ai-automation-tools.dev', url: 'https://ai-automation-tools.dev/' },
@@ -378,8 +377,8 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
     prefs: {
       get: async () => ({ ...prefs, readOnly: harness.settingsRows().filter((c) => !PANE_ROWS.has(c.label)) }),
       set: async (/** @type {string} */ key, /** @type {unknown} */ value) => {
-        const c = prefChange(key, value, { shells: SHELLS.map((x) => x.id), remoteHub: false });
-        Object.assign(prefs, { [c.key]: c.value ?? (c.key === 'hubUrl' || c.key === 'feedIndex' || c.key === 'terminalFolder' ? '' : c.value) });
+        const c = prefChange(key, value, { shells: SHELLS.map((x) => x.id) });
+        Object.assign(prefs, { [c.key]: c.value ?? (c.key === 'feedIndex' || c.key === 'terminalFolder' ? '' : c.value) });
         if (c.key === 'quickLinks') prefs.quickLinksShown = /** @type {any} */ (c.value);
         if (c.key === 'theme') demoTheme?.set(c.value);
         return { ...prefs, readOnly: harness.settingsRows().filter((x) => !PANE_ROWS.has(x.label)) };
@@ -673,11 +672,11 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
       onChanged: listen('approvals'),
     },
 
-    // Made-up states: what a machine with Hub up, Git Bash missing and no chat key would show.
+    // Made-up states: what a machine with Project Hub scanning, Git Bash missing and no chat key would show.
     connections: {
       check: async (/** @type {string | undefined} */ id) => [
         coreRow(harness.status()),
-        hubRow('http://127.0.0.1:4273', { ok: true, state: 'ready' }, 'sent'),
+        hubRow({ ok: true, state: 'ready' }),
         cronsoleRow({ configured: true, ui: CRONSOLE_UI }, { count: tasks(now()).length }),
         ...shellRows([{ id: 'pwsh' }, { id: 'powershell' }, { id: 'cmd' }]),
         chatRow({ model: '', missing: ['ACC_CHAT_API_KEY', 'ACC_CHAT_MODEL'] }),

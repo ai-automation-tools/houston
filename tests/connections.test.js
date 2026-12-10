@@ -2,13 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SHELLS, chatRow, coreRow, cronsoleRow, hubRow, mcpRow, shellRows } from '../src/shared/connections.js';
 
-test('Hub: ready with its address, or failing with what to do', () => {
-  assert.deepEqual(hubRow('http://127.0.0.1:4273', { ok: true, state: 'ready' }), { id: 'hub', name: 'Project Hub', state: 'ok', detail: 'http://127.0.0.1:4273 · ready' });
-  const down = hubRow('http://127.0.0.1:4273', { ok: false, state: 'fetch failed' });
+test('Hub: the built-in engine ready, or failing with what to do', () => {
+  assert.deepEqual(hubRow({ ok: true, state: 'ready' }), { id: 'hub', name: 'Project Hub', state: 'ok', detail: 'built in · ready' });
+  const down = hubRow({ ok: false, state: 'stalled' });
   assert.equal(down.state, 'bad');
-  assert.equal(down.detail, 'http://127.0.0.1:4273 · fetch failed');
-  assert.match(down.fix || '', /hubUrl in settings\.json/);
-  assert.equal(hubRow('u', { ok: false, state: '' }).detail, 'u · not answering');
+  assert.equal(down.detail, 'built in · stalled');
+  assert.match(down.fix || '', /Settings › Sources/);
+  assert.equal(hubRow({ ok: false, state: '' }).detail, 'built in · not scanning');
+  assert.doesNotMatch(JSON.stringify([hubRow({ ok: true, state: '' }), down]), /hubUrl|ACC_HUB|token/);
 });
 
 test('Cronsole: not set up, failing, or its task count', () => {
@@ -64,13 +65,4 @@ test('Houston Core: running with its containment rung and sessions, not running 
   assert.deepEqual(((r) => [r.state, r.detail])(coreRow({ error: 'methods: ...', code: 'unknown_method' })), ['bad', 'Running older code than the app']);
   assert.equal(coreRow({ error: 'core.status: no answer in 3000 ms' }).detail, 'core.status: no answer in 3000 ms');
   assert.match(coreRow(null).detail, /^Windows only/);
-});
-test('hubRow: the access token in the detail, and a 401 says to set ACC_HUB_TOKEN', () => {
-  assert.match(hubRow('http://127.0.0.1:4273', { ok: true, state: 'ready' }, 'sent').detail, /access token sent/);
-  const asked = hubRow('http://127.0.0.1:4273', { ok: false, state: 'Project Hub /api/health returned 401: token' }, 'none');
-  assert.equal(asked.state, 'bad');
-  assert.match(asked.detail, /wants an access token/);
-  assert.match(asked.fix ?? '', /ACC_HUB_TOKEN/);
-  assert.match(hubRow('http://127.0.0.1:4273', { ok: false, state: 'Project Hub /api/health returned 401' }, 'sent').fix ?? '', /refused the token/);
-  assert.match(hubRow('http://hub.example.com', { ok: true, state: 'ready' }, 'withheld').detail, /withheld/);
 });

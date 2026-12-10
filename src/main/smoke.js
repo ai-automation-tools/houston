@@ -1,8 +1,8 @@
 // `npm run smoke`: the end-to-end run scripts/smoke.js drives. Kept out of main.js so
 // the main process stays thin; main.js calls it only when ACC_SMOKE_DIR is set.
-// Each observation is a named check. Checks that need Project Hub or Cronsole count only
-// with ACC_SMOKE_LIVE=1 (npm run smoke -- --live); without it they're reported, not
-// failed. The verdict goes to <dir>/summary.json and the process exit code.
+// Each observation is a named check. Checks that need Cronsole count only with
+// ACC_SMOKE_LIVE=1 (npm run smoke -- --live); without it they're reported, not failed.
+// Project Hub is built in: scripts/smoke.js gives the throwaway profile this repo's docs. The verdict goes to <dir>/summary.json and the process exit code.
 
 import { app, Menu } from 'electron';
 import fs from 'node:fs';
@@ -56,7 +56,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
    * @param {string} name
    * @param {unknown} ok
    * @param {unknown} [detail]
-   * @param {{ live?: boolean, warnOnly?: boolean }} [opts] live: needs Hub or Cronsole; warnOnly: flaky, never fails the run
+   * @param {{ live?: boolean, warnOnly?: boolean }} [opts] live: needs Cronsole; warnOnly: flaky, never fails the run
    */
   const check = (name, ok, detail, { live: needsLive = false, warnOnly = false } = {}) => {
     const result = ok ? 'pass' : warnOnly ? 'warn' : needsLive && !live ? 'skip' : 'fail';
@@ -189,8 +189,8 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
     })()`);
     console.log(`[smoke] shell checks=${JSON.stringify(checks)}`);
     check('a terminal opened at start', checks.terminals >= 1, checks);
-    check('Hub: the Files tree loads and expands', checks.expandedRows > 1 && /ok/.test(checks.hubDot), checks, { live: true });
-    check('Hub: the search box finds README files', checks.searchResults > 0, checks, { live: true });
+    check('Hub: the Files tree loads and expands', checks.expandedRows > 1 && /ok/.test(checks.hubDot), checks);
+    check('Hub: the search box finds README files', checks.searchResults > 0, checks);
     fs.mkdirSync(dir, { recursive: true });
     await shot('tab.png', tab.view.webContents);
     console.log(`[smoke] tab url=${tab.view.webContents.getURL()} title=${tab.view.webContents.getTitle()}`);
@@ -273,7 +273,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       console.log(`[smoke] mcp list_tabs=${JSON.stringify(listed)}`);
       check('list_tabs lists the opened tab', listed?.tabs?.some((/** @type {any} */ t) => t.id === opened?.id), listed);
       check('sidebar_search answers', Array.isArray(found?.bookmarks) && Array.isArray(found?.recent), found?.errors);
-      check('Hub: sidebar_search finds files', found?.files?.length > 0, found?.errors, { live: true });
+      check('Hub: sidebar_search finds files', found?.files?.length > 0, found?.errors);
       console.log(`[smoke] mcp sidebar_search files=${found.files?.length} bookmarks=${found.bookmarks?.length} recent=${found.recent?.length} errors=${JSON.stringify(found.errors)}`);
       console.log(`[smoke] mcp recent items=${recent.items?.length}`);
       // terminal_run waits on the confirm bar; click Run the way a person would.
@@ -454,7 +454,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       md?.click();
       return { shells, cmd: [cmd.shell, cmd.powershell], clicked: md?.querySelector('.name')?.textContent ?? null };
     })()`);
-    // Hub renders the file first; give it up to 10 s rather than a fixed wait.
+    // Project Hub renders the file first; give it up to 10 s rather than a fixed wait.
     for (let i = 0; i < 40 && !tabs.list().some((t) => t.url.startsWith('acc://doc/')); i++) await wait(250);
     await wait(1000);
     console.log(`[smoke] shells=${JSON.stringify(shellChecks)} tabs=${JSON.stringify(tabs.list().map((t) => t.url))}`);
@@ -465,26 +465,14 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       const page = await docTab.view.webContents.executeJavaScript(
         `({ title: document.title, headings: document.querySelectorAll('h1, h2').length, images: [...document.images].map((i) => [i.src.slice(0, 60), i.naturalWidth]).slice(0, 3), sidebar: Boolean(document.querySelector('aside, nav#sidebar')) })`);
       console.log(`[smoke] doc page=${JSON.stringify(page)}`);
-      check('Hub: a Markdown file opens as a document page without a second sidebar', page.headings > 0 && !page.sidebar, page, { live: true });
+      check('Hub: a Markdown file opens as a document page without a second sidebar', page.headings > 0 && !page.sidebar, page);
       await shot('doc.png', docTab.view.webContents);
     } else {
-      check('Hub: a Markdown file opens as a document page', false, 'no acc://doc tab', { live: true });
+      check('Hub: a Markdown file opens as a document page', false, 'no acc://doc tab');
     }
-    // Hub's own page in a tab shows no sidebar of its own: Houston's is the one.
-    const hubTab = tabs.create(store.settings().hubUrl);
-    for (let i = 0; i < 40 && !(await hubTab.view.webContents.executeJavaScript('Boolean(document.querySelector("main"))').catch(() => false)); i++) await wait(250);
-    await wait(500);
-    const hubPage = await hubTab.view.webContents.executeJavaScript(`(() => {
-      const side = document.querySelector('#sidebar'), main = document.querySelector('main');
-      return { sidebar: side ? getComputedStyle(side).display : null, main: main ? Math.round(main.getBoundingClientRect().width) : 0, width: innerWidth };
-    })()`).catch((/** @type {Error} */ err) => ({ error: err.message }));
-    console.log(`[smoke] hub page=${JSON.stringify(hubPage)}`);
-    check('Hub: its own page in a tab hides its sidebar and fills the tab', hubPage.sidebar === 'none' && hubPage.main >= hubPage.width - 2, hubPage, { live: true });
-    if (hubPage.main) await shot('hub.png', hubTab.view.webContents);
-    hubTab.view.webContents.close();
-    // Settings › Project Hub reads Hub's folders and scan depth, and refuses a network path
-    // before Hub hears of it; Settings › Files › Dot-folders first saves to layout.json. Nothing
-    // in Hub's config is changed.
+    // Settings › Project Hub reads the built-in engine's folders and scan depth, and refuses a
+    // network path before the scanner hears of it; Settings › Files › Dot-folders first saves
+    // to layout.json. Nothing in the profile's Project Hub config is changed.
     await wc.executeJavaScript(`document.getElementById('settings-open').click()`);
     for (let i = 0; i < 60 && !(await wc.executeJavaScript(`Boolean(document.querySelector('#prefs-hub .pref-folder, #prefs-hub .pref-depth, #prefs-hub .pref-error'))`)); i++) await wait(250);
     const hubPrefs = await wc.executeJavaScript(`(async () => {
@@ -507,8 +495,8 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
     })()`).catch((/** @type {Error} */ err) => ({ error: err.message }));
     await wc.executeJavaScript(`document.getElementById('prefs-close')?.click()`);
     console.log(`[smoke] hub settings=${JSON.stringify(hubPrefs)}`);
-    check("Settings shows Project Hub's folders and scan depth, and refuses a network folder before Hub hears of it",
-      hubPrefs.folders > 0 && hubPrefs.depth >= 1 && hubPrefs.depth <= 32 && /full path to a folder on this machine/.test(hubPrefs.refused), hubPrefs, { live: true });
+    check("Settings shows Project Hub's folders and scan depth, and refuses a network folder before the scanner hears of it",
+      hubPrefs.folders > 0 && hubPrefs.depth >= 1 && hubPrefs.depth <= 32 && /full path to a folder on this machine/.test(hubPrefs.refused), hubPrefs);
     check('Settings › Files › Dot-folders first saves and turns off again', hubPrefs.on === true && hubPrefs.off === true && store.layout().dotsFirst === false, hubPrefs);
     // A new tab shows Home, as a tab in the strip; its ⚙ opens Settings at Start and new tab, its first
     // section; a section turned off there leaves Home when Settings closes, and comes back when turned on.
@@ -725,6 +713,9 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       check('Cronsole: a run opens as a page', Boolean(page.title), page, { live: true });
     }
     // The command palette: Ctrl+K's menu action opens it, typing filters, Enter runs the pick.
+    // First the tab strip catches up with main: a tab opened just before (the News headline) reaches it a beat later.
+    const stripTabs = () => wc.executeJavaScript(`document.querySelectorAll('#tab-list .tab[data-id]').length`);
+    for (let i = 0; i < 40 && (await stripTabs()) !== tabs.list().length; i++) await wait(100);
     wc.send('shortcut', 'palette');
     await wait(500);
     await shot('palette.png', wc);

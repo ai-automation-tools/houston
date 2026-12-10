@@ -3,7 +3,7 @@
 // agent and security controls stay read-only (src/shared/scopes.js): the Core enforces them,
 // and a checkbox here would be a toggle pretending to be a control.
 
-import { MAX_LABEL, MAX_LINKS, feedPath, httpUrl, hubAddress, newsSource } from './settings.js';
+import { MAX_LABEL, MAX_LINKS, feedPath, httpUrl, newsSource } from './settings.js';
 import { HOME_SECTIONS } from './home.js';
 
 /** Home's section ids. */
@@ -115,7 +115,7 @@ function rows(value, check, what) {
  * A `value` of undefined means "back to the default": the key is removed from its file.
  * @param {string} key
  * @param {unknown} value
- * @param {{ shells: string[], remoteHub: boolean }} ctx the shells on this machine; whether ACC_HUB_REMOTE allows a remote Hub
+ * @param {{ shells: string[] }} ctx the shells on this machine
  * @returns {{ file: 'layout' | 'settings', key: string, value: unknown }}
  */
 export function prefChange(key, value, ctx) {
@@ -175,12 +175,6 @@ export function prefChange(key, value, ctx) {
     case 'defaultShell':
       if (typeof value !== 'string' || !ctx.shells.includes(value)) throw new Error('Not a shell found on this machine');
       return layout(value);
-    case 'hubUrl': {
-      if (value === '' || value === undefined) return settings(undefined);
-      const url = hubAddress(value, ctx.remoteHub);
-      if (!url) throw new Error(httpUrl(value) ? 'Project Hub must be on this machine (127.0.0.1 or localhost) unless ACC_HUB_REMOTE=1 is set' : 'Not an http or https address');
-      return settings(url);
-    }
     case 'quickLinks':
       return settings(rows(value, httpUrl, 'quick links'));
     case 'newsSources':
