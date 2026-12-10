@@ -42,7 +42,8 @@
         "policy_version": { "description": "Hash of the grant table the decision was made against.", "type": "string" },
         "determining_policies": { "description": "Grant ids that produced the answer. Empty means the default deny.", "type": "array", "items": { "type": "string" } },
         "reasons": { "type": "array", "items": { "type": "string" } },
-        "approval_id": { "description": "Set when decision is 'ask'.", "type": ["string", "null"] }
+        "approval_id": { "description": "Set when decision is 'ask'.", "type": ["string", "null"] },
+        "live_policy_version": { "description": "Set when the grant table now, not the session's at start, made this stricter answer (decideLive, HOU-SEC-018).", "type": "string" }
       }
     }
   }

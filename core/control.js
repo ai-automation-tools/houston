@@ -179,6 +179,17 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
   }
 
   /** @type {Record<string, (p: any) => unknown>} */
+  /**
+   * A grant change, with the identity's running sessions and what the change does to them (HOU-SEC-018):
+   * a removal or a deny applies to their next network or tool request, an allow waits for a new session,
+   * and file access is fixed when a container starts.
+   * @param {{ identity: string, effect: string }} g
+   */
+  const withRunning = (g) => {
+    const running = runner.list().filter((x) => x.identity === g.identity).map((x) => x.id);
+    if (!running.length) return { ...g, running };
+    return { ...g, running, runningNote: `${running.length} running session${running.length === 1 ? '' : 's'} of ${g.identity}: a removed grant or a deny applies to their next network or tool request; an allow waits for a new session; file access stays as it was at start until they end. session.stop to end one.` };
+  };
   const handlers = {
     // What the window's Connections row shows. The runner starts containers only: there is no fallback rung (ADR-004, amended 2026-11-22).
     // limits: the defaults the window's Settings page shows (null when this Core has no inbox or transcripts).
@@ -285,8 +296,8 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
     'identity.retire': (p) => deactivate(str(p.id, 'id'), 'retired', p.reason),
     'identity.review': (p) => registry.review(str(p.id, 'id'), p.days, OPERATOR),
     'identity.reach': (p) => registry.reach(str(p.id, 'id')),
-    'grant.add': (p) => registry.addGrant(p, OPERATOR),
-    'grant.remove': (p) => registry.removeGrant(str(p.id, 'id'), OPERATOR),
+    'grant.add': (p) => withRunning(registry.addGrant(p, OPERATOR)),
+    'grant.remove': (p) => withRunning(registry.removeGrant(str(p.id, 'id'), OPERATOR)),
 
     // The MCP gateway's servers (gateway.js): add shows the command, install runs it once to read
     // its tools, pin accepts that list by its hash.

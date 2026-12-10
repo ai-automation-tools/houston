@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { openDb, migrate } from '../../core/db.js';
 import { PathError, canonicalPath, pathKey, resolvePath } from '../../core/paths.js';
-import { ACTIONS, check, compile, decide, globalDenies, policyVersion } from '../../core/policy.js';
+import { ACTIONS, check, compile, decide, decideLive, globalDenies, policyVersion } from '../../core/policy.js';
 
 const NOW = new Date('2026-06-01T00:00:00Z');
 const PAST = '2026-01-01T00:00:00Z';
@@ -219,4 +219,19 @@ test('check: the identity must exist, be active and not expired; the version fol
   assert.deepEqual(check(db, { ...r, principal: 'local:me' }, opts).reasons, ['malformed request']);
   // Another identity's grants never answer for this one.
   assert.deepEqual(check(db, { ...r, principal: { type: 'Identity', id: 'local:me' } }, opts).reasons, ['no grant matches']);
+});
+
+test('decideLive: the stricter of the grants at start and the table now (HOU-SEC-018)', () => {
+  const req = { principal: { type: 'Identity', id: 'local:dev' }, action: 'net.connect', resource: { type: 'Host', id: 'api.github.com:443' }, context: { session_id: 's', attended: true } };
+  const allow = { id: 'g1', resource: 'net:api.github.com:443', permission: 'connect', effect: 'allow', expires_at: null };
+  const deny = { ...allow, id: 'g2', effect: 'deny' };
+  const atStart = { grants: [allow], policyVersion: 'v1' };
+  assert.equal(decideLive(req, atStart).decision, 'allow', 'no table: as decide');
+  assert.equal(decideLive(req, { ...atStart, current: () => ({ grants: [], policyVersion: 'v1' }) }).decision, 'allow', 'same version: not read again');
+  const removed = decideLive(req, { ...atStart, current: () => ({ grants: [], policyVersion: 'v2' }) });
+  assert.deepEqual([removed.decision, removed.policy_version, removed.live_policy_version], ['deny', 'v1', 'v2']);
+  assert.match(removed.reasons.at(-1) ?? '', /policy v1 then, v2 now/);
+  assert.equal(decideLive(req, { ...atStart, current: () => ({ grants: [allow, deny], policyVersion: 'v3' }) }).decision, 'deny', 'a new deny');
+  const added = decideLive(req, { grants: [], policyVersion: 'v1', current: () => ({ grants: [allow], policyVersion: 'v4' }) });
+  assert.deepEqual([added.decision, added.live_policy_version], ['deny', undefined], 'an addition waits');
 });

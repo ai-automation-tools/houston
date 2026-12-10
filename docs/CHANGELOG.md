@@ -15,6 +15,8 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
+- **Taking a grant away works on sessions already running** (2026-12-10). *Audit 2026-12-09, HOU-SEC-018.* A running session was decided against its grants as they were at start, so removing a host or tool grant, or adding a deny, changed nothing until it ended. Now each network connection and each tool, memory or sub-agent call is decided against both the grants at start and the grant table now, and the stricter answer wins. A grant added mid-session still waits for the next session, and file access stays as it was at start, since a container's folders are fixed. The event records both policy versions (`live_policy_version`). `grant.add` and `grant.remove` list the identity's running sessions and say what the change does to them.
+
 - **A runaway agent can't start sessions without end** (2026-12-10). *Audit 2026-12-09, HOU-SEC-017.* The Core runs at most 8 sessions at once, and one session runs at most 4 sub-agents at once and starts at most 20 an hour. A start past a limit is refused with the limit as its reason and recorded as a `session.start` deny; starts that race each other count against the same limit. `core.status` lists the caps under `limits`.
 
 - **An extension can't open the app's own pages or local files in a tab** (2026-12-10). *Audit 2026-12-09, HOU-SEC-010.* A tab an extension creates is checked like a link on an extension page, so `acc://` pages, `file:` paths and `javascript:` open as a blank tab. A load no page started (an extension's `chrome.tabs.update`, which skips the link check) is stopped when it heads for an `acc:` or `file:` page the app never sent that tab to; Reload and Back to one it did still work.

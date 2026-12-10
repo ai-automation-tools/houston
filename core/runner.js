@@ -1,8 +1,9 @@
 // The runner: turns one identity's grants into a container, starts it on a pseudo-terminal,
 // and ends it by closing the container. Every start, refusal and end is an audit event.
 //
-// A session runs on a frozen copy of its grants: the egress proxy decides against the
-// grants as they were at start, under the policy version recorded in session.start.
+// A session runs on a copy of its grants as they were at start, under the policy version recorded
+// in session.start; a grant removed or a deny added since is applied too (decideLive), a grant added
+// waits for the next session.
 
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -19,7 +20,7 @@ import { spawnHostPty } from './hostpty.js';
 import { systemEnv } from './launch.js';
 import { LaunchError, launchFailure, launchRequest } from './launch.js';
 import { PathError, canonicalPath, pathKey, resolvePath } from './paths.js';
-import { decide, globalDenies, policyVersion } from './policy.js';
+import { decide, decideLive, globalDenies, policyVersion } from './policy.js';
 import { draftGrants } from './learn.js';
 
 export class RunnerError extends Error {
@@ -287,7 +288,9 @@ export function createRunner({
     const grants = /** @type {Grant[]} */ (db.prepare('SELECT id, resource, permission, effect, expires_at FROM grants WHERE identity_id = ?').all(identity));
     let ws;
     try { ws = resolvePath(workspace); } catch (e) { throw refuse(`workspace: ${/** @type {Error} */ (e).message}`); }
-    const policy = { grants, globals, policyVersion: version, now: now() };
+    // The table now, for decideLive: a grant removed while the session runs applies to its next request (HOU-SEC-018).
+    const current = () => ({ grants: /** @type {Grant[]} */ (db.prepare('SELECT id, resource, permission, effect, expires_at FROM grants WHERE identity_id = ?').all(identity)), policyVersion: policyVersion(db, globals) });
+    const policy = { grants, globals, policyVersion: version, now: now(), current };
     const request = (/** @type {string} */ action, /** @type {string} */ type, /** @type {string} */ rid) =>
       ({ principal: { type: 'Identity', id: identity }, action, resource: { type, id: rid }, context: { session_id: id, attended } });
     const onWs = decide(request('file.write', 'File', ws), policy);
@@ -354,7 +357,7 @@ export function createRunner({
           fallback: gw && (toRuntime ? (req, res) => (req.url?.startsWith(`${RELAY}/`) ? toRuntime(req, res) : gw.handle(req, res)) : gw.handle),
           // An `ask` waits in the approval inbox, holding the request, until the operator answers or it times out.
           check: async ({ host, port }) => {
-            const d = decide(request('net.connect', 'Host', `${host}:${port}`), { ...policy, now: now() });
+            const d = decideLive(request('net.connect', 'Host', `${host}:${port}`), { ...policy, now: now() });
             if (d.decision !== 'ask' || !approvals) return d;
             const o = await approvals.ask({
               identity, containment: who.containment, session_id: id, workspace: win(ws), action: 'net.connect', resource: { type: 'Host', id: `${host}:${port}` },
@@ -367,7 +370,7 @@ export function createRunner({
             audit.append({
               type: 'egress.connect', action: 'net.connect', identity: { subject: identity, containment: who.containment }, session_id: id,
               resource: { type: 'Host', id: `${e.host}:${e.port}` },
-              decision: { result: e.decision, policy_version: version, policy_ids: e.policy?.determining_policies ?? [], reasons: [e.reason] },
+              decision: { result: e.decision, policy_version: version, ...(e.policy?.live_policy_version ? { live_policy_version: e.policy.live_policy_version } : {}), policy_ids: e.policy?.determining_policies ?? [], reasons: e.policy?.live_policy_version ? [e.reason, ...e.policy.reasons.slice(-1)] : [e.reason] },
               egress: { scheme: e.scheme, method: e.method ?? null, address: e.address ?? null },
             });
           },

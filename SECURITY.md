@@ -50,7 +50,9 @@ model is [harness-requirements.md](docs/product/harness-requirements.md). In sho
 - **A contained agent reaches only what its grants allow.** Each session runs in a process
   container with default-deny file and network policy; where containers aren't available,
   sessions don't start. Its network goes through its own proxy and its MCP tools through its
-  own gateway. A grant that says *ask* waits for your answer, and no answer is a deny. Stop All
+  own gateway. A grant that says *ask* waits for your answer, and no answer is a deny. Taking a
+  host or tool grant away, or adding a deny, applies to a running session's next request; its
+  file access stays as it was when it started. Stop All
   ends every session. `command:` grants are checked against the command a session starts;
   nothing checks what the agent runs inside it, and `grant.add` and the Identity Center say so.
 - **Secrets stay out of agents, the repo and the renderer.** Stored secrets are in the Core's

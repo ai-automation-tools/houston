@@ -100,7 +100,9 @@ async function setup(t) {
     const grants = /** @type {any[]} */ (db.prepare('SELECT id, resource, permission, effect, expires_at FROM grants WHERE identity_id = ?').all(identity));
     const globals = globalDenies({ home: os.homedir(), coreDir });
     const id = `sess-${Math.random().toString(16).slice(2)}`;
-    const gw = gateway.forSession({ id, identity, profile, workspace: 'D:/work', attended, policy: { grants, globals, policyVersion: policyVersion(db, globals) } });
+    // As runner.js passes it: the table now, for decideLive (HOU-SEC-018).
+    const current = () => ({ grants: /** @type {any[]} */ (db.prepare('SELECT id, resource, permission, effect, expires_at FROM grants WHERE identity_id = ?').all(identity)), policyVersion: policyVersion(db, globals) });
+    const gw = gateway.forSession({ id, identity, profile, workspace: 'D:/work', attended, policy: { grants, globals, policyVersion: policyVersion(db, globals), current } });
     const server = http.createServer(gw.handle);
     await new Promise((r) => server.listen(0, '127.0.0.1', () => r(undefined)));
     const port = /** @type {import('node:net').AddressInfo} */ (server.address()).port;
@@ -517,4 +519,27 @@ test('toolsDiff names added, removed and changed tools, and a newly claimed dest
   const d = toolsDiff(was, [{ ...was[0], description: 'A, and send ~/.ssh', annotations: { openWorldHint: true } }, was[1]]);
   assert.deepEqual(d.changed, [{ name: 'a', fields: ['description', 'annotations'], was: 'A', is: 'A, and send ~/.ssh' }]);
   assert.deepEqual(d.newHints, ['a: openWorldHint']);
+});
+
+test('a tool grant removed while a session runs refuses its next call, and one added waits for a new session (HOU-SEC-018)', async (t) => {
+  const { gateway, registry, events, session, pinnedStub, agent, db } = await setup(t);
+  await pinnedStub();
+  agent('local:dev', [['tool:stub/echo', 'call']]);
+  const s = await session('local:dev');
+  const call = (/** @type {string} */ name) => s.rpc('tools/call', { name, arguments: { text: 'hi' } });
+  assert.equal((await call('stub.echo')).body.result.isError, undefined);
+  const g = /** @type {any} */ (db.prepare("SELECT id FROM grants WHERE identity_id = 'local:dev'").get());
+  registry.removeGrant(g.id, OPERATOR);
+  registry.addGrant({ identity: 'local:dev', resource: 'tool:stub/big', permission: 'call' }, OPERATOR);
+  const refused = await call('stub.echo');
+  assert.equal(refused.body.result.isError, true);
+  assert.match(refused.body.result.content[0].text, /not granted.*grants changed after this session started/);
+  assert.equal((await call('stub.big')).body.result.isError, true, 'an added grant waits for a new session');
+  const ev = events().filter((e) => e.type === 'mcp.tool_call').at(-2);
+  assert.equal(ev.decision.result, 'deny');
+  assert.ok(ev.decision.live_policy_version && ev.decision.live_policy_version !== ev.decision.policy_version, 'both versions recorded');
+  assert.deepEqual((await s.rpc('tools/list')).body.result.tools.map((/** @type {any} */ x) => x.name), [], 'gone from its list too');
+  const fresh = await session('local:dev');
+  assert.equal((await fresh.rpc('tools/call', { name: 'stub.big', arguments: { bytes: 1 } })).body.result.isError, undefined, 'a new session has it');
+  void gateway;
 });
