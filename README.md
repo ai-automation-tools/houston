@@ -39,7 +39,7 @@
 
 ---
 
-Houston is a Windows desktop app and an agent harness. Claude Code and Codex run as named identities inside Windows process containers, reach tools and credentials only through a local gateway, and leave an audit trail; you approve, watch and stop them from one window that also holds your browser, PowerShell terminals and project folders.
+Houston is a local control plane for coding agents on Windows. Claude Code and Codex run as named identities with least-privilege grants inside Windows process containers, reach tools and credentials only through a local gateway, and leave a hash-chained audit trail; you approve, watch and stop them from one window, which also holds a browser, PowerShell terminals and your project folders. No cloud, no accounts, no telemetry from Houston.
 
 | Part | Status |
 |:---|:---|
