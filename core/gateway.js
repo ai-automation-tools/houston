@@ -199,8 +199,17 @@ export function createGateway({
     if (!r) throw new GatewayError('not_found', `no MCP server named ${name}`);
     return r;
   };
+  /**
+   * Each server's last start and last call since the Core started (HOU-AIMCP-008): Integrations'
+   * "last start 2.1 s ok". ponytail: in memory, so a Core restart forgets it; a table if that matters.
+   * @type {Map<string, { lastStart?: { at: string, ok: boolean, ms: number, error?: string }, lastCall?: { at: string, status: string } }>}
+   */
+  const health = new Map();
+  /** @param {string} name @param {object} part */
+  const note = (name, part) => health.set(name, { ...health.get(name), ...part });
   /** What the Control API shows: never a secret value (env holds only names). @param {any} r */
   const shape = (r) => ({
+    ...health.get(r.name),
     // A list that changed since it was pinned comes with what changed (HOU-AIMCP-002).
     ...(r.pinned_tools && r.tools && r.tools_hash !== r.pinned_hash ? { diff: toolsDiff(JSON.parse(r.pinned_tools), JSON.parse(r.tools)) } : {}),
     name: r.name, identity: r.identity_id, transport: r.transport, ...(r.transport === 'http' ? { url: r.command, command: null } : { command: r.command }),
@@ -230,6 +239,19 @@ export function createGateway({
    * @returns {Promise<{ client: Conn['client'], tools: any[], hash: string, close: () => Promise<void> }>}
    */
   async function launch(reg, sessionId, seat) {
+    const t0 = Date.now();
+    try {
+      const inst = await launchOnce(reg, sessionId, seat);
+      note(reg.name, { lastStart: { at: now().toISOString(), ok: true, ms: Date.now() - t0 } });
+      return inst;
+    } catch (e) {
+      note(reg.name, { lastStart: { at: now().toISOString(), ok: false, ms: Date.now() - t0, error: String(/** @type {Error} */ (e).message).slice(0, 300) } });
+      throw e;
+    }
+  }
+
+  /** launch()'s work, without the health note. @param {any} reg @param {string | null} sessionId @param {string} seat @returns {ReturnType<typeof launch>} */
+  async function launchOnce(reg, sessionId, seat) {
     if (reg.command.includes(SEAT) || reg.env.includes(SEAT)) reg = { ...reg, command: reg.command.replaceAll(SEAT, seat), env: reg.env.replaceAll(SEAT, seat) };
     const who = /** @type {any} */ (db.prepare('SELECT status FROM identities WHERE id = ?').get(reg.identity_id));
     if (who?.status !== 'active') throw new GatewayError('refused', `the server's identity ${reg.identity_id} is ${who?.status ?? 'missing'}`);
@@ -500,7 +522,12 @@ export function createGateway({
       const tooLong = shown.length > ARGS_SHOWN_MAX ? `arguments too long to review (${shown.length} characters; an approval card shows at most ${ARGS_SHOWN_MAX})` : '';
       const started = Date.now();
       /** @param {'allow' | 'deny'} result @param {string} reason @param {any} [extra] */
-      const record = (result, reason, extra = {}) => event('mcp.tool_call', 'tool.call', s.identity, s.id, resource,
+      const record = (result, reason, extra = {}) => {
+        if (server !== BUILTIN && row(server)) note(server, { lastCall: { at: now().toISOString(), status: extra.status ?? (result === 'allow' ? 'ok' : 'denied') } });
+        return recordEvent(result, reason, extra);
+      };
+      /** @param {'allow' | 'deny'} result @param {string} reason @param {any} [extra] */
+      const recordEvent = (result, reason, extra = {}) => event('mcp.tool_call', 'tool.call', s.identity, s.id, resource,
         { result, policy_version: s.policy.policyVersion, ...(extra.live_policy_version ? { live_policy_version: extra.live_policy_version } : {}), policy_ids: extra.policy_ids ?? [], reasons: [reason] },
         { outcome: { status: extra.status ?? (result === 'allow' ? 'ok' : 'denied'), duration_ms: Date.now() - started, ...(extra.error_code ? { error_code: extra.error_code } : {}) } });
       /** @param {string} reason @param {object} [extra] */

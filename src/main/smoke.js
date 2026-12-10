@@ -186,11 +186,21 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       const results = document.querySelectorAll('#panel-search .row').length;
       const groups = [...document.querySelectorAll('#panel-search .group-title')].map((g) => g.textContent);
       const terminals = document.querySelectorAll('.term-tab').length;
+      // Back from the search results to the tree.
+      s.value = '';
+      s.dispatchEvent(new Event('input'));
+      await new Promise((r) => setTimeout(r, 300));
       const tree = document.querySelector('#panel-files [role=tree]');
       // Open a folder from the keyboard, the way the tree's own keys do.
       tree?.querySelector('[role=treeitem][aria-expanded=false]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
       const items = [...(tree?.querySelectorAll('[role=treeitem]') ?? [])];
-      const treeInfo = { label: tree?.getAttribute('aria-label') ?? null, items: items.length, levels: [...new Set(items.map((i) => i.getAttribute('aria-level')))], expanded: items.filter((i) => i.hasAttribute('aria-expanded')).map((i) => i.getAttribute('aria-expanded')), tabStops: items.filter((i) => i.tabIndex === 0).length };
+      // Down moves to the next row the tree shows; End to its last.
+      items[0]?.focus();
+      items[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      const downMoved = document.activeElement === items.filter((i) => i.offsetParent)[1];
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+      const endMoved = document.activeElement === items.filter((i) => i.offsetParent).at(-1);
+      const treeInfo = { label: tree?.getAttribute('aria-label') ?? null, items: items.length, levels: [...new Set(items.map((i) => i.getAttribute('aria-level')))], expanded: items.filter((i) => i.hasAttribute('aria-expanded')).map((i) => i.getAttribute('aria-expanded')), tabStops: items.filter((i) => i.tabIndex === 0).length, downMoved, endMoved };
       const live = ['toasts', 'sr-status', 'sr-alert'].filter((id) => document.getElementById(id)?.matches('[role=status],[role=alert],[aria-live]'));
       const noisy = ['mcp-list', 'panel-dev', 'panel-agents', 'logs-list', 'panel-integrations'].filter((id) => document.getElementById(id)?.hasAttribute('aria-live'));
       return { expandedRows: expanded, searchResults: results, groups, terminals, hubDot: document.getElementById('hub-status').className, live, noisy, tree: treeInfo };
@@ -199,7 +209,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
     check('a terminal opened at start', checks.terminals >= 1, checks);
     check('Hub: the Files tree loads and expands', checks.expandedRows > 1 && /ok/.test(checks.hubDot), checks);
     check('Hub: the search box finds README files', checks.searchResults > 0, checks);
-    check('Files is a tree: treeitems with levels and open state, one Tab stop (HOU-UX-006)', checks.tree.label === 'Files' && checks.tree.items > 1 && checks.tree.levels.includes('2') && checks.tree.expanded.includes('true') && checks.tree.tabStops === 1, checks.tree);
+    check('Files is a tree: treeitems with levels and open state, one Tab stop (HOU-UX-006)', checks.tree.label === 'Files' && checks.tree.items > 1 && checks.tree.levels.includes('2') && checks.tree.expanded.includes('true') && checks.tree.tabStops === 1 && checks.tree.downMoved && checks.tree.endMoved, checks.tree);
     check('the status and alert regions are there from load, and no list is a live region (HOU-UX-007)', checks.live.length === 3 && !checks.noisy.length, { live: checks.live, noisy: checks.noisy });
     fs.mkdirSync(dir, { recursive: true });
     await shot('tab.png', tab.view.webContents);
@@ -1495,7 +1505,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       check('the Integrations tab shows a registered server\'s command before it runs, installs it, lists the tools a pin would serve, shows one whole on a click, and pins them',
         Boolean(ig?.before?.buttons.join() === 'Install,Remove' && ig.before.runs.includes('stub-mcp-server.js') && ig.read.tools.join() === 'big,echo,env'
           && ig.read.expanded === 'true' && /^Echo the text back\.\n\nInput schema: \{[\s\S]*"text"/.test(ig.read.detail ?? '')
-          && ig.read.buttons[0] === 'Pin 3 tools' && ig.pinned === '3 tools served' && ig.state === 'pinned'
+          && ig.read.buttons[0] === 'Pin 3 tools' && /^3 tools served · last start \d+\.\d s ok$/.test(ig.pinned) && ig.state === 'pinned'
           // Install asked first: the server runs as you (HOU-SEC-004).
           && smokeDialogs.includes('Run smoke-stub outside a container?')
           // Local models depend on the machine, so that group is left out of the comparison.

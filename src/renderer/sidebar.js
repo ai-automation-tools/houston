@@ -376,8 +376,9 @@ export class Sidebar {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); }
       if (e.key === 'ArrowRight' && container && (!kids || kids.hidden)) toggle();
       if (e.key === 'ArrowLeft' && kids && !kids.hidden) toggle();
-      if (e.key === 'ArrowDown') /** @type {HTMLElement | null} */ (nextRow(row, 1))?.focus();
-      if (e.key === 'ArrowUp') /** @type {HTMLElement | null} */ (nextRow(row, -1))?.focus();
+      // In a search result list (no tree) the arrows move here; a tree's own are in rovingTree().
+      if (!tree && e.key === 'ArrowDown') /** @type {HTMLElement | null} */ (nextRow(row, 1))?.focus();
+      if (!tree && e.key === 'ArrowUp') /** @type {HTMLElement | null} */ (nextRow(row, -1))?.focus();
     });
     return wrap;
   }
@@ -683,6 +684,7 @@ export class Sidebar {
     row.addEventListener('keydown', (e) => {
       if (e.target !== row) return;
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); }
+      if (folder && ((e.key === 'ArrowRight' && !open) || (e.key === 'ArrowLeft' && open))) row.click();
       if (e.key === 'F2') rename();
       if (e.key === 'Delete') this.deleteMark(n, place);
     });
@@ -1835,6 +1837,17 @@ function rovingTree(list, label) {
     if (row.getAttribute('role') !== 'treeitem') return;
     for (const r of items()) if (r !== row && r.tabIndex === 0) r.tabIndex = -1;
     row.tabIndex = 0;
+  });
+  // Up, Down, Home and End over the rows a reader can see, for every tree (Files, Bookmarks).
+  list.addEventListener('keydown', (e) => {
+    const row = /** @type {HTMLElement} */ (e.target);
+    if (row.getAttribute('role') !== 'treeitem' || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    const shown = items().filter((r) => r.offsetParent);
+    const i = shown.indexOf(row);
+    const to = { ArrowDown: shown[i + 1], ArrowUp: shown[i - 1], Home: shown[0], End: shown.at(-1) }[/** @type {'ArrowDown'} */ (e.key)];
+    if (!to) return;
+    e.preventDefault();
+    to.focus();
   });
 }
 

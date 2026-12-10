@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backendCheckText, backendRows, confirmText, diffSummary, memoryDecision, memoryId, memoryRows, pinText, runtimeRows, secretName, secretRows, serverName, serverRows, standingId, standingRows, toolDetail, toolsHashArg, unconfinedInstallWarning } from '../src/shared/integrations.js';
+import { backendCheckText, backendRows, confirmText, diffSummary, healthText, memoryDecision, memoryId, memoryRows, pinText, runtimeRows, secretName, secretRows, serverName, serverRows, standingId, standingRows, toolDetail, toolsHashArg, unconfinedInstallWarning } from '../src/shared/integrations.js';
 
 const tools = [{ name: 'echo', description: 'Echo it.\nSecond line.' }, { name: 'env' }];
 /** @param {object} o */
@@ -158,4 +158,16 @@ test('confirmText says what a destructive action does, and who loses a secret (H
   assert.match(confirmText({ kind: 'standing', id: 'nightly' }), /^Revoke nightly for good\?/);
   assert.equal(pinText(1), "Pin lets this server's 1 tool run for every identity whose grants name it. Read the tools below first.");
   assert.match(pinText(16), /16 tools/);
+});
+
+test('a server row says how its last start and call went, and a failed start turns it red (HOU-AIMCP-008)', () => {
+  assert.equal(healthText({}), '');
+  assert.equal(healthText({ lastStart: { at: 'x', ok: true, ms: 2140 } }), ' · last start 2.1 s ok');
+  assert.equal(healthText({ lastStart: { at: 'x', ok: true, ms: 900 }, lastCall: { at: 'x', status: 'error' } }), ' · last start 0.9 s ok · last call failed');
+  assert.equal(healthText({ lastStart: { at: 'x', ok: false, ms: 30000, error: 'gh did not start as an MCP server: timeout' } }), ' · ⚠ last start failed: gh did not start as an MCP server: timeout');
+  const base = { name: 'gh', identity: 'local:mcp/gh', transport: 'container', command: 'gh-mcp', env: {}, pathDirs: [], state: 'pinned', tools: [], toolsHash: 'h', pinnedHash: 'h' };
+  const [ok] = serverRows([{ ...base, lastStart: { at: 'x', ok: true, ms: 1000 } }]);
+  assert.deepEqual([ok.tone, ok.sub], ['ready', '0 tools served · last start 1.0 s ok']);
+  const [bad] = serverRows([{ ...base, lastStart: { at: 'x', ok: false, ms: 1, error: 'refused' } }]);
+  assert.equal(bad.tone, 'exited');
 });

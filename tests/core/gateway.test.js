@@ -168,12 +168,15 @@ test('install runs the server as its own identity and reads its tools; a secret 
   gateway.add({ name: 'stub', command: `"${process.execPath}" "${STUB}"`, env: { GITHUB_TOKEN: 'secret:github-token' }, pathDirs: [path.dirname(process.execPath)] });
   await assert.rejects(gateway.install('stub'), (e) => e instanceof GatewayError && /no use grant on secret:github-token/.test(e.message));
   assert.equal(sdk.requests.length, 0, 'not started without its secret');
+  // HOU-AIMCP-008: the failed start is on its row, with the reason.
+  assert.deepEqual([gateway.get('stub').lastStart?.ok, /no use grant/.test(gateway.get('stub').lastStart?.error ?? '')], [false, true]);
   assert.equal(events().filter((e) => e.type === 'credential.inject').at(-1).decision.result, 'deny');
 
   registry.addGrant({ identity: 'local:mcp/stub', resource: 'secret:github-token', permission: 'use' }, OPERATOR);
   const s = await gateway.install('stub');
   assert.equal(s.state, 'installed');
   assert.deepEqual(s.tools.map((x) => x.name), ['echo', 'env', 'big']);
+  assert.equal(gateway.get('stub').lastStart?.ok, true);
   assert.match(s.toolsHash, /^[0-9a-f]{64}$/);
   const req = sdk.requests[0];
   assert.equal(req.environment.GITHUB_TOKEN, TOKEN_VALUE);
