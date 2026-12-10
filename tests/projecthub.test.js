@@ -190,3 +190,61 @@ test('the built-in Hub serves a file or a path to open only for an id inside its
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+// HOU-QUALITY-004: the inherited scanner's deny lists, as tables.
+const scanMod = await import('../src/main/projecthub/scan.mjs');
+
+test('SECRET_FILE prunes credential files from a repo scan and leaves look-alike docs', () => {
+  const { SECRET_FILE } = scanMod;
+  for (const name of ['.env', '.env.local', 'id.pem', 'server.KEY', 'cert.pfx', 'store.jks', 'key.ppk', 'client_secret.json', 'my-secrets.yaml', 'credentials', 'aws.credentials', 'api_keys.txt', 'apikey.json', 'API-KEY.md']) {
+    assert.ok(SECRET_FILE.test(name), `${name} should be pruned`);
+  }
+  for (const name of ['README.md', 'secretary-notes.md', 'credentialing.md', 'keyboard.md', 'monkey.md', 'pemberton.txt', 'environment.md', 'apikeyring.md']) {
+    assert.ok(!SECRET_FILE.test(name), `${name} should stay`);
+  }
+});
+
+test('resolveId serves only inside its roots and never a credential, however the path is spelled', (t) => {
+  const { createResolveId, SECRET_DIRS } = scanMod;
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-resolve-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const root = path.join(base, 'docs').replaceAll('\\', '/');
+  fs.mkdirSync(path.join(root, 'keys'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'notes.md'), 'ok');
+  fs.writeFileSync(path.join(root, 'id.pem'), 'KEY');
+  const resolveId = createResolveId({ serveDirs: [root], base, home: base });
+  assert.ok(SECRET_DIRS.has('.ssh'));
+  const served = /** @type {[string, boolean][]} */ ([
+    ['docs/notes.md', true],
+    ['docs/../docs/notes.md', true],
+    ['docs/../../outside.md', false],
+    ['docs/../other/notes.md', false],
+    ['docs/id.pem', false],
+    ['docs/keys/readme.md', false],
+    ['docs/KEYS/readme.md', false],
+    ['docs/id.pem::$DATA', false],
+    ['docs/notes.md:hidden', false],
+    ['docs/id.pem.', false],
+    ['docs/id.pem. .', false],
+    ['docs/keys./readme.md', false],
+    ['docs/.ssh/config', false],
+  ]);
+  if (process.platform === 'win32') {
+    served.push(['docs\\notes.md', true], ['DOCS/NOTES.MD', true], ['docs\\..\\..\\outside.md', false], ['\\\\?\\' + base.replaceAll('/', '\\') + '\\docs\\id.pem', false]);
+  }
+  for (const [id, ok] of served) assert.equal(Boolean(resolveId(id)), ok, id);
+});
+
+test('resolveId.real refuses a link inside a root that points out of it', { skip: process.platform !== 'win32' && 'junctions are Windows' }, (t) => {
+  const { createResolveId } = scanMod;
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-junction-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const root = path.join(base, 'docs');
+  fs.mkdirSync(root);
+  fs.mkdirSync(path.join(base, 'private'));
+  fs.writeFileSync(path.join(base, 'private', 'diary.md'), 'no');
+  fs.symlinkSync(path.join(base, 'private'), path.join(root, 'notes'), 'junction');
+  const resolveId = createResolveId({ serveDirs: [root.replaceAll('\\', '/')], base, home: base });
+  assert.ok(resolveId('docs/notes/diary.md'), 'by name it looks inside');
+  assert.equal(resolveId.real('docs/notes/diary.md'), null, 'by target it is outside');
+});
