@@ -835,6 +835,30 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         && ['Open in new tab', 'Copy address'].every((l) => recentMenu?.includes(l))
         && plain(editMenu).join() === 'cut,copy,paste,-,selectAll', menus);
 
+    // A terminal tab renamed in place: double-click, type, Enter; its own menu offers Rename… and the shell's title back.
+    smokeMenus.length = 0;
+    const termRename = await wc.executeJavaScript(`(async () => {
+      const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+      const tab = document.querySelector('#term-tabs .term-tab.active');
+      const title = () => tab.querySelector('.title').textContent;
+      const before = title();
+      tab.querySelector('.title').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      const box = tab.querySelector('.term-name-edit');
+      if (!box) return { before, box: false };
+      box.value = '  smoke\\tbuild  ';
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await pause(100);
+      const named = title();
+      tab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      await pause(300);
+      return { before, box: true, named, gone: !tab.querySelector('.term-name-edit') };
+    })()`);
+    const tabMenu = smokeMenus[0] ?? [];
+    console.log(`[smoke] term rename=${JSON.stringify(termRename)} menu=${JSON.stringify(tabMenu)}`);
+    check("a terminal tab is renamed in place with a double-click, and its menu offers Rename… and the shell's title back",
+      termRename.box && termRename.named === 'smoke build' && termRename.gone && termRename.before !== termRename.named
+        && tabMenu.join() === "Rename…,Use the shell's title,Close", { ...termRename, tabMenu });
+
     // Terminal search: with a terminal focused, Ctrl+F searches its buffer instead of the page.
     await wc.executeJavaScript(`document.querySelector('#term-host .term-pane:not([hidden]) textarea')?.focus()`);
     wc.send('shortcut', 'find');

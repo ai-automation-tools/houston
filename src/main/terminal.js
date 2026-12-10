@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import pty from 'node-pty';
 import { parseWslList, pickShell, runShell, shellProfiles } from '../shared/shells.js';
-import { appendOutput } from '../shared/output.js';
+import { appendOutput, outputBatcher } from '../shared/output.js';
 import { RUN_SCRIPT } from '../shared/runs.js';
 import { childEnv, onPath } from './env.js';
 import { killTree } from './kill.js';
@@ -44,6 +44,8 @@ export class Terminals {
   /** @param {(channel: string, ...args: unknown[]) => void} send */
   constructor(send) {
     this.send = send;
+    /** Output goes to the renderer in batches (shared/output.js), so a noisy build doesn't flood IPC. */
+    this.batch = outputBatcher((id, data) => this.send('term:data', id, data));
     /** @type {Map<number, import('node-pty').IPty>} */
     this.sessions = new Map();
     /** What list_terminals reports; kept after exit until the UI closes the tab. */
@@ -144,12 +146,13 @@ export class Terminals {
   /** @param {number} id @param {string} data */
   data(id, data) {
     this.output.set(id, appendOutput(this.output.get(id) || '', data));
-    this.send('term:data', id, data);
+    this.batch.push(id, data);
   }
 
   /** @param {number} id @param {number} exitCode @param {string} [reason] a contained session's end, shown in place of the code */
   exited(id, exitCode, reason) {
     lastEnd = Date.now();
+    this.batch.flush(id); // its last output before the exit line
     this.sessions.delete(id);
     const m = this.meta.get(id);
     if (m) m.exited = true;
@@ -208,6 +211,7 @@ export class Terminals {
     const run = this.meta.get(id)?.run;
     this.meta.delete(id);
     this.output.delete(id);
+    this.batch.drop(id);
     const p = this.sessions.get(id);
     if (!p) return;
     this.sessions.delete(id);

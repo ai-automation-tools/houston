@@ -6,6 +6,7 @@ import { SearchAddon } from './vendor/addon-search/lib/addon-search.mjs';
 import { findLinks } from './shared/links.js';
 import { appKey, pasteLabel, pasteLines } from './shared/menu.js';
 import { TERM_DEFAULTS, termOptions } from './shared/prefs.js';
+import { TERM_NAME_MAX, termName } from './shared/termname.js';
 
 const THEME = {
   background: '#0b0d10', foreground: '#e4e4e7', cursor: '#38bdf8', selectionBackground: '#38bdf855',
@@ -115,10 +116,52 @@ export class TerminalPanel {
     tab.title = info.run ? `Run in ${info.cwd}. Closing it while it runs cancels it.`
       : info.agent ? `${info.agent}, contained, in ${info.cwd}. Closing it stops the session.` : info.cwd;
     tab.innerHTML = '<span class="title"></span><button class="close" aria-label="Close terminal">×</button>';
-    /** @type {HTMLElement} */ (tab.querySelector('.title')).textContent = `${info.run ? 'run' : info.agent ? `🛡 ${info.agent}` : info.shell} · ${shortDir(info.cwd)}`;
+    const titleEl = /** @type {HTMLElement} */ (tab.querySelector('.title'));
+    // The shell's own title, and the name typed in place of it ('' shows the shell's).
+    let shellTitle = `${info.run ? 'run' : info.agent ? `🛡 ${info.agent}` : info.shell} · ${shortDir(info.cwd)}`;
+    let named = '';
+    const show = () => { titleEl.textContent = named || shellTitle; };
+    show();
+    const rename = () => {
+      if (tab.querySelector('.term-name-edit')) return;
+      const box = document.createElement('input');
+      box.className = 'term-name-edit';
+      box.value = named || shellTitle;
+      box.maxLength = TERM_NAME_MAX * 2;
+      box.setAttribute('aria-label', "Terminal name; Enter saves, Esc cancels, empty goes back to the shell's title");
+      titleEl.hidden = true;
+      titleEl.after(box);
+      box.focus();
+      box.select();
+      let done = false;
+      const finish = (/** @type {boolean} */ save) => {
+        if (done) return;
+        done = true;
+        if (save && box.value !== (named || shellTitle)) named = termName(box.value);
+        box.remove();
+        titleEl.hidden = false;
+        show();
+        if (id === this.activeId) term.focus();
+      };
+      box.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') { e.preventDefault(); if (e.isComposing || e.keyCode === 229) return; finish(true); }
+        if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+      });
+      box.addEventListener('blur', () => finish(true));
+    };
     tab.addEventListener('click', (e) => {
-      if (/** @type {HTMLElement} */ (e.target).closest('.close')) this.close(id);
-      else this.activate(id);
+      const target = /** @type {HTMLElement} */ (e.target);
+      if (target.closest('.close')) this.close(id);
+      else if (!target.closest('.term-name-edit')) this.activate(id);
+    });
+    tab.addEventListener('dblclick', (e) => { if (!(/** @type {HTMLElement} */ (e.target).closest('.close, .term-name-edit'))) rename(); });
+    tab.addEventListener('contextmenu', async (e) => {
+      e.preventDefault();
+      const picked = await this.api.menu([{ id: 'rename', label: 'Rename…' }, ...(named ? [{ id: 'unname', label: "Use the shell's title" }] : []), { id: 'close', label: 'Close' }]);
+      if (picked === 'rename') rename();
+      if (picked === 'unname') { named = ''; show(); }
+      if (picked === 'close') this.close(id);
     });
     this.tabsEl.append(tab);
 
@@ -127,7 +170,8 @@ export class TerminalPanel {
     // A run keeps its "run" label and an agent its identity; PowerShell or the CLI would retitle them.
     if (!info.run && !info.agent) {
       term.onTitleChange((title) => {
-        /** @type {HTMLElement} */ (tab.querySelector('.title')).textContent = title.split(/[\\/]/).pop() || title;
+        shellTitle = title.split(/[\\/]/).pop() || title;
+        show();
       });
     }
     // xterm's own paste, as Windows Terminal does: line breaks become Enter, and the text is

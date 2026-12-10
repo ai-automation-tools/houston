@@ -72,3 +72,41 @@ export function appendOutput(buffer, data, max = OUTPUT_MAX_CHARS) {
   const next = buffer + data;
   return next.length > max ? next.slice(-max) : next;
 }
+
+/** How long a terminal's output waits to go out with what follows it, and how much it holds before it goes at once. */
+export const BATCH_MS = 8;
+export const BATCH_MAX_CHARS = 64 * 1024;
+
+/**
+ * Collects a terminal's output chunks and hands them on together, so a noisy build sends the
+ * renderer one IPC message every few milliseconds instead of one per chunk. Order is kept per
+ * terminal; `flush(id)` sends one terminal's now (before its exit), `flush()` sends all.
+ * @param {(id: number, data: string) => void} send
+ * @param {{ ms?: number, max?: number, later?: (fn: () => void, ms: number) => unknown, cancel?: (t: any) => void }} [opts]
+ */
+export function outputBatcher(send, { ms = BATCH_MS, max = BATCH_MAX_CHARS, later = setTimeout, cancel = clearTimeout } = {}) {
+  /** @type {Map<number, string>} */
+  const pending = new Map();
+  /** @type {unknown} */
+  let timer = null;
+  /** @param {number} [id] */
+  const flush = (id) => {
+    for (const [k, data] of id === undefined ? [...pending] : pending.has(id) ? [[id, /** @type {string} */ (pending.get(id))]] : []) {
+      pending.delete(/** @type {number} */ (k));
+      send(/** @type {number} */ (k), /** @type {string} */ (data));
+    }
+    if (!pending.size && timer !== null) { cancel(timer); timer = null; }
+  };
+  return {
+    /** @param {number} id @param {string} data */
+    push(id, data) {
+      const next = (pending.get(id) ?? '') + data;
+      pending.set(id, next);
+      if (next.length >= max) flush(id);
+      else timer ??= later(() => { timer = null; flush(); }, ms);
+    },
+    flush,
+    /** Drop a terminal's unsent output: its tab is gone. @param {number} id */
+    drop(id) { pending.delete(id); },
+  };
+}

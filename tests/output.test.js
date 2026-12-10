@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendOutput, cleanOutput, lastLines } from '../src/shared/output.js';
+import { appendOutput, cleanOutput, lastLines, outputBatcher } from '../src/shared/output.js';
 
 test('cleanOutput strips colours, cursor moves, titles and hyperlinks, keeps the text', () => {
   const raw = '\x1b[?25l\x1b[2J\x1b[H\x1b]0;PowerShell\x07\x1b[32mPS D:\\app>\x1b[0m npm test\r\n\x1b]8;;https://x.example\x1b\\link\x1b]8;;\x1b\\ done\r\n\x1b[?25h';
@@ -37,4 +37,28 @@ test('appendOutput keeps only the newest characters', () => {
   assert.equal(appendOutput('abc', 'def', 100), 'abcdef');
   assert.equal(appendOutput('abcdef', 'ghij', 5), 'fghij');
   assert.equal(appendOutput('', 'x'.repeat(10), 4), 'xxxx');
+});
+
+test("outputBatcher sends each terminal's chunks together, in order, and at once past the cap or on flush", () => {
+  /** @type {[number, string][]} */
+  const sent = [];
+  /** @type {(() => void)[]} */
+  const timers = [];
+  const b = outputBatcher((id, data) => sent.push([id, data]), { max: 10, later: (fn) => { timers.push(fn); return timers.length; }, cancel: () => {} });
+  b.push(1, 'ab');
+  b.push(2, 'x');
+  b.push(1, 'cd');
+  assert.deepEqual(sent, [], 'nothing before the timer');
+  assert.equal(timers.length, 1, 'one timer for every terminal');
+  timers[0]();
+  assert.deepEqual(sent, [[1, 'abcd'], [2, 'x']]);
+  b.push(1, '0123456789');
+  assert.deepEqual(sent.at(-1), [1, '0123456789'], 'past the cap it goes at once');
+  b.push(3, 'end');
+  b.push(4, 'other');
+  b.flush(3);
+  assert.deepEqual(sent.at(-1), [3, 'end'], "flush(id) sends that terminal's now, before its exit");
+  b.drop(4);
+  b.flush();
+  assert.deepEqual(sent.at(-1), [3, 'end'], 'a dropped terminal sends nothing');
 });
