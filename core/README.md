@@ -99,6 +99,7 @@ The cost: nothing else can open `core.db` while the Core runs, the `sqlite3` com
 | `standing_grants` | The operator's leave for an unattended run (v6): id, identity, workspace, command, program folders, the identity's grants hash when approved, budget in minutes, expiry, and active, paused or revoked; since v7, a prompt for a backend identity instead of a command. |
 | `secrets` | The vault (v4): a name and a DPAPI blob; the value is in no other column. Since v9, its profile. |
 | `memories` | Profile memory (v11): the text (redacted against the vault), its profile, `pending`, `approved` or `rejected`, the identity and session that wrote it, and when and by whom it was reviewed ([Profile memory](#-profile-memory)). |
+| `audit_anchor` | The audit log's head as the Core last saw it (v15): seq, hash and when; one row ([The anchor](#-audit-log)) |
 | `skills` | Skills installed in a profile (v10): profile, name, where it came from, its content hash at install, its file count and size, and when and by whom ([Skills](#-skills)). |
 | `profiles` | Each profile (v9): an id, a display name and when it was made; since v13, its preset (`quarantine` or none). `default` always exists, and every row from before v9 is in it. |
 | `mcp_servers` | The gateway's registrations (v4): name, the `mcp-server` identity it runs as, its command (an http server's URL), env (text or `secret:<name>`), program folders, state, the tool list as last read, its hash, and the hash the operator pinned. Since v5, its `transport`: `container`, `host` or `http`. |
@@ -135,10 +136,12 @@ The log sets `schema`, `event_id`, `time` and `audit` itself; a caller cannot. A
 
 A break is recorded once. Later starts still list it, but add nothing. If an older file is changed after that, the new break gets its own `audit.break` event in the current file.
 
-| The chain shows | The chain cannot show |
-|:---|:---|
-| A line edited, removed, added, copied or reordered | Lines cut off the end of the newest file |
-| A file that is missing or emptied | Anything done by someone who rewrites every hash after their edit |
+| The chain shows | The anchor shows (HOU-SEC-012) | Neither shows |
+|:---|:---|:---|
+| A line edited, removed, added, copied or reordered | Lines cut off the end, the newest file deleted, every file deleted | Edits after the last anchor by someone who rewrites every hash after them |
+| A file that is missing or emptied | An older copy put back, or a rewrite that recomputes every hash before the anchor | Anything done by someone who can also write `core.db` |
+
+**The anchor.** The Core keeps the head's `{seq, hash}` in its database (`audit_anchor`, v15), saved at start and stop, after each session ends and hourly. At start it checks the log still reaches it: the head at or past the anchor's seq, and the event at that seq (unless retention deleted it) with the anchored hash. When not, it records an `audit.break` whose `break.segment` is `anchor`, then anchors the head it found. `core.health` and the `log.export` manifest show the head too, so a copy kept elsewhere can be compared. A keyed hash and an anchor on another medium are not built yet.
 
 The claim is tamper-evident against an agent, not tamper-proof against the operator's own account ([requirements](../docs/product/harness-requirements.md)). An agent's container cannot reach this folder at all.
 

@@ -52,14 +52,14 @@ export function tailLines(file, n) {
  * `core.health`: what the window's health screen and diagnostics bundle need from the Core.
  * ponytail: the chain check reads every audit segment on each call; fine at the 5 GB log
  * target, cache it by segment if the screen ever polls.
- * @param {{ dir: string, audit: { verify: () => { events: number, breaks: { segment: string, line: number, reason: string }[] } }, redact?: (text: string) => string }} core
+ * @param {{ dir: string, audit: { verify: () => { events: number, breaks: { segment: string, line: number, reason: string }[], head: { seq: number, hash: string } | null } }, redact?: (text: string) => string }} core
  * @param {{ log?: unknown }} [p] log: how many core.log lines to return (0 to MAX_LOG_LINES)
  */
 export function coreHealth({ dir, audit, redact = (t) => t }, p = {}) {
-  const { events, breaks } = audit.verify();
+  const { events, breaks, head } = audit.verify();
   const n = Number.isInteger(p.log) ? Math.min(Math.max(/** @type {number} */ (p.log), 0), MAX_LOG_LINES) : 0;
   return {
-    audit: { events, breaks: breaks.length, firstBreak: breaks[0] ?? null },
+    audit: { events, breaks: breaks.length, firstBreak: breaks[0] ?? null, head },
     storage: { ...Object.fromEntries(FOLDERS.map((f) => [f, folderBytes(path.join(dir, f))])), total: folderBytes(dir) },
     log: tailLines(path.join(dir, 'core.log'), n).map((l) => redact(l)),
   };

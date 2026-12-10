@@ -65,6 +65,8 @@ const SEEDS = [
   `INSERT INTO identities (id, kind, display_name, owner, status, containment, created_at) VALUES ('local:mcp/drift', 'mcp-server', 'drift', 'local:me', 'active', 'container', '${T}');
    INSERT INTO mcp_servers (name, identity_id, command, state, tools, tools_hash, pinned_hash, pinned_tools, added_at, updated_at)
      VALUES ('drift', 'local:mcp/drift', 'node d.js', 'needs_review', '[{"name":"a","description":"new"}]', 'h2', 'h1', '[{"name":"a","description":"old"}]', '${T}', '${T}');`,
+  // v15: the audit log's anchored head.
+  `INSERT INTO audit_anchor (id, seq, hash, at) VALUES (1, 41, 'abc', '${T}');`,
 ];
 
 /** @param {DatabaseSync} db @param {number} version */

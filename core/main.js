@@ -46,6 +46,23 @@ export function backupFile(dir, from, now = new Date()) {
   return path.join(folder, `core-v${from}-${now.toISOString().replace(/[:.]/g, '-')}.db`);
 }
 
+/** @param {import('node:sqlite').DatabaseSync} db @returns {{ seq: number, hash: string } | null} the audit head the database last saw */
+export function readAnchor(db) {
+  const r = /** @type {any} */ (db.prepare('SELECT seq, hash FROM audit_anchor WHERE id = 1').get());
+  return r ? { seq: r.seq, hash: r.hash } : null;
+}
+
+/**
+ * Keep the audit log's head in the database (HOU-SEC-012): at start and stop, after each session
+ * ends and hourly. The next start checks the log still reaches it.
+ * @param {import('node:sqlite').DatabaseSync} db @param {{ seq: number, hash: string } | null} head @param {Date} [now]
+ */
+export function saveAnchor(db, head, now = new Date()) {
+  if (!head) return;
+  db.prepare('INSERT INTO audit_anchor (id, seq, hash, at) VALUES (1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET seq = excluded.seq, hash = excluded.hash, at = excluded.at')
+    .run(head.seq, head.hash, now.toISOString());
+}
+
 /**
  * Start the Core in `dir`.
  *
@@ -63,13 +80,14 @@ export function start(dir = dataDir()) {
     // Before an upgrade, a copy of the database as it was, in the data folder (every session is denied it).
     const schema = migrate(db, undefined, { backup: (v) => backupFile(dir, v) });
     // After the lock on purpose: the log has one writer because the database has one owner.
-    const audit = openAudit(path.join(dir, 'audit'));
+    const audit = openAudit(path.join(dir, 'audit'), { anchor: readAnchor(db) });
     audit.system('core.start', schema.from < schema.to ? { migration: schema } : undefined);
+    saveAnchor(db, audit.head());
     // Sessions a dead Core left open: end any container still running, close the record (AT-16).
     // The operator owns every other identity, so it exists from the first start.
     ensureOperator(db, audit);
     const interrupted = markInterrupted(db, audit);
-    return { dir, db, schema, audit, interrupted, close: () => { audit.system('core.stop'); audit.close(); db.close(); } };
+    return { dir, db, schema, audit, interrupted, close: () => { audit.system('core.stop'); saveAnchor(db, audit.head()); audit.close(); db.close(); } };
   } catch (e) {
     db.close();
     throw e;
@@ -156,8 +174,10 @@ if (import.meta.main) {
     const profiles = createProfiles({ db: core.db, audit: core.audit, root: win32 ? profilesRoot(core.dir) : undefined, quarantine: win32 ? quarantineRoot(sessionTemp()) : undefined });
     const transcripts = runner ? createTranscripts({ dir: path.join(core.dir, 'transcripts'), audit: core.audit, exact: vault?.redact, reserve: () => core.audit.bytes() }) : undefined;
     // The log cap (LOG-04): at start, hourly and after each session ends (HOU-SEC-015), transcripts first, then the oldest audit segments.
+    // Then the audit head is anchored in the database (HOU-SEC-012).
     const retain = () => {
       try { for (const s of retainLogs({ audit: core.audit, transcripts })) logLine(core.dir, { event: 'audit.pruned', segment: s }); } catch (e) { logLine(core.dir, { event: 'retention.error', error: /** @type {Error} */ (e).message }); }
+      try { saveAnchor(core.db, core.audit.head()); } catch (e) { logLine(core.dir, { event: 'anchor.error', error: /** @type {Error} */ (e).message }); }
     };
     retain();
     setInterval(retain, 60 * 60 * 1000).unref();

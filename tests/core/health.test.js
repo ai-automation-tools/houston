@@ -46,7 +46,7 @@ test('coreHealth: the chain checked now, the folder sizes, and core.log redacted
   const redact = (/** @type {string} */ s) => s.replaceAll('made-up-secret-value', '[REDACTED:secret:x]');
 
   const h = coreHealth({ dir, audit, redact }, { log: 5 });
-  assert.deepEqual(h.audit, { events: 1, breaks: 0, firstBreak: null });
+  assert.deepEqual({ ...h.audit, head: h.audit.head?.seq }, { events: 1, breaks: 0, firstBreak: null, head: 0 });
   assert.equal(h.storage.transcripts, 3);
   assert.equal(h.storage.backups, 0);
   assert.ok(h.storage.audit > 0);

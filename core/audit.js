@@ -11,8 +11,11 @@
 // highest segment number deleted on purpose so far, so missing segments up to it aren't breaks.
 //
 // What the chain shows: a line that was edited, removed, added or reordered, and a missing
-// segment. What it cannot show: lines cut off the end of the newest segment. Nothing kept on
-// the same disk can, since whoever can cut the file can fix a marker beside it.
+// segment. What it cannot show alone: lines cut off the end, the newest segment deleted, the
+// folder replaced by an older copy or emptied. For those the Core keeps an anchor, the head's
+// `{seq, hash}`, in its database (HOU-SEC-012): `openAudit` is given it and records an
+// `audit.break` when the log no longer reaches it. That holds against a process that can write
+// the audit folder but not also the database.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -116,11 +119,12 @@ function segments(dir) {
 /**
  * Check every segment in `dir`.
  * @param {string} dir
- * @returns {{ breaks: Break[], recorded: Set<string>, head: Link | null, tail: { n: number, intact: boolean } | null, events: number, pruned: number }}
+ * @param {number} [at] a seq whose hash to report as `atHash` (the anchor's)
+ * @returns {{ breaks: Break[], recorded: Set<string>, head: Link | null, tail: { n: number, intact: boolean } | null, events: number, pruned: number, atHash: string | null }}
  *   `recorded` holds the breaks an `audit.break` event already names; `head` is the newest good event; `tail` the newest
  *   segment; `pruned` the highest segment number retention deleted (0 for none).
  */
-export function verifyDir(dir) {
+export function verifyDir(dir, at = -1) {
   const have = segments(dir);
   /** @type {(Break & { n: number })[]} */
   const found = [];
@@ -129,6 +133,8 @@ export function verifyDir(dir) {
   let tail = null;
   let events = 0;
   let pruned = 0;
+  /** @type {string | null} */
+  let atHash = null;
   /** @type {Link | null} */
   let prev = null;
   for (const n of have) {
@@ -140,6 +146,7 @@ export function verifyDir(dir) {
       const e = step.value;
       if (e.type === 'audit.break' && e.break) recorded.add(breakKey(e.break));
       if (Number.isInteger(e.pruned_through)) pruned = Math.max(pruned, e.pruned_through);
+      if (e.audit.seq === at) atHash = e.audit.hash;
     }
     const { last, bad } = step.value;
     if (bad) found.push({ n, segment, ...bad });
@@ -150,7 +157,19 @@ export function verifyDir(dir) {
   // A missing segment is a break unless retention says it deleted it.
   for (let n = pruned + 1; n < (have.at(-1) ?? 0); n++) if (!have.includes(n)) found.push({ n, segment: segmentName(n), line: 0, reason: 'the segment file is missing' });
   const breaks = found.sort((a, b) => a.n - b.n || a.line - b.line).map(({ n: _, ...b }) => b);
-  return { breaks, recorded, head, tail, events, pruned };
+  return { breaks, recorded, head, tail, events, pruned, atHash };
+}
+
+/**
+ * Whether the log still reaches an anchor: why not, or null when it does.
+ * @param {{ head: Link | null, atHash: string | null }} found verifyDir's, asked about anchor.seq
+ * @param {Link} anchor
+ */
+export function anchorBreak({ head, atHash }, anchor) {
+  if (!head) return `the log is empty, but the database anchored it at seq ${anchor.seq}: it was deleted or replaced`;
+  if (head.seq < anchor.seq) return `the log ends at seq ${head.seq}, before the anchor at seq ${anchor.seq}: events were cut off or the log was rolled back`;
+  if (atHash !== null && atHash !== anchor.hash) return `the event at seq ${anchor.seq} is not the one anchored: the log was rewritten or replaced`;
+  return null;
 }
 
 /** The time of a segment's newest event, or '' when it can't be read. @param {string} file */
@@ -204,12 +223,14 @@ function shaped(e, clean = redactText) {
  * Only one process may have a log open. The Core's database lock sees to that.
  *
  * @param {string} dir
- * @param {{ now?: () => string, segmentBytes?: number }} [opts]
+ * @param {{ now?: () => string, segmentBytes?: number, anchor?: Link | null }} [opts] anchor: the head the database last saw (HOU-SEC-012)
  */
-export function openAudit(dir, { now = () => new Date().toISOString(), segmentBytes = SEGMENT_BYTES } = {}) {
+export function openAudit(dir, { now = () => new Date().toISOString(), segmentBytes = SEGMENT_BYTES, anchor = null } = {}) {
   fs.mkdirSync(dir, { recursive: true });
-  const found = verifyDir(dir);
+  const found = verifyDir(dir, anchor?.seq);
   const fresh = found.breaks.filter((b) => !found.recorded.has(breakKey(b)));
+  const lost = anchor ? anchorBreak(found, anchor) : null;
+  if (lost) fresh.push({ segment: 'anchor', line: anchor?.seq ?? 0, reason: lost });
   const startNew = found.tail ? !found.tail.intact : false;
   let n = found.tail ? found.tail.n + (startNew ? 1 : 0) : 1;
   let last = found.head;
@@ -277,6 +298,8 @@ export function openAudit(dir, { now = () => new Date().toISOString(), segmentBy
     system,
     /** Check the files again, as they are on disk now. */
     verify: () => { const { breaks, events, head } = verifyDir(dir); return { breaks, events, head }; },
+    /** The newest event's `{seq, hash}`, for the anchor. */
+    head: () => last,
     /** Bytes in every segment. */
     bytes,
     /**
@@ -314,7 +337,7 @@ export function openAudit(dir, { now = () => new Date().toISOString(), segmentBy
      * Write every good event to one JSON-lines file, from `since` on when it's given.
      * @param {string} dest
      * @param {{ since?: string }} [opts] an ISO time
-     * @returns {{ events: number, breaks: Break[], pruned: number }} the breaks and pruned segments tell the reader what the export is missing
+     * @returns {{ events: number, breaks: Break[], pruned: number, head: Link | null }} the breaks and pruned segments tell the reader what the export is missing; head is the log's newest event to compare with an anchor
      */
     exportTo(dest, { since } = {}) {
       const out = fs.openSync(dest, 'w');
@@ -326,8 +349,8 @@ export function openAudit(dir, { now = () => new Date().toISOString(), segmentBy
           count++;
         }
       } finally { fs.closeSync(out); }
-      const { breaks, pruned } = verifyDir(dir);
-      return { events: count, breaks, pruned };
+      const { breaks, pruned, head } = verifyDir(dir);
+      return { events: count, breaks, pruned, head };
     },
     close: () => fs.closeSync(fd),
   };
