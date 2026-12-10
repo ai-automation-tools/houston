@@ -26,6 +26,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { ARGS_SHOWN_MAX } from './approvals.js';
 import { canonical } from './audit.js';
 import { startEgressProxy } from './egress.js';
 import { OPERATOR } from './identities.js';
@@ -33,6 +34,30 @@ import { DEFAULT_PROFILE, profileOf } from './profiles.js';
 import { DELEGATE_RESOURCE, DelegationError, TOOLS as HARNESS_TOOLS } from './delegate.js';
 import { MemoryError, TOOLS as MEMORY_TOOLS } from './memory.js';
 import { QUARANTINE, presetOf } from './quarantine.js';
+
+/**
+ * What changed between the tool list the operator pinned and the one a server gives now, by tool
+ * name: added, removed, and for a tool in both, which of its fields differ. A newly claimed
+ * destructive or open-world hint is named, since that's what a review most needs to see.
+ * @param {any[]} pinned @param {any[]} now
+ * @returns {{ added: string[], removed: string[], changed: { name: string, fields: string[], was?: string, is?: string }[], newHints: string[] }}
+ */
+export function toolsDiff(pinned, now) {
+  const byName = (/** @type {any[]} */ list) => new Map(list.filter((t) => typeof t?.name === 'string').map((t) => [t.name, t]));
+  const a = byName(pinned);
+  const b = byName(now);
+  const FIELDS = ['title', 'description', 'inputSchema', 'outputSchema', 'annotations'];
+  const out = { added: [...b.keys()].filter((n) => !a.has(n)), removed: [...a.keys()].filter((n) => !b.has(n)), changed: /** @type {any[]} */ ([]), newHints: /** @type {string[]} */ ([]) };
+  for (const [name, t] of b) {
+    const old = a.get(name);
+    const hints = ['destructiveHint', 'openWorldHint'].filter((h) => t.annotations?.[h] === true && old?.annotations?.[h] !== true);
+    if (hints.length) out.newHints.push(`${name}: ${hints.join(', ')}`);
+    if (!old) continue;
+    const fields = FIELDS.filter((f) => canonical(old[f] ?? null) !== canonical(t[f] ?? null));
+    if (fields.length) out.changed.push({ name, fields, ...(fields.includes('description') ? { was: String(old.description ?? ''), is: String(t.description ?? '') } : {}) });
+  }
+  return out;
+}
 
 /** The gateway's own tools' server name (delegate.js); no registration may take it. */
 export const BUILTIN = 'harness';
@@ -173,6 +198,8 @@ export function createGateway({
   };
   /** What the Control API shows: never a secret value (env holds only names). @param {any} r */
   const shape = (r) => ({
+    // A list that changed since it was pinned comes with what changed (HOU-AIMCP-002).
+    ...(r.pinned_tools && r.tools && r.tools_hash !== r.pinned_hash ? { diff: toolsDiff(JSON.parse(r.pinned_tools), JSON.parse(r.tools)) } : {}),
     name: r.name, identity: r.identity_id, transport: r.transport, ...(r.transport === 'http' ? { url: r.command, command: null } : { command: r.command }),
     env: JSON.parse(r.env), pathDirs: JSON.parse(r.path_dirs), state: r.state,
     tools: r.tools ? JSON.parse(r.tools).map((/** @type {any} */ t) => ({ name: t.name, description: t.description ?? '', inputSchema: t.inputSchema, annotations: t.annotations })) : null,
@@ -456,10 +483,13 @@ export function createGateway({
       const tool = dot > 0 ? full.slice(dot + 1) : '';
       const args = params.arguments === undefined ? {} : params.arguments;
       const argsText = isObject(args) ? JSON.stringify(args) : '';
+      const shown = vault.redact(argsText);
       const resource = {
         type: 'Tool', id: `${server}/${tool}`.slice(0, 200),
-        args_preview: vault.redact(argsText).slice(0, 500), args_hash: crypto.createHash('sha256').update(argsText).digest('hex'),
+        args_preview: shown.slice(0, ARGS_SHOWN_MAX), args_hash: crypto.createHash('sha256').update(argsText).digest('hex'),
       };
+      // An ask shows every argument or isn't made: text past the card's limit would run unseen (HOU-SEC-003).
+      const tooLong = shown.length > ARGS_SHOWN_MAX ? `arguments too long to review (${shown.length} characters; an approval card shows at most ${ARGS_SHOWN_MAX})` : '';
       const started = Date.now();
       /** @param {'allow' | 'deny'} result @param {string} reason @param {object} [extra] */
       const record = (result, reason, extra = {}) => event('mcp.tool_call', 'tool.call', s.identity, s.id, resource,
@@ -490,6 +520,7 @@ export function createGateway({
         if (d.decision === 'deny') return refuse(`not granted: starting a sub-agent needs a session:${DELEGATE_RESOURCE} spawn grant (${d.reasons.join('; ')})`, { policy_ids: d.determining_policies });
         if (tool === 'delegate' && d.decision === 'ask') {
           if (!approvals) return refuse('ask is deny without an approval inbox', { policy_ids: d.determining_policies });
+          if (tooLong) return refuse(tooLong, { policy_ids: d.determining_policies });
           const o = await approvals.ask({
             identity: s.identity, containment: containmentOf(s.identity), session_id: s.id, workspace: s.workspace.replaceAll('/', '\\'), action: 'session.spawn', resource: { ...resource, type: 'Session', id: DELEGATE_RESOURCE },
             policy_version: s.policy.policyVersion, policy_ids: d.determining_policies,
@@ -518,6 +549,7 @@ export function createGateway({
       if (d.decision === 'deny') return refuse(`not granted (${d.reasons.join('; ')})`, { policy_ids: d.determining_policies });
       if (d.decision === 'ask') {
         if (!approvals) return refuse('ask is deny without an approval inbox', { policy_ids: d.determining_policies });
+        if (tooLong) return refuse(tooLong, { policy_ids: d.determining_policies });
         // The operator answers this request only: nothing the agent sends later can reuse the answer, except an "allow for this session".
         const o = await approvals.ask({
           identity: s.identity, containment: containmentOf(s.identity), session_id: s.id, workspace: s.workspace.replaceAll('/', '\\'), action: 'tool.call', resource,
@@ -540,6 +572,9 @@ export function createGateway({
         return shaped.result;
       } catch (e) {
         const why = /** @type {Error} */ (e).message;
+        // A failed upstream is dropped, so the next call starts it again from its registration: an http
+        // server that moved (Houston restarted) is found at its new address with its current secret (HOU-AIMCP-007).
+        if (e instanceof UpstreamError && running.get(server)) { running.delete(server); inst.close().catch(() => {}); }
         record('allow', 'allowed', { policy_ids: d.determining_policies, status: 'error', error_code: e instanceof UpstreamError ? 'upstream' : 'internal' });
         return { content: [{ type: 'text', text: `The MCP server '${server}' failed: ${vault.redact(why)}` }], isError: true };
       }
@@ -729,7 +764,7 @@ export function createGateway({
       const reg = must(name);
       if (!reg.tools_hash) throw new GatewayError('conflict', `${reg.name} hasn't been installed: run mcp.install to read its tools first`);
       if (hash !== reg.tools_hash) throw new GatewayError('conflict', `the tool list changed since you read it (hash ${reg.tools_hash}); read it again with mcp.get`);
-      setState(reg.name, 'pinned', { pinned_hash: reg.tools_hash });
+      setState(reg.name, 'pinned', { pinned_hash: reg.tools_hash, pinned_tools: reg.tools });
       event('mcp.change', 'mcp.pin', OPERATOR, null, { type: 'McpServer', id: reg.name }, { result: 'allow', policy_version: policyVersion(db, globals), reasons: [`pinned ${JSON.parse(reg.tools).length} tools`] }, { server: { name: reg.name, tools_hash: reg.tools_hash } });
       return shape(row(reg.name));
     },

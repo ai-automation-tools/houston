@@ -30,7 +30,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Electron-45.0-47848F?style=flat-square&logo=electron&logoColor=white" alt="Electron 45.0">
+  <img src="https://img.shields.io/badge/Electron-45.6-47848F?style=flat-square&logo=electron&logoColor=white" alt="Electron 45.6">
   <img src="https://img.shields.io/badge/Node.js-24-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js 24">
   <img src="https://img.shields.io/badge/xterm.js-6.0-000000?style=flat-square" alt="xterm.js 6.0">
   <img src="https://img.shields.io/badge/node--pty-1.1-6B7280?style=flat-square" alt="node-pty 1.1">
@@ -39,14 +39,20 @@
 
 ---
 
-Houston (formerly AI Command Center) is a Windows desktop app: a browser, PowerShell terminals and your project folders in one window.
-An agent (Claude Code, or Claude in the sidebar) can drive it, and runs nothing without your click.
+Houston is a local control plane for coding agents on Windows. Claude Code and Codex run as named identities with least-privilege grants inside Windows process containers, reach tools and credentials only through a local gateway, and leave a hash-chained audit trail; you approve, watch and stop them from one window, which also holds a browser, PowerShell terminals and your project folders. No cloud, no accounts, no telemetry from Houston.
 
-> [!NOTE]
-> **Where this is going.** From 2026-11-12 the repo was private while Houston grew into an agent harness; it is public again since 2026-11-27: every agent runs as a named identity inside an OS container, reaches tools and credentials only through a local gateway, and leaves an audit trail. Under [`core/`](core/README.md), milestone H1 built the Core: its database, audit log, policy check, launch defaults, egress proxy, the runner that starts a contained session for an identity, the identity registry and the Control API, checked against real containers and started at logon by [a Scheduled Task](https://houston.ai-automation-tools.dev/docs/core-at-logon.html). H2, the first slice in the window, is under way: Connections shows the Core, Claude Code and Codex start from [backend manifests](core/README.md#-backends) with a sign-in home of each identity's own, and the **Agents** tab starts an identity in a contained terminal tab; a request under an *ask* grant waits on an approval card in the window, and **Stop All** (a button that's always on screen, and Ctrl+Shift+Backspace) ends every session at once. The **Logs** tab reads the audit log by identity, session and decision, and opens each session's transcript, redacted before the Core wrote it; **Settings** shows every control with its scope. H3 is done: each contained session reaches MCP servers only through [the Core's gateway](core/README.md#-mcp-gateway), which runs each server in a container of its own (or, for Houston's own server and Cronsole's, outside one and marked so) from a tool list the operator pinned and checks every call, and [a vault](core/README.md#-vault) gives those servers their credentials and never an agent; the **Integrations** tab installs, pins and disables servers. H4 waits only on its first nightly job's 5 nights: a [standing grant](core/README.md#-standing-grants) lets a scheduled task run one identity unattended (`harness run --grant <id>`), a command or a Claude Code or Codex prompt, and the first real nightly job runs on one; contained sessions see none of the user's environment variables. H5 is done: the **Identity Center** shows every identity with its grants, sessions, review dates and what it can reach, and the Agents tab suspends, activates, retires and reviews them. **Profiles** keep workstreams apart: each has its own identities, MCP servers, secrets, settings, workspaces and browser storage, and the 🧭 menu switches between them. An agent with the right grant can start **sub-agents**, which get no more than it has and end when it does. H6 is done: Roundtable seats each agent as its own identity, skills come from Promptbook and are attached by grant, profile memory waits for your review, local models are reached through each session's own relay, and a **Feed** tab and start page show advisories for what you have installed. H5 also brought a **quarantine** profile, which holds an untrusted MCP server to one folder, no secrets and the hosts you name, and **broad-access** identities run outside a container, marked everywhere. Hardening and release readiness (H7) are under way: the abuse suite is a release gate, schema upgrades are tested with a backup first, and a profile exports and restores without its secrets. The plan is [harness-requirements.md](docs/product/harness-requirements.md) and [ADR-004](docs/decisions/adr-004-core-companion-process.md); the spikes that tested it are [here](docs/decisions/spikes/2026-11-12-h0-spike-results.md); progress is on the [roadmap](docs/ROADMAP.md#agent-harness). Everything below describes the app as it runs today. The earlier public repo is archived as `houston-legacy`. The browser demo, the harness window on made-up data, is at <https://houston-demo.ai-automation-tools.dev/>.
+| Part | Status |
+|:---|:---|
+| Workbench: browser, terminals, files, palette | Stable |
+| Harness Core and containment | Done; the abuse suite is a release gate |
+| Window integration: Agents, approvals, Logs, Integrations | Done |
+| Installer and signing | Not yet: runs from a clone |
+| Platform | Windows 11 with Execution Containers only |
+
+Milestones and history are on the [roadmap](docs/ROADMAP.md); the browser demo, on made-up data, is at <https://houston-demo.ai-automation-tools.dev/>.
 
 > [!WARNING]
-> Chrome extensions mostly work: LastPass and Rakuten do, MV3 ad blockers don't. [Details](https://houston.ai-automation-tools.dev/docs/browser.html#extensions).
+> Only supported Chrome extensions install or load: LastPass and Rakuten. Adding one shows what it can do and asks first; an update that wants more is held until you allow it. MV3 ad blockers don't work, and Houston blocks ads itself. [Details](https://houston.ai-automation-tools.dev/docs/browser.html#extensions).
 
 ## ✨ Features
 
@@ -75,7 +81,7 @@ The full tour is in [Features](https://houston.ai-automation-tools.dev/docs/feat
 
 ## 🚀 Quick start
 
-Needs Windows 11, Node.js 24 and PowerShell 7. Project Hub is built in: add folders in Settings › Sources, or import a Hub config you ran before ([setup](https://houston.ai-automation-tools.dev/docs/setup.html#project-hub-built-in-preview)).
+Needs Windows 11 with Execution Containers, Git, Node.js 24 and PowerShell 7, and for agents Claude Code from its native installer or Codex from `npm i -g @openai/codex` ([system requirements](https://houston.ai-automation-tools.dev/docs/setup.html#system-requirements)). Project Hub is built in: add folders in Settings › Project Hub, or import a Hub config you ran before ([setup](https://houston.ai-automation-tools.dev/docs/setup.html#project-hub-built-in-preview)).
 
 ```powershell
 git clone https://github.com/ai-automation-tools/houston
@@ -87,6 +93,7 @@ npm start
 
 | Next | Where |
 |:---|:---|
+| Start your first contained agent, step by step | [Your first contained agent](https://houston.ai-automation-tools.dev/docs/first-agent.html) |
 | Launcher, `settings.json`, where files live | [Setup](https://houston.ai-automation-tools.dev/docs/setup.html) |
 | The Core at logon: check, stop or remove it | [Core at logon](https://houston.ai-automation-tools.dev/docs/core-at-logon.html) |
 | Set up the MCP server in any client | [MCP server](https://houston.ai-automation-tools.dev/docs/mcp-server.html) |
@@ -141,7 +148,7 @@ How to contribute: [Contributing](https://houston.ai-automation-tools.dev/docs/c
 
 ## ⚖️ Licence
 
-GPL-3.0-or-later, because the Chrome extension library is GPL. Project Hub's engine in `src/main/projecthub/` is MIT, with its notice there. See [LICENSE](LICENSE) and [ADR-001](docs/decisions/adr-001-electron-shell.md#consequences).
+GPL-3.0-or-later, by choice: the Chrome extension library was GPL when Houston started and is MIT since 4.10, and the licence stayed (decided 2026-12-10). Outside contributions are signed off under the DCO. Project Hub's engine in `src/main/projecthub/` is MIT, with its notice there. See [LICENSE](LICENSE) and [ADR-001](docs/decisions/adr-001-electron-shell.md#consequences).
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

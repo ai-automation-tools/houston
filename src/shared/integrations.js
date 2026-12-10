@@ -13,16 +13,49 @@
  */
 export function toolDetail(tool) {
   const schema = tool.inputSchema === undefined ? 'none given' : JSON.stringify(tool.inputSchema, null, 2);
-  return `${tool.description?.trim() || '(no description)'}\n\nInput schema: ${schema}`;
+  // A description that changed since the pin shows what it said then, so the review has something to compare (HOU-AIMCP-002).
+  const was = tool.was === undefined ? '' : `\n\nWhen you pinned it, the description was:\n${tool.was.trim() || '(no description)'}`;
+  return `${tool.description?.trim() || '(no description)'}${was}\n\nInput schema: ${schema}`;
+}
+
+/**
+ * The change since the pin, in one line: what was added, removed and changed, and any tool that
+ * newly says it destroys or reaches the open world. '' when there's nothing to compare.
+ * @param {Server['diff']} diff
+ */
+export function diffSummary(diff) {
+  if (!diff) return '';
+  const parts = [];
+  if (diff.added.length) parts.push(`added ${diff.added.join(', ')}`);
+  if (diff.removed.length) parts.push(`removed ${diff.removed.join(', ')}`);
+  if (diff.changed.length) parts.push(`changed ${diff.changed.map((c) => `${c.name} (${c.fields.join(', ')})`).join(', ')}`);
+  return `${parts.join('; ')}${diff.newHints.length ? `. ⚠ Newly claims: ${diff.newHints.join('; ')}` : ''}`;
+}
+
+/**
+ * What to confirm before a server first runs outside a container (HOU-SEC-004): a host or http
+ * server runs as you, so it can read the Core's control token and drive the Core. Null for a
+ * contained one, one already read, and Houston's own (the app itself).
+ * @param {Pick<Server, 'name' | 'transport' | 'state' | 'command' | 'url'>} s mcp.get's answer
+ * @returns {{ message: string, detail: string } | null}
+ */
+export function unconfinedInstallWarning(s) {
+  if (s.transport === 'container' || s.state !== 'discovered' || s.name === 'houston') return null;
+  const what = s.transport === 'http' ? `connects to ${s.url}` : `runs ${s.command} on this PC`;
+  return {
+    message: `Run ${s.name} outside a container?`,
+    detail: `It ${what} with your permissions, not in a container. A program running as you can read the Core's control token and drive the Core: answer approval cards, add grants, stop sessions and prune the audit log. Install it only if you trust it as you would any program you install.`,
+  };
 }
 
 /** A server's name, as core/gateway.js SERVER_NAME. */
 const NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 
 /**
- * @typedef {{ name: string, description?: string, inputSchema?: unknown }} Tool
+ * @typedef {{ name: string, description?: string, inputSchema?: unknown, was?: string }} Tool
+ * @typedef {{ added: string[], removed: string[], changed: { name: string, fields: string[], was?: string, is?: string }[], newHints: string[] }} Diff
  * @typedef {{ name: string, identity: string, transport: 'container' | 'host' | 'http', command: string | null, url?: string,
- *   env: Record<string, string>, pathDirs: string[], state: string, tools: Tool[] | null, toolsHash: string | null, pinnedHash: string | null }} Server
+ *   env: Record<string, string>, pathDirs: string[], state: string, tools: Tool[] | null, toolsHash: string | null, pinnedHash: string | null, diff?: Diff }} Server
  * @typedef {'install' | 'pin' | 'disable' | 'remove'} Act
  * @typedef {{ act: Act, label: string, title: string }} Action
  * @typedef {{ name: string, state: string, tone: 'ready' | 'idle' | 'exited', icon: string, where: string, sub: string,
@@ -71,7 +104,7 @@ export function serverRows(servers) {
         discovered: { sub: 'registered: Install runs it once to read its tools', tone: 'idle', icon: '○', actions: [read, remove] },
         installed: { sub: `${tools} read: pin them to serve sessions`, tone: 'idle', icon: '◐', actions: [pin, read, off, remove] },
         pinned: { sub: `${tools} served`, tone: 'ready', icon: '●', actions: [read, off, remove] },
-        needs_review: { sub: `its tools changed (${tools} now): review them and pin again; calls are refused until then`, tone: 'exited', icon: '⚠', actions: [pin, off, remove] },
+        needs_review: { sub: `its tools changed since you pinned them${diffSummary(s.diff) ? `: ${diffSummary(s.diff)}` : ` (${tools} now)`}. Review them and pin again; calls are refused until then`, tone: 'exited', icon: '⚠', actions: [pin, off, remove] },
         disabled: { sub: 'disabled', tone: 'exited', icon: '■', actions: s.toolsHash ? [pin, read, remove] : [read, remove] },
       })[s.state] ?? { sub: s.state, tone: 'exited', icon: '?', actions: [remove] };
       return {
@@ -79,7 +112,7 @@ export function serverRows(servers) {
         where: http ? 'http · unconfined' : s.transport === 'host' ? 'host · unconfined' : 'contained',
         runs: http ? s.url ?? '' : s.command ?? '',
         env: Object.entries(s.env ?? {}).map(([k, v]) => `${k} = ${v}`),
-        tools: s.tools ?? [], showTools: ['installed', 'needs_review'].includes(s.state), hash: s.toolsHash,
+        tools: (s.tools ?? []).map((t) => { const c = s.diff?.changed.find((x) => x.name === t.name && x.was !== undefined); return c ? { ...t, was: c.was } : t; }), showTools: ['installed', 'needs_review'].includes(s.state), hash: s.toolsHash,
       };
     })
     .sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state) || a.name.localeCompare(b.name));
@@ -99,9 +132,22 @@ export function secretRows(secrets, date = (iso) => new Date(iso).toLocaleDateSt
 /** @param {{ name: string, displayName: string, installed: boolean, signIn: string, hosts?: string[] }[]} backends backend.list's answer */
 export function backendRows(backends) {
   return backends.map((b) => ({
-    name: b.displayName, installed: b.installed, sub: b.installed ? 'installed' : 'not installed on this machine',
+    name: b.displayName, installed: b.installed, sub: !b.installed ? 'not installed on this machine' : backendCheckText(b.check),
     title: [b.name, b.hosts?.length ? `Reaches ${b.hosts.join(', ')}` : '', b.signIn && `First time: ${b.signIn}`].filter(Boolean).join('\n'),
   }));
+}
+
+/**
+ * An installed backend's line from its check (backend.check, HOU-AIMCP-003): its version, and whether
+ * its CLI still lists the flags Houston starts it with.
+ * @param {{ version: string | null, missing: string[], error?: string, checkedAt: string } | null | undefined} c
+ */
+export function backendCheckText(c) {
+  if (!c) return 'installed';
+  const v = c.version ? `${c.version} · ` : '';
+  if (c.missing.length) return `${v}⚠ no longer lists ${c.missing.join(', ')}: unattended runs are refused until it does`;
+  if (c.error) return `${v}installed; its flags weren't checked (${c.error})`;
+  return `${v}flags checked ✓`;
 }
 
 /** A memory item's id: a UUID (core/memory.js). @param {unknown} id */

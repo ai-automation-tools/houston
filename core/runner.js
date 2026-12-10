@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BACKENDS, BackendError, gatewayArgs, listBackends, quote, resolveBackend } from './backends.js';
+import { BACKENDS, BackendError, checkBackend, gatewayArgs, listBackends, quote, resolveBackend } from './backends.js';
 
 /** A backend's way to use a local runtime, if it has one. @param {string} name */
 const BACKEND_LOCAL = (name) => (Object.hasOwn(BACKENDS, name) ? BACKENDS[/** @type {keyof typeof BACKENDS} */ (name)].localModel ?? null : null);
@@ -39,6 +39,8 @@ const win = (p) => p.replaceAll('/', '\\');
  * @param {string} sessionId
  */
 export const containerName = (sessionId) => sessionId.replaceAll('-', '');
+/** How long Stop All waits on one session's terminal before it ends the container's broker (SEC-10 wants all of it under 5 s). */
+export const STOP_DEADLINE_MS = 3000;
 
 /**
  * @typedef {import('./policy.js').Grant} Grant
@@ -110,6 +112,7 @@ export function compileGrants(grants, now = new Date()) {
  * @property {(o: { command: string, cwd: string, env: Record<string, string>, size?: { rows: number, columns: number } }) => Promise<any>} [hostPty]
  *   a broad-access (unconfined) identity's terminal on the host; defaults to hostpty.js
  * @property {() => Date} [now]
+ * @property {(name: string) => Promise<import('./backends.js').BackendCheck>} [backendCheck] a backend's version and flag contract (backends.js checkBackend)
  *
  * @typedef {object} StartSpec
  * @property {string} identity  e.g. 'local:dev-codex'
@@ -136,10 +139,28 @@ export const MAX_DEPTH = 2;
 /** The containment rung this runner starts sessions on, and the only one: no fallback rung (ADR-004, amended 2026-11-22). */
 export const CONTAINMENT = 'container';
 
+/**
+ * Can this machine run a container? The SDK's probe asks Windows without making one, so the
+ * Core can say so at status time instead of at the first session.start (HOU-DOCS-007).
+ * @param {() => Promise<{ probe: () => { tier?: string, error?: string } }>} [load]
+ * @returns {Promise<{ ok: true, tier: string } | { ok: false, error: string }>}
+ */
+export async function containmentCheck(load = () => import('@microsoft/mxc-sdk/v1')) {
+  if (process.platform !== 'win32') return { ok: false, error: 'Windows only' };
+  try {
+    const out = (await load()).probe();
+    return out.tier ? { ok: true, tier: out.tier } : { ok: false, error: out.error ?? 'no container tier on this machine' };
+  } catch (e) {
+    return { ok: false, error: /** @type {Error} */ (e).message };
+  }
+}
+
 /** @param {RunnerOptions} opts */
 export function createRunner({
   db, audit, coreDir, tempRoot, agentsRoot, home = os.homedir(), sdk, now = () => new Date(), isFile, approvals, gateway, skills, hostPty = spawnHostPty,
   where = { home, appData: process.env.APPDATA ?? path.win32.join(home, 'AppData', 'Roaming'), PATH: process.env.PATH ?? '' },
+  brokers = listBrokers, kill = (/** @type {number} */ pid) => process.kill(pid), stopDeadlineMs = STOP_DEADLINE_MS,
+  backendCheck = (name) => checkBackend(name, where, { isFile }),
 }) {
   const globals = globalDenies({ home, coreDir });
   /** @type {Map<string, Session>} */
@@ -194,6 +215,8 @@ export function createRunner({
 
     // A backend identity runs its manifest's command, with its CLI home; anything else names its command.
     let backend = null;
+    /** @type {import('./backends.js').BackendCheck | null} */
+    let backendVersion = null;
     if (who.backend != null) {
       if (command !== undefined) throw refuse(`the ${who.backend} backend's manifest sets the command`);
       if (!agentsRoot) throw refuse('this runner has no agents folder for backend homes');
@@ -203,6 +226,10 @@ export function createRunner({
         throw e;
       }
       command = [backend.command, backend.tail].filter(Boolean).join(' ');
+      // The CLI's version and whether it still lists the flags this start relies on (HOU-AIMCP-003); read once per program file.
+      backendVersion = await backendCheck(who.backend);
+      // Nobody watches an unattended run, so a known break stops it here, with the reason, rather than as a usage error in its transcript.
+      if (prompt !== undefined && backendVersion.missing.length) throw refuse(`backend contract failed: ${BACKENDS[who.backend].displayName} ${backendVersion.version ?? ''} no longer lists ${backendVersion.missing.join(', ')}`);
     } else if (prompt !== undefined) throw refuse('a prompt is for an identity with a backend; this one names its command');
     else if (typeof command !== 'string' || !command) throw refuse('a command is required for an identity with no backend');
 
@@ -214,6 +241,15 @@ export function createRunner({
       ({ principal: { type: 'Identity', id: identity }, action, resource: { type, id: rid }, context: { session_id: id, attended } });
     const onWs = decide(request('file.write', 'File', ws), policy);
     if (onWs.decision !== 'allow') throw refuse(`the identity has no write grant on the workspace (${onWs.reasons.join('; ')})`);
+    // Command grants are checked against the command the Core starts (D-09): a matching deny refuses it, and an
+    // identity with any allow or ask command grant may start only what one of them covers. With none, any command
+    // starts, as before command grants were enforced. What the agent runs inside its session is out of the Core's
+    // sight: file and net grants bound that.
+    const cmd = decide(request('command.run', 'Command', command), policy);
+    if (cmd.decision === 'deny' && cmd.reasons.includes('explicit deny')) throw refuse(`a command grant denies ${command} (${cmd.determining_policies.join(', ')})`);
+    if (cmd.decision === 'deny' && grants.some((g) => g.resource.startsWith('command:') && g.effect !== 'deny' && !(g.expires_at != null && !(Date.parse(g.expires_at) > now().getTime())))) {
+      throw refuse(`no command grant allows ${command} (${cmd.reasons.join('; ')})`);
+    }
     // A local model runtime: granted by its port, spoken by the CLI, and relayed through the gateway's port.
     const local = runtime ? backend ? BACKEND_LOCAL(/** @type {string} */ (who.backend)) : null : null;
     if (runtime) {
@@ -259,7 +295,7 @@ export function createRunner({
           onEvent: (e) => audit.append({
             type: 'egress.connect', action: 'net.connect', identity: { subject: identity, containment: who.containment }, session_id: id,
             resource: { type: 'Host', id: `127.0.0.1:${runtime.port}` },
-            decision: { result: e.status === 401 ? 'deny' : 'allow', policy_version: version, policy_ids: [], reasons: [e.reason] },
+            decision: { result: e.status === 401 || e.status === 403 ? 'deny' : 'allow', policy_version: version, policy_ids: [], reasons: [e.reason] },
             egress: { scheme: 'relay', method: e.method, path: e.path, status: e.status, runtime: runtime.id },
           }),
         }) : null;
@@ -335,7 +371,8 @@ export function createRunner({
       ...(runtime ? { runtime: { id: runtime.id, port: runtime.port, model: runtime.model } } : {}),
       ...(skillSet.mounted.length || skillSet.skipped.length ? { skills: { mounted: skillSet.mounted.map((s) => s.name), skipped: skillSet.skipped } } : {}),
       // Hosts the manifest needs that no allow grant covers: the session will be refused them.
-      ...(backend ? { backend: { name: who.backend, home: backend.home, missingHosts: backend.hosts.filter((h) => decide(request('net.connect', 'Host', h), policy).decision !== 'allow') } } : {}),
+      ...(backend ? { backend: { name: who.backend, home: backend.home, missingHosts: backend.hosts.filter((h) => decide(request('net.connect', 'Host', h), policy).decision !== 'allow'),
+        version: backendVersion?.version ?? null, ...(backendVersion?.error ? { check: backendVersion.error } : {}) } } : {}),
     };
     db.prepare('INSERT INTO sessions (id, identity_id, workspace, containment, attended, policy_version, started_at, standing_grant_id, parent_session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(id, identity, ws, unconfined ? 'unconfined' : 'container', attended ? 1 : 0, version, startedAt, standingGrant ?? null, parentSession ?? null);
@@ -442,9 +479,32 @@ export function createRunner({
     /** @param {string} id */
     get: (id) => live.get(id),
     list: () => [...live.values()].map(({ id, identity, workspace, startedAt, standingGrant, parent }) => ({ id, identity, workspace, startedAt, standingGrant, parent, containment: containmentOf(identity) })),
-    stopAll: () => Promise.all([...live.values()].map((s) => s.stop())),
+    /**
+     * Stop every session. One whose terminal hasn't ended within stopDeadlineMs has its container's
+     * broker ended by name, so a hung wait() can't hold Stop All (HOU-SEC-005).
+     * @returns {Promise<{ reason: string }[]>}
+     */
+    async stopAll() {
+      const all = [...live.values()];
+      const within = (/** @type {Session} */ s) => new Promise((resolve) => {
+        const t = setTimeout(() => resolve(null), stopDeadlineMs);
+        s.stop().then((r) => { clearTimeout(t); resolve(r); }, (e) => { clearTimeout(t); resolve({ reason: `stop failed: ${e.message}` }); });
+      });
+      const ends = /** @type {({ reason: string } | null)[]} */ (await Promise.all(all.map(within)));
+      const late = new Set(all.filter((_, i) => !ends[i]).map((s) => containerName(s.id)));
+      let why = 'its terminal did not end in time';
+      if (late.size) {
+        try {
+          for (const b of brokers()) if (b.containerId && late.has(b.containerId)) kill(b.pid);
+          why += '; ended its container';
+        } catch (e) { why += `; ending its container failed: ${/** @type {Error} */ (e).message}`; }
+      }
+      return ends.map((r) => r ?? { reason: why });
+    },
     /** The backend manifests, and whether each program is installed on this machine. */
     backends: () => listBackends(where, isFile),
+    /** @param {string} name */
+    checkBackend: (name) => backendCheck(name),
   };
 }
 

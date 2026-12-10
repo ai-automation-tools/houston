@@ -21,6 +21,8 @@ import { DEFAULT_PROFILE, profileOf } from './profiles.js';
 import { QUARANTINE, presetOf, quarantineGrantRefusal } from './quarantine.js';
 
 export const OPERATOR = 'local:operator';
+/** runner.js checks command grants against the command a session starts (D-09); nothing sees what the agent runs inside it. */
+export const COMMAND_SCOPE = 'checked only against the command a session starts, not what the agent runs inside it: limit that with file and net grants.';
 const ID = /^local:[a-z0-9][a-z0-9/_-]{0,62}$/;
 const KINDS = ['ai-agent', 'sub-agent', 'service-account', 'mcp-server'];
 const CONTAINMENT = ['container', 'restricted-token', 'unconfined'];
@@ -226,6 +228,7 @@ export function createRegistry({ db, audit, globals = [], quarantineRoot = null,
           notApplied = compileGrants(live, at).skipped.map((s) => ({ resource: grants.find((g) => g.id === s.id)?.resource ?? null, reason: s.reason }));
         } catch (e) { notApplied = [{ resource: null, reason: /** @type {Error} */ (e).message }]; }
       }
+      notApplied.push(...live.filter((g) => g.resource.startsWith('command:')).map((g) => ({ resource: g.resource, reason: COMMAND_SCOPE })));
       const m = r.backend && Object.hasOwn(BACKENDS, r.backend) ? BACKENDS[r.backend] : null;
       const policy = { grants: live, globals, policyVersion: 'reach', now: at };
       const host = (/** @type {string} */ h) => decide({ principal: { type: 'Identity', id }, action: 'net.connect', resource: { type: 'Host', id: h }, context: { session_id: null, attended: false } }, policy).decision;
@@ -264,7 +267,7 @@ export function createRegistry({ db, audit, globals = [], quarantineRoot = null,
         .run(id, identity, resource, permission, effect, now().toISOString(), actor, expires);
       const grant = { id, identity, resource, permission, effect, expiresAt: expires };
       event('grant.change', 'grant.add', actor, { type: 'Grant', id }, { grant });
-      return grant;
+      return m[1] === 'command' ? { ...grant, warning: COMMAND_SCOPE } : grant;
     },
 
     /** @param {string} id @param {string} actor */

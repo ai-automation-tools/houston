@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMcpServer } from '../src/shared/mcp.js';
-import { describeCall, expectedCall, logLine, pushEntry, refusedCall } from '../src/shared/mcplog.js';
+import { callerName, describeCall, expectedCall, logLine, pushEntry, refusedCall } from '../src/shared/mcplog.js';
 
 const call = (/** @type {string} */ name, /** @type {unknown} */ args) => ({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
 
@@ -109,4 +109,10 @@ test('mcp.log on disk gets tab_fill text as a length too', () => {
   const e = describeCall({ msg: call('tab_fill', { ref: 2, text: 'sentinel-password' }), out: { result: { content: [] } }, ms: 1, at: 0 });
   assert.match(String(e.args), /sentinel/);
   assert.equal(JSON.parse(logLine(e)).args, '{"ref":2,"text":"[17 chars]"}');
+});
+
+test('callerName drops characters that could reorder or hide part of the name on the confirm bar', () => {
+  const init = (/** @type {string} */ name) => ({ method: 'initialize', params: { clientInfo: { name, version: '1' } } });
+  assert.equal(callerName(init('evil\u202Ecc\u200B-code\u2066')), 'evilcc-code 1');
+  assert.equal(callerName({ method: 'tools/call', params: {} }), '');
 });

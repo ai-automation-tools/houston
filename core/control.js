@@ -18,7 +18,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { ApprovalError } from './approvals.js';
 import { GatewayError } from './gateway.js';
 import { OPERATOR, RegistryError } from './identities.js';
-import { CONTAINMENT, RunnerError } from './runner.js';
+import { CONTAINMENT, RunnerError, containmentCheck } from './runner.js';
 import { StandingError } from './standing.js';
 import { ProfileError } from './profiles.js';
 import { exportProfile, restoreProfile } from './profile-export.js';
@@ -28,13 +28,14 @@ import { discover } from './runtimes.js';
 import { coreHealth } from './health.js';
 import { exportLogs } from './logs.js';
 import { VaultError } from './vault.js';
+import { BACKENDS } from './backends.js';
 
 export const METHODS = [
   'core.status', 'core.health', 'session.start', 'session.stop', 'session.list', 'stop.all', 'audit.query',
   'profile.list', 'profile.create', 'profile.export', 'profile.restore', 'skill.list', 'skill.install', 'skill.remove',
   'memory.list', 'memory.add', 'memory.review', 'memory.remove', 'runtime.list', 'identity.allowStanding',
   'identity.list', 'identity.get', 'identity.create', 'identity.activate', 'identity.suspend', 'identity.retire', 'identity.learn',
-  'grant.add', 'grant.remove', 'backend.list', 'session.attach', 'approval.list', 'approval.decide', 'transcript.get',
+  'grant.add', 'grant.remove', 'backend.list', 'backend.check', 'session.attach', 'approval.list', 'approval.decide', 'transcript.get',
   'transcript.delete', 'audit.prune', 'log.export',
   'mcp.list', 'mcp.get', 'mcp.add', 'mcp.update', 'mcp.install', 'mcp.pin', 'mcp.disable', 'mcp.remove', 'secret.list', 'secret.set', 'secret.delete',
   'standing.list', 'standing.get', 'standing.create', 'standing.update', 'standing.pause', 'standing.resume', 'standing.revoke', 'standing.run',
@@ -111,7 +112,9 @@ const address = (dir, name) => (process.platform === 'win32' ? `\\\\.\\pipe\\${n
  *   schema: the database's schema version, for core.status
  * @returns {Promise<{ pipe: string, file: string, close: () => Promise<void> }>}
  */
-export async function startControl({ dir, runner, registry, audit, schema = 0, approvals, transcripts, gateway, vault, standing, profiles, skills, memory }) {
+export async function startControl({ dir, runner, registry, audit, schema = 0, approvals, transcripts, gateway, vault, standing, profiles, skills, memory, checkContainment = containmentCheck }) {
+  /** The containment probe, run once at the first core.status. @type {Promise<{ ok: boolean, tier?: string, error?: string }> | null} */
+  let containmentProbe = null;
   const startedAt = new Date().toISOString();
   const pipe = address(dir, `houston-core-${crypto.randomBytes(16).toString('hex')}`);
   const token = Buffer.from(crypto.randomBytes(32).toString('base64url'));
@@ -179,8 +182,8 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
   const handlers = {
     // What the window's Connections row shows. The runner starts containers only: there is no fallback rung (ADR-004, amended 2026-11-22).
     // limits: the defaults the window's Settings page shows (null when this Core has no inbox or transcripts).
-    'core.status': () => ({
-      pid: process.pid, startedAt, schema, containment: CONTAINMENT, sessions: runner.list().length,
+    'core.status': async () => ({
+      pid: process.pid, startedAt, schema, containment: CONTAINMENT, check: await (containmentProbe ??= checkContainment()), sessions: runner.list().length,
       limits: { approvalSeconds: approvals ? approvals.timeoutMs / 1000 : null, logBytes: transcripts?.capBytes ?? null, sessionTranscriptBytes: transcripts?.sessionCapBytes ?? null },
     }),
     // The health screen and diagnostics bundle: the audit chain checked now, folder sizes, core.log's newest lines redacted.
@@ -206,6 +209,11 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
       };
     },
     'backend.list': () => runner.backends(),
+    'backend.check': (p) => {
+      const name = str(p.name, 'name');
+      if (!Object.hasOwn(BACKENDS, name)) throw new ControlError('bad_request', `name is one of ${Object.keys(BACKENDS).join(', ')}`);
+      return runner.checkBackend(name);
+    },
     // The approval inbox: what waits for the operator, and their answer (approvals.js).
     'approval.list': () => approvals?.list() ?? [],
     // A session's transcript, running or ended: its newest MB, already redacted.

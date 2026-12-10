@@ -16,6 +16,7 @@ import { docPage, escapeHtml } from '../shared/docs.js';
 import { identitiesBody } from '../shared/identities.js';
 import { logFilter, sessionChoices, transcriptBody, transcriptIdFromUrl } from '../shared/logs.js';
 import { core } from './core.js';
+import { logError } from './applog.js';
 import { activeProfile } from './profile.js';
 
 /** Why a call to the Core failed, in words for the tab. @param {unknown} e */
@@ -106,7 +107,9 @@ export const integrations = {
       // And none from before H6's memory.
       const memory = await core.call('memory.list', { profile }).catch(() => null);
       const runtimes = await core.call('runtime.list', {}, 15_000).catch(() => null);
-      return { servers: serverRows(servers), secrets: secretRows(secrets), backends: backendRows(backends), standing: standing && standingRows(standing, Date.now()), memory: memory && memoryRows(memory), runtimes: runtimes && runtimeRows(runtimes) };
+      // Each installed CLI's version and flag contract; cached in the Core per program file, so cheap after the first look.
+      const checked = await Promise.all(backends.map((/** @type {any} */ b) => (b.installed ? core.call('backend.check', { name: b.name }, 60_000).catch(() => null) : null)));
+      return { servers: serverRows(servers), secrets: secretRows(secrets), backends: backendRows(backends.map((/** @type {any} */ b, /** @type {number} */ i) => ({ ...b, check: checked[i] }))), standing: standing && standingRows(standing, Date.now()), memory: memory && memoryRows(memory), runtimes: runtimes && runtimeRows(runtimes) };
     } catch (e) {
       return { error: /** @type {any} */ (e).code === 'unknown_method' ? 'The Core runs older code than the app: end and run the Houston Core task.' : why(e) };
     }
@@ -114,6 +117,8 @@ export const integrations = {
   // Longer than the gateway's own start timeout, so its reason comes back rather than ours.
   /** @param {unknown} name */
   install: (name) => core.call('mcp.install', { name: serverName(name) }, 180_000).then(() => true),
+  /** mcp.get's answer, for the confirm before a first install. @param {unknown} name */
+  get: (name) => core.call('mcp.get', { name: serverName(name) }),
   /** @param {unknown} name @param {unknown} hash */
   pin: (name, hash) => core.call('mcp.pin', { name: serverName(name), hash: toolsHashArg(hash) }).then(() => true),
   /** @param {unknown} name */
@@ -166,12 +171,15 @@ export function createAgents({ terminals, send, workspace }) {
       onData: (d) => (tab ? tab.data(d) : early.push(d)),
       onEnd: (e) => { tab?.exit(e.exitCode, e.reason === 'detached' ? 'detached from the Core' : `session ended: ${e.reason}`); changed(); },
     });
-    const s = (await core.call('session.list')).find((/** @type {any} */ x) => x.id === session);
+    let s;
+    // The attached connection is closed if the follow-up fails, not leaked (HOU-QUALITY-002).
+    try { s = (await core.call('session.list')).find((/** @type {any} */ x) => x.id === session); } catch (e) { a.close(); throw e; }
     tab = terminals.adopt({
       write: (d) => a.write(d),
       resize: (cols, rows) => a.resize(rows, cols),
       // Closing the tab stops the session, like closing any other terminal.
-      kill: () => { a.close(); core.call('session.stop', { id: session }).catch(() => {}).finally(changed); },
+      // A stop that fails is logged, and the Agents tab, refreshed from the Core, still shows the session running (HOU-QUALITY-002).
+      kill: () => { a.close(); core.call('session.stop', { id: session }).catch((e) => logError('agents.stop', e)).finally(changed); },
       // The Core keeps paths with forward slashes; the tab shows the Windows spelling.
     }, { cwd: (s?.workspace ?? '').replaceAll('/', '\\'), ws: workspace().id, agent: label || s?.identity || 'agent', session });
     // The tab first, then what arrived while it was being made (the replayed tail, mostly).

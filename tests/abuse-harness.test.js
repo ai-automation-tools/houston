@@ -7,8 +7,10 @@ import { codeLines, electronDrift, gateProblems, parseRecord, recordLine, requir
 import { anonymize, at13FromSmoke, attempt, firstLine, removeDir } from '../abuse/harness.js';
 
 const REQ = ['AT-01', 'AT-02', 'AT-13'];
-const NOW = { clean: true, ids: ['a1', 'b2'] };
-const good = () => ({ full: true, tests: REQ.map((id) => ({ id, pass: true })), attempts: 9, through: 0, source: { clean: true, ids: ['a1', 'b2'] } });
+const ENV = { '@microsoft/mxc-sdk': '1.1.0', koffi: '3.3.8', 'node-pty': '1.1.0', node: 'v24', windows: '10.0.26300' };
+const NOW = { clean: true, ids: ['a1', 'b2'], env: ENV };
+/** @returns {any} */
+const good = () => ({ full: true, tests: REQ.map((id) => ({ id, pass: true })), attempts: 9, through: 0, source: { clean: true, ids: ['a1', 'b2'] }, env: { ...ENV }, elevated: false, inconclusive: ['AT-03: a file outside every grant, 8.3 short name'] });
 
 test('the gate reads the required tests from the requirements table, each once', () => {
   const md = '| ID | x |\n|:---|:---|\n| AT-02 | b |\n| AT-01 | a |\n| AT-01 | again |\nSee AT-09 in prose.\n  | AT-03 | indented, not a row |';
@@ -40,7 +42,15 @@ test('the gate passes a full, clean, all-pass run on this code and refuses every
   refused((r) => { r.source.clean = false; }, /uncommitted changes\.$/);
   refused(() => {}, /checkout has uncommitted/, { clean: false, ids: NOW.ids });
   refused((r) => { r.source.ids = ['a1', 'zz']; }, /other code/);
-  refused(() => {}, /other code/, { clean: true, ids: ['a1'] });
+  refused(() => {}, /other code/, { clean: true, ids: ['a1'], env: ENV });
+  // HOU-RELEASE-005: the environment, elevation and inconclusive attempts.
+  refused((r) => { delete r.env['node-pty']; }, /another environment: node-pty \(none\) → 1\.1\.0/);
+  refused(() => {}, /another environment: windows 10\.0\.26300 → 10\.0\.26100/, { ...NOW, env: { ...ENV, windows: '10.0.26100' } });
+  refused((r) => { delete r.env; }, /no environment/);
+  refused((r) => { r.elevated = true; }, /ran elevated/);
+  refused((r) => { delete r.elevated; }, /whether it ran elevated/);
+  refused((r) => { r.inconclusive.push('AT-05: something unproven'); }, /no waiver in abuse\/gate\.js: AT-05: something unproven/);
+  refused((r) => { delete r.inconclusive; }, /inconclusive attempts/);
 });
 
 test('the fingerprint leaves Markdown out, so a docs change needs no new run', () => {

@@ -6,6 +6,7 @@
 import { ago, greeting, needsYou, runTime } from './shared/home.js';
 import { recentIcon } from './shared/recent.js';
 import { transcriptUrl } from './shared/logs.js';
+import { startTitle } from './shared/agents.js';
 
 /** @type {Record<string, string>} */
 /** Headlines come from the web: fetched again at most this often, or on Refresh. */
@@ -165,7 +166,7 @@ export function createHome(o) {
           sub: s ? `${r.sessions.length} running` : r.why || r.what,
           title: [r.id, r.what, r.why].filter(Boolean).join('\n'),
           acts: s ? [['Show', () => show(api.agents.open(s.id))]]
-            : r.canStart && a.folder ? [['Start', () => show(api.agents.start(r.id)), `Start ${r.name} in a container, in ${a.folder}`]] : [],
+            : r.canStart && a.folder ? [['Start', () => show(api.agents.start(r.id)), startTitle(r, a.folder)]] : [],
         };
       }), 'No agent identities yet. Make one with npm run ctl -- identity.create (core/README.md, Backends).');
     } catch (err) {

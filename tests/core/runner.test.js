@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { openAudit } from '../../core/audit.js';
 import { migrate, openDb } from '../../core/db.js';
 import { createApprovals } from '../../core/approvals.js';
-import { RunnerError, compileGrants, containerName, createRunner, listBrokers, markInterrupted } from '../../core/runner.js';
+import { RunnerError, compileGrants, containerName, containmentCheck, createRunner, listBrokers, markInterrupted } from '../../core/runner.js';
 
 const WIN = process.platform === 'win32';
 // Workspaces can't sit in the user profile (launch.js refuses them), and the system temp folder
@@ -70,7 +70,7 @@ function fakeSdk({ fail } = {}) {
 }
 
 /** A Core-shaped setup in a scratch folder: database, audit log, operator, one agent. */
-function setup(t, { status = 'active', containment = 'container', grants = [], backend = null, isFile } = {}) {
+function setup(t, { status = 'active', containment = 'container', grants = [], backend = null, isFile, missing = /** @type {string[]} */ ([]) } = {}) {
   fs.mkdirSync(SCRATCH, { recursive: true });
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(SCRATCH, 'runner-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -92,6 +92,8 @@ function setup(t, { status = 'active', containment = 'container', grants = [], b
     // A broad-access identity's terminal: the same fake, its request the host spawn's options.
     hostPty: (o) => sdk.spawnWithPty({ host: o }, undefined),
     where: { home: 'C:\\Users\\nobody-here', appData: 'C:\\Users\\nobody-here\\AppData\\Roaming', PATH: 'C:\\Program Files\\Git\\cmd' },
+    // The fake programs aren't run: their check is given.
+    backendCheck: async (name) => ({ name, ok: !missing.length, program: 'x', version: '9.9.9', missing, checkedAt: at }),
   });
   const events = () => [...audit.events()].map((e) => e);
   return { root, db, audit, ws, sdk, runner, events };
@@ -252,6 +254,8 @@ test('start refuses, and writes a session.start deny, for each thing that would 
     [{}, { workspace: 'D:\\not-granted' }, /no write grant on the workspace/],
     [{ grants: [['env', 'file:D:/x/**/.env', 'read', 'deny']] }, {}, /can't be enforced by the container/],
     [{ grants: [['ssh', 'file:C:/Users/nobody-here/.ssh/**', 'read']] }, {}, /overlaps a global deny/],
+    [{ grants: [['no-cmd', 'command:cmd.exe*', 'run', 'deny']] }, {}, /a command grant denies cmd\.exe/],
+    [{ grants: [['pwsh', 'command:pwsh*', 'run']] }, {}, /no command grant allows cmd\.exe/],
   ];
   for (const [shape, change, want] of cases) {
     const s = setup(t, shape);
@@ -264,6 +268,15 @@ test('start refuses, and writes a session.start deny, for each thing that would 
     assert.ok(!fs.existsSync(path.join(s.root, 'sessions')) || fs.readdirSync(path.join(s.root, 'sessions')).length === 0, 'temp left behind');
   }
   await assert.rejects(setup(t).runner.start({ identity: '', workspace: 'D:\\w', command: 'x' }), /identity is an id/);
+});
+
+test('command grants: an identity with none starts any command; with an allow, a matching command starts', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
+  for (const grants of [[], [['cmd', 'command:cmd.exe*', 'run']], [['all', 'command:*', 'run'], ['git', 'command:git push*', 'run', 'deny']]]) {
+    const s = setup(t, { grants });
+    const started = await s.runner.start({ identity: 'local:dev', workspace: s.ws, command: 'cmd.exe /d', attended: true });
+    assert.ok(started.id, JSON.stringify(grants));
+    await started.stop();
+  }
 });
 
 test('a backend identity runs its manifest: command, its own home, the program, and the hosts it lacks', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
@@ -282,7 +295,7 @@ test('a backend identity runs its manifest: command, its own home, the program, 
   assert.equal(request.environment.EXTRA, '1');
   assert.match(request.environment.PATH, /\\\.local\\bin;C:\\Program Files\\Git\\cmd$/);
   const { launch } = s.events()[0];
-  assert.deepEqual([launch.backend.name, launch.backend.missingHosts], ['claude-code', ['platform.claude.com:443']]);
+  assert.deepEqual([launch.backend.name, launch.backend.missingHosts, launch.backend.version], ['claude-code', ['platform.claude.com:443'], '9.9.9']);
   await session.stop();
   // The home outlives the session: it holds the identity's sign-in.
   assert.ok(fs.existsSync(home));
@@ -367,6 +380,26 @@ test('stopAll stops every live session', { skip: !WIN && 'the Core is Windows on
   assert.deepEqual(ends.map((e) => e.reason), ['stopped', 'stopped']);
   assert.ok(s.sdk.calls.every((c) => c.term.killed === 1));
   assert.deepEqual(s.runner.list(), []);
+});
+
+test('stopAll ends the container of a session whose terminal hangs (HOU-SEC-005)', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
+  const s = setup(t);
+  const killed = [];
+  const runner = createRunner({
+    db: s.db, audit: s.audit, coreDir: path.join(s.root, 'core'), tempRoot: path.join(s.root, 'sessions'), agentsRoot: path.join(s.root, 'agents'), home: 'C:\\Users\\nobody-here',
+    sdk: s.sdk, stopDeadlineMs: 50, kill: (pid) => killed.push(pid),
+    brokers: () => [{ pid: 7, containerId: containerName(hung.id) }, { pid: 8, containerId: 'someoneelses' }],
+  });
+  const hung = await runner.start({ identity: 'local:dev', workspace: s.ws, command: 'a' });
+  // This terminal ignores kill: its wait() hangs until the test lets it go.
+  const term = s.sdk.calls.at(-1).term;
+  const release = term.kill;
+  term.kill = () => {};
+  const ends = await runner.stopAll();
+  assert.match(ends[0].reason, /did not end in time; ended its container/);
+  assert.deepEqual(killed, [7], 'only its own broker');
+  release();
+  await hung.done;
 });
 
 /** A database with sessions in it, and an audit log. @param {import('node:test').TestContext} t @param {[string, string | null][]} sessions [id, end_reason] */
@@ -473,4 +506,20 @@ test('a broad-access (unconfined) identity runs on the host, not in a container,
   s.sdk.calls[0].term.exit(0);
   assert.deepEqual(await session.done, { reason: 'exit 0', exitCode: 0 });
   assert.equal(s.events().at(-1).identity.containment, 'unconfined');
+});
+
+test('containmentCheck: the SDK probe\'s tier, or why there is none (HOU-DOCS-007)', { skip: !WIN && 'the Core is Windows only' }, async () => {
+  assert.deepEqual(await containmentCheck(async () => ({ probe: () => ({ tier: 'base-container' }) })), { ok: true, tier: 'base-container' });
+  assert.deepEqual(await containmentCheck(async () => ({ probe: () => ({ error: 'no PSEC' }) })), { ok: false, error: 'no PSEC' });
+  assert.deepEqual(await containmentCheck(async () => ({ probe: () => { throw new Error('boom'); } })), { ok: false, error: 'boom' });
+});
+
+test('an unattended run refuses early when its CLI no longer lists a flag it relies on; an attended one still starts (HOU-AIMCP-003)', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
+  const claude = 'C:\\Users\\nobody-here\\.local\\bin\\claude.exe';
+  const isFile = (/** @type {string} */ p) => [claude, 'C:\\Program Files\\Git\\cmd\\git.exe', 'C:\\Program Files\\Git\\bin\\bash.exe'].includes(p);
+  const s = setup(t, { backend: 'claude-code', isFile, missing: ['--dangerously-skip-permissions'] });
+  await assert.rejects(s.runner.start({ identity: 'local:dev', workspace: s.ws, prompt: 'tidy the repo', attended: false }), /backend contract failed: Claude Code 9\.9\.9 no longer lists --dangerously-skip-permissions/);
+  assert.equal(s.sdk.calls.length, 0, 'nothing started');
+  const session = await s.runner.start({ identity: 'local:dev', workspace: s.ws });
+  await session.stop();
 });

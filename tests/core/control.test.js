@@ -61,7 +61,7 @@ async function setup(t, extra = {}) {
   const registry = createRegistry({ db, audit });
   const approvals = createApprovals({ audit });
   const transcripts = createTranscripts({ dir: path.join(dir, 'transcripts'), audit });
-  const control = await startControl({ dir, runner, registry, audit, schema: 3, approvals, transcripts, ...extra });
+  const control = await startControl({ dir, runner, registry, audit, schema: 3, approvals, transcripts, checkContainment: async () => ({ ok: true, tier: 'base-container' }), ...extra });
   t.after(async () => { await control.close(); audit.close(); fs.rmSync(dir, { recursive: true, force: true }); });
   const call = (method, params) => callControl(dir, method, params, { timeoutMs: 5000 });
   return { dir, audit, runner, control, call, approvals };
@@ -371,7 +371,7 @@ test('core.status: pid, schema, the containment rung, how many sessions run and 
   await s.call('session.start', { identity: 'local:dev', workspace: 'D:\\w', command: 'c' });
   const st = await s.call('core.status');
   assert.deepEqual({ ...st, startedAt: typeof st.startedAt }, {
-    pid: process.pid, startedAt: 'string', schema: 3, containment: 'container', sessions: 1,
+    pid: process.pid, startedAt: 'string', schema: 3, containment: 'container', check: { ok: true, tier: 'base-container' }, sessions: 1,
     limits: { approvalSeconds: 120, logBytes: 5 * 1024 ** 3, sessionTranscriptBytes: 100 * 1024 ** 2 },
   });
 });

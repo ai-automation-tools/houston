@@ -66,7 +66,8 @@ test("the built-in Hub scans its config's folders on a worker thread, with no Hu
     assert.equal(await engine.scan(), scan, 'the next ask reuses the last scan');
   } finally {
     engine.stop();
-    fs.rmSync(root, { recursive: true, force: true });
+    // The scan cache's save may still be writing into root: rmSync retries ENOTEMPTY.
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
   // The deletes above reach the dying worker's watcher; none of that may start a scan, or a new worker.
   await assert.rejects(engine.scan(true), /stopped/);

@@ -26,7 +26,7 @@ test('docsUrl: every topic is a page of the docs, at most one section deep', () 
 
 test('panelTopic: each sidebar tab has its page; anything else opens the start page', () => {
   const html = readFileSync(new URL('../src/renderer/index.html', import.meta.url), 'utf8');
-  const panels = [...html.matchAll(/<button role="tab" data-panel="([a-z]+)"/g)].map((m) => m[1]);
+  const panels = [...html.matchAll(/<button role="tab"[^>]*data-panel="([a-z]+)"/g)].map((m) => m[1]);
   assert.ok(panels.length >= 10);
   for (const p of panels) assert.equal(panelTopic(p), p, `sidebar tab ${p} has no docs page`);
   assert.equal(docsUrl('recent'), `${DOCS_URL}recent.html`);

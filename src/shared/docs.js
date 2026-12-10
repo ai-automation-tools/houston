@@ -3,7 +3,20 @@
 // page with no scripts, or lists a folder's children. URL paths mirror Hub ids, so a
 // README's relative links and images resolve the way they do on disk.
 
-import { hubIdArg } from './tools.js';
+// The same check as the MCP tools (tools.js re-exports it); here so the window never loads tools.js.
+/**
+ * A Project Hub node id as sidebar_search returns it. Hub resolves ids against its own
+ * roots and refuses the rest; this refuses the obvious escapes before they get there.
+ * @param {unknown} value
+ */
+export function hubIdArg(value) {
+  if (typeof value !== 'string' || !value || value.length > 1024
+    || /\p{Cc}/u.test(value) || value.startsWith('@') || /^([a-z]:|[\\/])/i.test(value)
+    || value.split(/[\\/]/).includes('..')) {
+    throw new Error('id must be a Project Hub node id from sidebar_search, such as "app/docs/guide.md"');
+  }
+  return value;
+}
 
 export const DOC_PREFIX = 'acc://doc/';
 

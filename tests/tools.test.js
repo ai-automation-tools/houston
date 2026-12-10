@@ -140,6 +140,14 @@ test('open_tab refuses local files, extension and about: pages, blank or huge in
   assert.equal(calls.length, 1);
 });
 
+test('open_tab caps the URL at 2,048 characters and fails when the user denies it', async () => {
+  const { t, calls } = nav();
+  assert.equal((await call(t, 'open_tab', { url: `https://x.dev/?q=${'a'.repeat(2048)}` })).isError, true);
+  assert.equal(calls.length, 0);
+  const denied = nav({ openTab: async () => null }).t;
+  assert.match((await call(denied, 'open_tab', { url: 'https://x.dev' })).content[0].text, /Not opened/);
+});
+
 test('open_file passes a Hub node id to Hub, in VS Code by default or revealed', async () => {
   const { t, calls } = nav();
   assert.deepEqual((await call(t, 'open_file', { id: 'app/docs/guide.md' })).structuredContent, { opened: 'app/docs/guide.md', in: 'code' });
@@ -271,6 +279,23 @@ test('list_terminals and terminal_read read the showing terminal or a named one,
   }
   const none = terminalTools(/** @type {any} */ ({ listTerminals: () => [], readTerminal: () => null, runCommand: async () => null }));
   assert.match((await call(none, 'terminal_read', {})).content[0].text, /No terminal is open/);
+});
+
+test('list_terminals and terminal_read leave out contained sessions and redact secrets by shape', async () => {
+  const sessions = [
+    { id: 1, shell: 'pwsh.exe', cwd: 'D:/work', powershell: true, exited: false, active: false },
+    { id: 2, shell: 'claude-code', profile: 'agent', agent: 'local:dev', session: 's-1', cwd: 'D:/work', exited: false, active: true },
+  ];
+  const raw = { 1: 'GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789\r\n-----BEGIN RSA PRIVATE KEY-----\r\nMIIE\r\n-----END RSA PRIVATE KEY-----\r\nok\r\n', 2: 'agent output\r\n' };
+  const t = terminalTools(/** @type {any} */ ({
+    listTerminals: () => sessions,
+    readTerminal: (id) => { const pick = id ?? 2; return { id: pick, raw: raw[/** @type {1 | 2} */ (pick)] }; },
+    runCommand: async () => null,
+  }));
+  assert.deepEqual((await call(t, 'list_terminals', {})).structuredContent.terminals.map((s) => s.id), [1]);
+  for (const args of [{}, { terminal: 2 }]) assert.match((await call(t, 'terminal_read', args)).content[0].text, /contained session/, JSON.stringify(args));
+  const text = (await call(t, 'terminal_read', { terminal: 1 })).structuredContent.text;
+  assert.equal(text, 'GITHUB_TOKEN=[REDACTED:github-token]\n[REDACTED:private-key]\nok');
 });
 
 test('run_status reports a run by its exit code, with its output cleaned and trimmed', async () => {

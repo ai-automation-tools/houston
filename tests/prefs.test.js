@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TERM_DEFAULTS, layoutPrefs, prefChange, termOptions, terminalStart } from '../src/shared/prefs.js';
+import { TERM_DEFAULTS, layoutPatch, layoutPrefs, prefChange, termOptions, terminalStart } from '../src/shared/prefs.js';
 
 const ctx = { shells: ['pwsh', 'cmd'] };
 
@@ -101,4 +101,10 @@ test('Settings › Terminal: each choice checked, hand-broken values back to the
   assert.deepEqual({ ...broken, termConfirmPaste: true, termCursorBlink: true }, layoutPrefs({}), 'only an explicit false turns the two on-by-default switches off');
   assert.equal(layoutPrefs({ termConfirmPaste: false }).termConfirmPaste, false);
   assert.deepEqual(termOptions(layoutPrefs({ termFontSize: 16, termCursor: 'underline', termCursorBlink: false, termScrollback: 50000 })), { fontSize: 16, cursorStyle: 'underline', cursorBlink: false, scrollback: 50000 });
+});
+
+test('layout:save keeps only pane sizes, open panes and the Bookmarks source (HOU-SEC-009)', () => {
+  assert.deepEqual(layoutPatch({ sidebarWidth: 300.4, chatOpen: true, bookmarkSource: 'x', adBlock: false, theme: 'dark', closeToTray: false }), { sidebarWidth: 300, chatOpen: true, bookmarkSource: 'x' });
+  assert.deepEqual(layoutPatch({ terminalHeight: 'big', chatWidth: Infinity, terminalOpen: 1, sidebarWidth: -5 }), { sidebarWidth: 0 });
+  for (const v of [null, 'x', 3]) assert.deepEqual(layoutPatch(v), {});
 });

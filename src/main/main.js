@@ -2,11 +2,13 @@
 // strip, terminal panel) as a WebContentsView, with a WebContentsView per browser tab
 // stacked over the shell's content area.
 
-import { app, BaseWindow, Menu, Tray, WebContentsView, dialog, ipcMain, nativeTheme, net, protocol, session, shell } from 'electron';
+import { app, BaseWindow, Menu, Notification, Tray, WebContentsView, dialog, ipcMain, nativeTheme, net, protocol, session, shell } from 'electron';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { appendLog, logCrashes, logError } from './applog.js';
 import { builtIn, hub, importHub, subscribeHubEvents } from './hub.js';
 import { chat } from './chat.js';
@@ -20,7 +22,7 @@ import { setupDownloads, showDownload } from './downloads.js';
 import { Terminals, ptyDrainMs } from './terminal.js';
 import { extensionsMenu, listExtensions, setupExtensions } from './extensions.js';
 import { loadBlocker } from './adblock.js';
-import { smoke, smokeMenus } from './smoke.js';
+import { smokeDialogs, smokeMenus } from './smokemenus.js';
 import { serveDocs, invalidateDocsIndex } from './docs.js';
 import { diffPage as gitDiff, status as gitStatus } from './git.js';
 import { DevServers } from './devservers.js';
@@ -45,17 +47,23 @@ import { addWorkspace, drivePath, removeWorkspace, saveWorkspace, workspaceSumma
 import { chatRow, coreRow, cronsoleRow, hubRow, mcpRow, shellRows } from '../shared/connections.js';
 import { core } from './core.js';
 import { coreSettings, createAgents, identitiesPage, integrations, transcriptPage } from './agents.js';
+import { unconfinedInstallWarning } from '../shared/integrations.js';
 import { feed, homeInfo } from './feed.js';
 import { controls, settingsBody } from '../shared/scopes.js';
-import { PANE_ROWS, prefChange, terminalStart } from '../shared/prefs.js';
+import { PANE_ROWS, layoutPatch, prefChange, terminalStart } from '../shared/prefs.js';
 import { bundleName, coreHealthRows, diagnosticsBundle, healthBody } from '../shared/health.js';
 import { projectsBody, projectsData } from '../shared/projects.js';
 import { tailLines } from '../../core/health.js';
-import { appSecretValues } from './env.js';
+import { secureDirOnce } from '../../core/acl.js';
+import { appSecretValues, childEnv } from './env.js';
 import { watchApprovals } from './approvals.js';
+import { STOP_ALL_DEADLINE_MS, isCoreCommandLine, stopAllText } from '../shared/stopall.js';
+import { dataDir as coreDataDir } from '../../core/client.js';
+import { describeAsk } from '../shared/approvals.js';
 import { conversationText, isConversationId, removeConversation, renameConversation, searchConversations, titleFrom, touchConversation } from '../shared/conversations.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+const execFileAsync = promisify(execFile);
 const ROOT = path.resolve(HERE, '..', '..');
 const CONFIRM_TIMEOUT_MS = 5 * 60 * 1000;
 
@@ -141,6 +149,24 @@ function showWindow() {
 }
 
 /**
+ * A bar is waiting and the window isn't in front: flash the taskbar button and show a Windows
+ * notification, so a card doesn't deny unseen (HOU-UX-002). It has no buttons: the answer
+ * stays in the window, and clicking it only brings the window forward.
+ * @param {string} body
+ */
+function nudge(body) {
+  if (!win || win.isDestroyed() || (win.isVisible() && win.isFocused())) return;
+  win.flashFrame(true);
+  win.once('focus', () => win?.flashFrame(false));
+  // ponytail: Windows shows the toast only for an app with a Start-menu AppUserModelID, which an
+  // unpackaged run lacks; the flash always works. The installer (HOU-RELEASE-004) sets one.
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title: 'Houston is waiting for your answer', body: body.length > 200 ? `${body.slice(0, 199)}…` : body });
+  n.on('click', showWindow);
+  n.show();
+}
+
+/**
  * Closing the window hides it to the tray (layout.json's closeToTray, on by default), or quits.
  * @param {boolean} on
  */
@@ -186,21 +212,52 @@ const STOP_ALL_KEY = 'CmdOrCtrl+Shift+Backspace';
 /**
  * Stop All (SEC-10): end every session the Core runs. The hotkey, the tray and the toolbar button
  * all land here, in the main process; the tray needs no page, so it works with the window hung.
- * The window shows the result.
- * @returns {Promise<{ stopped: number, paused?: number } | { error: string }>} paused: standing grants Stop All paused
+ * A Core that doesn't answer in STOP_ALL_DEADLINE_MS is ended with its whole process tree, which
+ * ends every container it runs (HOU-SEC-005). The window shows the result; with the window
+ * hidden, a Windows notification does (HOU-UX-011).
+ * @returns {Promise<import('../shared/stopall.js').StopAllResult>}
  */
 async function stopAllSessions() {
-  /** @type {{ stopped: number, paused?: number } | { error: string }} */
+  /** @type {import('../shared/stopall.js').StopAllResult} */
   let r;
   try {
-    r = await core.call('stop.all', {}, 15_000);
+    r = await core.call('stop.all', {}, STOP_ALL_DEADLINE_MS);
   } catch (e) {
     const err = /** @type {Error & { code?: string }} */ (e);
-    r = { error: err.code === 'ENOENT' ? 'The Houston Core is not running, so no agent session is either.' : err.message };
+    r = err.code === 'ENOENT' ? { error: 'The Houston Core is not running, so no agent session is either.' }
+      : err.code === 'ETIMEDOUT' ? await endCore()
+        : { error: err.message };
   }
   send('agents:stopped', r);
   send('agents:changed');
+  if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized()) {
+    if (Notification.isSupported()) new Notification({ title: 'Houston', body: stopAllText(r) }).show();
+  }
   return r;
+}
+
+/**
+ * Stop All's out-of-band path: end the Core process control.json names, and every process under
+ * it (its containers' brokers and what runs in them), with taskkill. Only when that pid's command
+ * line is the Core's (isCoreCommandLine), so a reused pid is never touched; another app's
+ * containers aren't under it.
+ * @returns {Promise<import('../shared/stopall.js').StopAllResult>}
+ */
+async function endCore() {
+  const sys = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32');
+  const opts = { env: childEnv(process.env), windowsHide: true, timeout: 10_000 };
+  try {
+    const { pid } = JSON.parse(fs.readFileSync(path.join(coreDataDir(), 'control.json'), 'utf8'));
+    if (!Number.isInteger(pid) || pid <= 0) throw new Error('control.json names no pid');
+    const { stdout } = await execFileAsync(path.join(sys, 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+      ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`], opts);
+    if (!isCoreCommandLine(stdout.trim())) throw new Error(`process ${pid} isn't the Core, so nothing was ended`);
+    await execFileAsync(path.join(sys, 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'], opts);
+    appendLog('app.log', `${new Date().toISOString()} stop-all no answer in ${STOP_ALL_DEADLINE_MS} ms, ended the Core (pid ${pid}) and its process tree\n`);
+    return { forced: true };
+  } catch (e) {
+    return { error: `the Core didn't answer in 5 s, and ending it failed: ${/** @type {Error} */ (e).message}` };
+  }
 }
 
 /** @param {string} channel @param {...unknown} args */
@@ -654,7 +711,10 @@ async function createWindow() {
   // answer can't change it.
   /** @type {Confirmations<boolean>} */
   const confirmations = new Confirmations({
-    show: (ask) => send('mcp:confirm', ask),
+    show: (ask) => {
+      send('mcp:confirm', ask);
+      nudge(`${ask.client ? `"${ask.client}"` : 'An MCP client'} wants an answer on the confirm bar (denied in ${Math.round(CONFIRM_TIMEOUT_MS / 60_000)} min)`);
+    },
     cancel: (id) => send('mcp:cancel', id),
     timeoutMs: CONFIRM_TIMEOUT_MS,
   });
@@ -672,6 +732,8 @@ async function createWindow() {
     workChanged();
     return answer === true ? w : null;
   };
+  /** Hosts the user let MCP clients open tabs on, until Houston restarts. */
+  const openHosts = new Set();
   /** @param {number} id @param {'started' | 'succeeded' | 'failed'} state @param {unknown} [err] */
   const workEnded = (id, state, err) => {
     activity.settle(id, state, err === undefined ? null : err instanceof Error ? err.message : String(err));
@@ -695,15 +757,27 @@ async function createWindow() {
     recent: () => store.recent(),
     listTerminals: () => terminals.listSessions(),
     readTerminal: (id) => terminals.read(id),
-    openTab: (url, activate) => tabs.create(url, { activate }),
+    // An MCP client's first tab on a host waits for Run, so an agent can't load a logged-in page and
+    // read it back, or carry what it read out in a URL, without the user seeing where (HOU-SEC-001).
+    // Run allows the host until Houston restarts.
+    openTab: async (url, activate, signal, client) => {
+      const host = new URL(url).host;
+      if (!openHosts.has(host)) {
+        const w = await askFor({ kind: 'page', asked: `open ${url}`, target: host }, { open: url, page: host, client }, signal);
+        if (!w) return null;
+        workEnded(w.id, 'succeeded');
+        openHosts.add(host);
+      }
+      return tabs.create(url, { activate });
+    },
     openFile: (id, how) => openInHub(id, how, id.split('/').pop() || id),
     // The command and folder are fixed here, before the bar shows them. On Run this opens
     // the run's own PowerShell session there, which runs exactly that and ends; the shell
     // only attaches a tab to it.
-    runCommand: async (command, cwd, signal) => {
+    runCommand: async (command, cwd, signal, client) => {
       const dir = cwd ?? terminals.defaultFolder(current().folder);
       if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`cwd is not a folder: ${dir}`);
-      const w = await askFor({ kind: 'command', asked: command, target: dir }, { command, cwd: dir }, signal);
+      const w = await askFor({ kind: 'command', asked: command, target: dir }, { command, cwd: dir, client }, signal);
       if (!w) return null;
       // Read git status before the command can touch anything, to list what it changed.
       const before = gitFiles(dir);
@@ -729,10 +803,10 @@ async function createWindow() {
       return r && { info: runInfo(r), raw: r.state === 'running' ? terminals.read(r.terminal)?.raw ?? '' : r.output ?? '' };
     },
     listCronTasks: () => cron.tasks(),
-    runCronTask: async (id, signal) => {
+    runCronTask: async (id, signal, client) => {
       const task = (await cron.tasks()).find((t) => t.id === id);
       if (!task) throw new Error(`Cronsole has no task with id ${id}`);
-      const w = await askFor({ kind: 'task', asked: task.name, target: id }, { task: task.name }, signal);
+      const w = await askFor({ kind: 'task', asked: task.name, target: id }, { task: task.name, client }, signal);
       if (!w) return null;
       try {
         const out = await cron.run(id);
@@ -746,12 +820,12 @@ async function createWindow() {
     tabElements: () => tabs.elements(),
     tabScreenshot: () => tabs.screenshot(),
     // The element, the text and the host are fixed here from the last list, before the bar shows them.
-    tabAct: async (ref, text, signal) => {
+    tabAct: async (ref, text, signal, client) => {
       const { el, url } = tabs.listedElement(ref);
       if (text !== undefined && !el.fillable) throw new Error(`Element ${ref} is a ${elementLine(el)}, which doesn't take text`);
       const action = text === undefined ? `click ${elementLine(el)}` : `type "${text}" into ${elementLine(el)}`;
       const host = pageHost(url);
-      const w = await askFor({ kind: 'page', asked: action, target: host }, { action, page: host }, signal);
+      const w = await askFor({ kind: 'page', asked: action, target: host }, { action, page: host, client }, signal);
       if (!w) return null;
       try {
         const out = await tabs.act(el, text);
@@ -765,7 +839,7 @@ async function createWindow() {
   };
   // The Core's gateway serves this server to sessions (core.js offerMcp); a Core that starts after the app is told at its next Connections check.
   let mcpOffered = false;
-  const offerMcp = () => { if (mcp && !mcpOffered) core.offerMcp(mcp).then((ok) => { mcpOffered = ok; }); };
+  const offerMcp = () => { if (mcp && !mcpOffered) core.offerMcp(mcp, (e) => logError('core.offerMcp', e)).then((ok) => { mcpOffered = ok; }); };
   const callLog = mcpLog(send);
   handle('mcp:log', () => callLog.entries);
   handle('activity:list', () => activityRows(activity.list));
@@ -892,10 +966,13 @@ async function createWindow() {
   const coreHealth = (log = 0) => (process.platform !== 'win32' ? Promise.resolve(null)
     : core.call('core.health', { log }, 30_000).catch((/** @type {Error & { code?: string }} */ e) => ({ error: e.message, code: e.code })));
   /** @param {number} [log] */
+  // The commit it runs from: there are no tagged versions yet, so the version alone says little (HOU-RELEASE-002).
+  const commit = () => execFileAsync('git', ['-C', ROOT, 'rev-parse', '--short', 'HEAD'], { env: childEnv(process.env), windowsHide: true, timeout: 5000 })
+    .then(({ stdout }) => stdout.trim(), () => 'unknown');
   const healthSnapshot = async (log = 0) => {
-    const [rows, h] = await Promise.all([connectionRows(), coreHealth(log)]);
+    const [rows, h, sha] = await Promise.all([connectionRows(), coreHealth(log), commit()]);
     const info = {
-      Houston: app.getVersion(), Electron: process.versions.electron, Chromium: process.versions.chrome, Node: process.versions.node,
+      Houston: `${app.getVersion()} (${sha})`, Electron: process.versions.electron, Chromium: process.versions.chrome, Node: process.versions.node,
       Windows: `${os.version()} (${os.release()})`, Profile: activeProfile(), 'Data folder': app.getPath('userData'),
     };
     return { app: info, rows: [...rows, ...coreHealthRows(h)], core: h };
@@ -922,7 +999,8 @@ async function createWindow() {
     layout,
     browsePartition: BROWSE_PARTITION,
   }));
-  handle('layout:save', (patch) => store.saveLayout(patch));
+  // Pane sizes and open panes only: a preference goes through prefs:set and its checks (HOU-SEC-009).
+  handle('layout:save', (patch) => store.saveLayout(layoutPatch(patch)));
 
   handle('hub:health', () => hub.health());
   // The Files tree's top-level folders, from the sidebar's last scan, for where a terminal
@@ -1003,7 +1081,8 @@ async function createWindow() {
   handle('term:create', async (opts) => {
     // No folder named (a workspace without one): Settings › Terminal › Terminals open in.
     const cwd = opts?.cwd || terminalStart(store.layout().terminalFolder, await sidebarFolders(), os.homedir());
-    const t = terminals.create({ ...opts, cwd, auto: !opts?.cwd, shell: opts?.shell ?? store.layout().defaultShell, ws: spaces.active });
+    // Each field by name: a `run` from the renderer would start a managed run with no confirm (HOU-SEC-009).
+    const t = terminals.create({ cwd, cols: opts?.cols, rows: opts?.rows, auto: !opts?.cwd, shell: opts?.shell ?? store.layout().defaultShell, ws: spaces.active });
     send('recent:changed', store.addRecent({ type: 'terminal', target: t.cwd, label: t.cwd }));
     return t;
   });
@@ -1026,7 +1105,16 @@ async function createWindow() {
   handle('agents:stopAll', () => stopAllSessions());
   handle('logs:query', (filter) => agents.logs(filter));
   handle('integrations:info', () => integrations.info());
-  handle('integrations:install', (name) => integrations.install(name));
+  handle('integrations:install', async (name) => {
+    // A server that will run as you is confirmed on its own, Cancel first (HOU-SEC-004).
+    const warn = unconfinedInstallWarning(await integrations.get(name));
+    const buttons = ['Cancel', 'Run it outside a container'];
+    // A smoke run records it and answers Run, instead of drawing a box nothing could click.
+    const answer = !warn ? 1 : process.env.ACC_SMOKE_DIR ? (smokeDialogs.push(warn.message), 1)
+      : (await dialog.showMessageBox(/** @type {any} */ (win), { type: 'warning', ...warn, buttons, defaultId: 0, cancelId: 0, noLink: true })).response;
+    if (answer !== 1) return false;
+    return integrations.install(name);
+  });
   handle('integrations:pin', (name, hash) => integrations.pin(name, hash));
   handle('integrations:disable', (name) => integrations.disable(name));
   handle('integrations:remove', (name) => integrations.remove(name));
@@ -1036,7 +1124,7 @@ async function createWindow() {
   handle('integrations:revokeGrant', (id) => integrations.revokeGrant(id));
   handle('integrations:reviewMemory', (id, decision) => integrations.reviewMemory(id, decision));
   // The Core's approval inbox: what's waiting, and the operator's answer (approvals.js).
-  const approvals = watchApprovals(send);
+  const approvals = watchApprovals(send, undefined, (a) => nudge(`${a.identity} wants to ${describeAsk(a)} (denied in ${Math.round((Date.parse(a.expiresAt) - Date.now()) / 60_000) || 1} min)`));
   handle('approvals:list', () => approvals.list());
   handle('approvals:decide', (id, answer) => approvals.decide(id, answer));
 
@@ -1160,7 +1248,8 @@ async function createWindow() {
   // An imported Project Hub is started at launch (src/main/hub.js), so the pane offers a restart.
   handle('prefs:restart', () => { app.relaunch(); app.quit(); });
 
-  if (process.env.ACC_SMOKE_DIR) smoke(process.env.ACC_SMOKE_DIR, shellView.webContents, tabs, terminals, browseSession, saveDiagnostics);
+  // Loaded only for a smoke run, so the 1,500-line harness isn't parsed on every launch (HOU-ARCH-002).
+  if (process.env.ACC_SMOKE_DIR) (await import('./smoke.js')).smoke(process.env.ACC_SMOKE_DIR, shellView.webContents, tabs, terminals, browseSession, saveDiagnostics);
   await mcpReady;
   await shellView.webContents.loadURL('acc://shell/index.html');
 }
@@ -1177,6 +1266,12 @@ app.on('will-quit', (e) => {
 
 logCrashes();
 app.whenReady().then(() => {
+  // The MCP server's token goes in this folder (mcp.json), and its settings say what terminals run.
+  // It inherits %APPDATA%'s access, which can name other local accounts (a CodexSandboxUsers
+  // group on the dev machine), so it becomes the operator's alone, as the Core's folder is.
+  try {
+    if (secureDirOnce(app.getPath('userData'))) appendLog('app.log', `${new Date().toISOString()} acl restricted the app folder to the operator and SYSTEM\n`);
+  } catch (err) { logError('acl', err); }
   nativeTheme.themeSource = store.layout().theme;
   serveShell();
   buildMenu();

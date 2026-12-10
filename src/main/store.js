@@ -10,6 +10,8 @@ import { layoutPrefs } from '../shared/prefs.js';
 import { chatFileName, cleanWorkspaces } from '../shared/workspaces.js';
 import { cleanIndex, isConversationId, touchConversation } from '../shared/conversations.js';
 import { profileBase } from './profile.js';
+import { readJsonFile } from './jsonfile.js';
+import { logError } from './applog.js';
 
 /** @param {string} name */
 const file = (name) => path.join(profileBase(), name);
@@ -25,11 +27,7 @@ const chatDir = (ws) => {
  * @param {unknown} fallback
  */
 function readJson(name, fallback) {
-  try {
-    return JSON.parse(fs.readFileSync(file(name), 'utf8'));
-  } catch {
-    return fallback;
-  }
+  return readJsonFile(file(name), fallback, (err, keptAs) => logError('store', keptAs ? `${name} couldn't be read, kept as ${path.basename(keptAs)}: ${err.message}` : `${name}: ${err.message}`));
 }
 
 /**
@@ -114,6 +112,17 @@ export const store = {
   /** @param {import('../shared/runs.js').Run[]} list */
   saveRuns(list) {
     writeJson('runs.json', list);
+  },
+
+  /** What each extension was allowed when it was added or last confirmed (extensions.js). @returns {Record<string, string[]>} */
+  extensionPermissions() {
+    const v = readJson('extension-permissions.json', {});
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  },
+
+  /** @param {string} id @param {string[]} perms */
+  saveExtensionPermissions(id, perms) {
+    writeJson('extension-permissions.json', { ...this.extensionPermissions(), [id]: perms });
   },
 
   /** The Feed's bookmarked item ids (H6). @returns {string[]} */

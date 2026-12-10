@@ -61,6 +61,10 @@ const SEEDS = [
   `INSERT INTO identities (id, kind, display_name, owner, status, containment, created_at, standing_allowed) VALUES ('local:c', 'ai-agent', 'C', 'local:me', 'active', 'unconfined', '${T}', 1);`,
   // v13: a quarantine profile.
   `INSERT INTO profiles (id, display_name, created_at, preset) VALUES ('lab', 'Lab', '${T}', 'quarantine');`,
+  // v14: a server whose tools changed since it was pinned, with the pinned list kept.
+  `INSERT INTO identities (id, kind, display_name, owner, status, containment, created_at) VALUES ('local:mcp/drift', 'mcp-server', 'drift', 'local:me', 'active', 'container', '${T}');
+   INSERT INTO mcp_servers (name, identity_id, command, state, tools, tools_hash, pinned_hash, pinned_tools, added_at, updated_at)
+     VALUES ('drift', 'local:mcp/drift', 'node d.js', 'needs_review', '[{"name":"a","description":"new"}]', 'h2', 'h1', '[{"name":"a","description":"old"}]', '${T}', '${T}');`,
 ];
 
 /** @param {DatabaseSync} db @param {number} version */
@@ -118,6 +122,8 @@ test('columns an upgrade adds take their defaults on old rows', () => {
   const old = at(4);
   migrate(old);
   assert.equal(old.prepare("SELECT transport FROM mcp_servers WHERE name = 'fs'").get()?.transport, 'container');
+  // v14 keeps a pinned server's list as the one it pinned (HOU-AIMCP-002).
+  assert.equal(old.prepare("SELECT pinned_tools FROM mcp_servers WHERE name = 'fs'").get()?.pinned_tools, '[]');
   assert.equal(old.prepare("SELECT profile_id FROM secrets WHERE name = 'gh-token'").get()?.profile_id, 'default');
 });
 

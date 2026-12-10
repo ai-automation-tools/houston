@@ -107,7 +107,8 @@ export function createEngine({ configFile, git }) {
       if (recentErrs.length > 3) recentErrs.shift();
       lastError = '';
       const gz = Buffer.from(out.gzip.buffer, out.gzip.byteOffset, out.gzip.byteLength);
-      fs.promises.writeFile(`${savedFile}.tmp`, gz).then(() => fs.promises.rename(`${savedFile}.tmp`, savedFile)).catch(() => {});
+      // A failed save only costs the next start a cold scan, but say why (HOU-QUALITY-002).
+      fs.promises.writeFile(`${savedFile}.tmp`, gz).then(() => fs.promises.rename(`${savedFile}.tmp`, savedFile)).catch((e) => console.warn(`[projecthub] can't save ${savedFile}: ${e instanceof Error ? e.message : e}`));
       return cached;
     }).catch((err) => {
       touchedAll = true; // the changes it consumed went unseen
