@@ -40,6 +40,10 @@ test('shapeResult marks a result untrusted, redacts, and cuts an oversized one',
   assert.deepEqual(r.result.structuredContent, { v: '[REDACTED:secret:t]' });
   assert.deepEqual(r.result._meta['houston/untrusted-content'], { server: 'stub' });
   assert.equal(r.truncated, false);
+  // Each string is redacted as itself, so a value with a quote or backslash is found (HOU-SEC-013).
+  const odd = 'a"b\\c-secret-value';
+  const q = shapeResult({ content: [{ type: 'text', text: `got ${odd}` }] }, 'stub', (s) => s.split(odd).join('[R]'));
+  assert.equal(q.result.content[1].text, 'got [R]');
   const big = shapeResult({ content: [{ type: 'text', text: 'x'.repeat(MAX_RESULT * 2) }], structuredContent: { a: 1 } }, 'stub', (s) => s);
   assert.equal(big.truncated, true);
   assert.ok(JSON.stringify(big.result).length < MAX_RESULT + 4096);

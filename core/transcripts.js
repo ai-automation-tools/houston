@@ -16,8 +16,15 @@ export { redact };
 export const LOG_CAP = 5 * 1024 ** 3;
 export const SESSION_CAP = 100 * 1024 ** 2;
 // Text with no line end yet is held back, so a secret split across two chunks is redacted
-// whole. Past this much, it's written anyway.
+// whole. Past HOLD_MAX it's written up to a space at least HOLD_KEEP from its end, so a token
+// arriving at the end stays held whole (HOU-SEC-013).
 const HOLD_MAX = 16 * 1024;
+const HOLD_KEEP = 4 * 1024;
+/** @param {string} held @returns {number} where to cut text that has outgrown HOLD_MAX */
+export function holdCut(held) {
+  const at = held.lastIndexOf(' ', held.length - HOLD_KEEP);
+  return at > 0 ? at + 1 : held.length - HOLD_KEEP;
+}
 const OPERATOR_TAIL = 1024 * 1024;
 
 // The same one-line cell model as src/shared/output.js cleanOutput (the Core imports nothing
@@ -186,7 +193,7 @@ export function createTranscripts({ dir, audit, capBytes = LOG_CAP, sessionCapBy
           held += data;
           const end = held.lastIndexOf('\n');
           if (end >= 0) { put(plainLines(held.slice(0, end + 1))); held = held.slice(end + 1); }
-          if (held.length > HOLD_MAX) { put(plainLines(held)); held = ''; }
+          if (held.length > HOLD_MAX) { const cut = holdCut(held); put(plainLines(held.slice(0, cut))); held = held.slice(cut); }
         },
         /** @param {string} [why] how the session ended, as the last line */
         close(why) {

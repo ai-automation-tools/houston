@@ -28,8 +28,21 @@ export class VaultError extends Error {
 /** A secret's name: what `secret:<name>` grants and an MCP registration's env refer to. */
 export const NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 const MAX_VALUE = 16 * 1024;
-/** Shorter values aren't redacted from text: they'd match ordinary words. */
+/** Shorter values would match ordinary words, so they can't be redacted: `set` refuses them. */
 const MIN_REDACT = 8;
+
+/**
+ * The forms a value takes in text: as is, JSON-escaped, base64 (both alphabets, padded or not),
+ * hex and URL-encoded (HOU-SEC-013).
+ * ponytail: a value's base64 inside a longer base64 blob is a different string; only one encoded alone is found.
+ * @param {string} v
+ */
+export function variants(v) {
+  const b = Buffer.from(v, 'utf8');
+  const b64 = b.toString('base64');
+  const hex = b.toString('hex');
+  return [...new Set([v, JSON.stringify(v).slice(1, -1), b64, b64.replace(/=+$/, ''), b.toString('base64url'), hex, hex.toUpperCase(), encodeURIComponent(v)])];
+}
 
 /**
  * A line with the pieces of known secrets at its edges replaced: a secret's tail at its start, or
@@ -128,7 +141,7 @@ function entropyIn(dir) {
 export async function openVault({ db, dir, audit, sealer, now = () => new Date() }) {
   const key = entropyIn(dir);
   const box = sealer ?? (process.platform === 'win32' ? await dpapi(key) : aesGcm(key));
-  /** Opened values, for redaction; dropped on every change. @type {Map<string, string> | null} */
+  /** Opened values in all their forms, for redaction; dropped on every change. @type {{ forms: [string, string][], raw: [string, string][] } | null} */
   let known = null;
 
   /** @param {string} name @param {'set' | 'delete'} change @param {string} by */
@@ -164,6 +177,7 @@ export async function openVault({ db, dir, audit, sealer, now = () => new Date()
       if (typeof value !== 'string' || !value || value.length > MAX_VALUE || /[\0\r\n]/.test(value)) {
         throw new VaultError('bad_request', 'a secret value is one line of text, up to 16 KB');
       }
+      if (value.length < MIN_REDACT) throw new VaultError('bad_request', `a secret value is at least ${MIN_REDACT} characters: a shorter one looks like ordinary text, so it could not be kept out of logs`);
       const t = now().toISOString();
       db.prepare(`INSERT INTO secrets (name, blob, created_at, updated_at, profile_id) VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(name) DO UPDATE SET blob = excluded.blob, updated_at = excluded.updated_at`).run(n, box.seal(Buffer.from(value, 'utf8')), t, t, p);
@@ -204,21 +218,31 @@ export async function openVault({ db, dir, audit, sealer, now = () => new Date()
     },
 
     /**
-     * Replace every stored value in `text` with `[REDACTED:secret:<name>]`, longest first so
-     * one value inside another goes whole. Values under 8 characters are left alone. With edges, a
-     * piece of one at the text's start or end goes too (redactEdges): a transcript's line from a wrapped row.
+     * Replace every stored value in `text`, in any of its forms (variants), with
+     * `[REDACTED:secret:<name>]`, longest first so one value inside another goes whole. With edges,
+     * a piece of one at the text's start or end goes too (redactEdges): a transcript's line from a wrapped row.
      * @param {string} text @param {{ edges?: boolean }} [opts]
      */
     redact(text, { edges = false } = {}) {
       if (!known) {
-        known = new Map();
+        /** @type {[string, string][]} */
+        const forms = [];
+        /** @type {[string, string][]} */
+        const raw = [];
         for (const { name } of /** @type {any[]} */ (db.prepare('SELECT name FROM secrets').all())) {
-          try { const v = openOne(name); if (v && v.length >= MIN_REDACT) known.set(name, v); } catch { /* a value that won't open can't be in the text either */ }
+          let v;
+          try { v = openOne(name); } catch { continue; /* a value that won't open can't be in the text either */ }
+          // A value stored before set refused short ones stays unredacted.
+          if (!v || v.length < MIN_REDACT) continue;
+          const marker = `[REDACTED:secret:${name}]`;
+          raw.push([v, marker]);
+          for (const f of variants(v)) if (f.length >= MIN_REDACT) forms.push([f, marker]);
         }
+        known = { forms: forms.sort((a, b) => b[0].length - a[0].length), raw };
       }
       let out = text;
-      for (const [name, v] of [...known].sort((a, b) => b[1].length - a[1].length)) if (out.includes(v)) out = out.split(v).join(`[REDACTED:secret:${name}]`);
-      return edges ? redactEdges(out, [...known].map(([name, v]) => [v, `[REDACTED:secret:${name}]`])) : out;
+      for (const [f, marker] of known.forms) if (out.includes(f)) out = out.split(f).join(marker);
+      return edges ? redactEdges(out, known.raw) : out;
     },
   };
 }

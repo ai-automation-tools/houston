@@ -131,7 +131,8 @@ export function toolsHash(tools) {
  * @returns {{ result: any, bytes: number, truncated: boolean }}
  */
 export function shapeResult(result, server, redact) {
-  const r = /** @type {any} */ (JSON.parse(redact(JSON.stringify(isObject(result) ? result : { content: [] }))));
+  // Each string after parsing, not the JSON text: a value with a quote or backslash is escaped there (HOU-SEC-013).
+  const r = /** @type {any} */ (JSON.parse(JSON.stringify(isObject(result) ? result : { content: [] }), (_k, v) => (typeof v === 'string' ? redact(v) : v)));
   const content = Array.isArray(r.content) ? r.content : [];
   const bytes = JSON.stringify(r).length;
   let truncated = false;
