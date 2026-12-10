@@ -20,13 +20,15 @@ function repo(t, body) {
 
 test('no file is no policy; a deny list becomes deny grants, each permission, relative files under the workspace', (t) => {
   assert.equal(readRepoPolicy(repo(t, null)), null);
-  const ws = repo(t, { deny: ['net:pastebin.com:443', 'file:secrets/**', { resource: 'tool:github/*', permission: 'call' }] });
+  // A file pattern resolves under the workspace, a drive path: the Core is Windows only.
+  const WIN = process.platform === 'win32';
+  const ws = repo(t, { deny: ['net:pastebin.com:443', ...(WIN ? ['file:secrets/**'] : []), { resource: 'tool:github/*', permission: 'call' }] });
   const p = readRepoPolicy(ws);
   assert.match(p.hash, /^[0-9a-f]{64}$/);
   const fwd = ws.replaceAll('\\', '/');
   assert.deepEqual(p.denies.map((g) => [g.resource, g.permission, g.effect]), [
     ['net:pastebin.com:443', 'connect', 'deny'],
-    [`file:${fwd}/secrets/**`, 'read', 'deny'], [`file:${fwd}/secrets/**`, 'write', 'deny'], [`file:${fwd}/secrets/**`, 'list', 'deny'],
+    ...(WIN ? [[`file:${fwd}/secrets/**`, 'read', 'deny'], [`file:${fwd}/secrets/**`, 'write', 'deny'], [`file:${fwd}/secrets/**`, 'list', 'deny']] : []),
     ['tool:github/*', 'call', 'deny'],
   ]);
 });
