@@ -7,6 +7,7 @@ import { app, dialog, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { store } from './store.js';
+import { logError } from './applog.js';
 import { downloadName, zoneIdentifier } from '../shared/downloads.js';
 
 /** @type {(channel: string, ...args: unknown[]) => void} */
@@ -31,7 +32,8 @@ function markOfTheWeb(file, url) {
   try {
     fs.readFileSync(`${file}:Zone.Identifier`);
   } catch {
-    try { fs.writeFileSync(`${file}:Zone.Identifier`, zone); } catch { /* no alternate streams here */ }
+    // No alternate streams here (FAT32, exFAT): the file keeps no mark of the web, so say so in the log (HOU-QUALITY-002).
+    try { fs.writeFileSync(`${file}:Zone.Identifier`, zone); } catch (e) { logError('downloads', `saved without the mark of the web: ${path.basename(file)}: ${/** @type {Error} */ (e).message}`); }
   }
 }
 

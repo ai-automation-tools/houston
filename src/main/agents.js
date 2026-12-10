@@ -16,6 +16,7 @@ import { docPage, escapeHtml } from '../shared/docs.js';
 import { identitiesBody } from '../shared/identities.js';
 import { logFilter, sessionChoices, transcriptBody, transcriptIdFromUrl } from '../shared/logs.js';
 import { core } from './core.js';
+import { logError } from './applog.js';
 import { activeProfile } from './profile.js';
 
 /** Why a call to the Core failed, in words for the tab. @param {unknown} e */
@@ -166,12 +167,15 @@ export function createAgents({ terminals, send, workspace }) {
       onData: (d) => (tab ? tab.data(d) : early.push(d)),
       onEnd: (e) => { tab?.exit(e.exitCode, e.reason === 'detached' ? 'detached from the Core' : `session ended: ${e.reason}`); changed(); },
     });
-    const s = (await core.call('session.list')).find((/** @type {any} */ x) => x.id === session);
+    let s;
+    // The attached connection is closed if the follow-up fails, not leaked (HOU-QUALITY-002).
+    try { s = (await core.call('session.list')).find((/** @type {any} */ x) => x.id === session); } catch (e) { a.close(); throw e; }
     tab = terminals.adopt({
       write: (d) => a.write(d),
       resize: (cols, rows) => a.resize(rows, cols),
       // Closing the tab stops the session, like closing any other terminal.
-      kill: () => { a.close(); core.call('session.stop', { id: session }).catch(() => {}).finally(changed); },
+      // A stop that fails is logged, and the Agents tab, refreshed from the Core, still shows the session running (HOU-QUALITY-002).
+      kill: () => { a.close(); core.call('session.stop', { id: session }).catch((e) => logError('agents.stop', e)).finally(changed); },
       // The Core keeps paths with forward slashes; the tab shows the Windows spelling.
     }, { cwd: (s?.workspace ?? '').replaceAll('/', '\\'), ws: workspace().id, agent: label || s?.identity || 'agent', session });
     // The tab first, then what arrived while it was being made (the replayed tail, mostly).

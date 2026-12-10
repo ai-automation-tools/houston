@@ -834,7 +834,7 @@ async function createWindow() {
   };
   // The Core's gateway serves this server to sessions (core.js offerMcp); a Core that starts after the app is told at its next Connections check.
   let mcpOffered = false;
-  const offerMcp = () => { if (mcp && !mcpOffered) core.offerMcp(mcp).then((ok) => { mcpOffered = ok; }); };
+  const offerMcp = () => { if (mcp && !mcpOffered) core.offerMcp(mcp, (e) => logError('core.offerMcp', e)).then((ok) => { mcpOffered = ok; }); };
   const callLog = mcpLog(send);
   handle('mcp:log', () => callLog.entries);
   handle('activity:list', () => activityRows(activity.list));
