@@ -65,7 +65,7 @@ export function chatRow(config) {
 
 /**
  * The harness's Core and the containment rung its sessions run on.
- * @param {{ pid: number, containment: string, sessions: number } | { error: string, code?: string } | null} status null off Windows
+ * @param {{ pid: number, containment: string, sessions: number, check?: { ok: boolean, tier?: string, error?: string } } | { error: string, code?: string } | null} status null off Windows
  * @returns {Connection}
  */
 export function coreRow(status) {
@@ -83,7 +83,11 @@ export function coreRow(status) {
     return { ...base, state: 'bad', detail: status.code ? `${status.code}: ${status.error}` : status.error, fix: 'Retry. If it still fails, read core.log in the Core\'s data folder (%LOCALAPPDATA%\\houston-core).' };
   }
   const n = status.sessions;
-  return { ...base, state: 'ok', detail: `Running · containment: ${status.containment} · ${n} session${n === 1 ? '' : 's'} · pid ${status.pid}` };
+  // The Core runs, but Windows can't give it a container: every session.start would fail (HOU-DOCS-007).
+  if (status.check && !status.check.ok) {
+    return { ...base, state: 'bad', detail: `Running, but containers are unavailable: ${status.check.error}`, fix: 'Agent sessions need Windows 11 with Execution Containers. See Setup › System requirements in the docs.' };
+  }
+  return { ...base, state: 'ok', detail: `Running · containment: ${status.containment}${status.check?.tier ? ` (${status.check.tier})` : ''} · ${n} session${n === 1 ? '' : 's'} · pid ${status.pid}` };
 }
 
 /**

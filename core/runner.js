@@ -138,6 +138,22 @@ export const MAX_DEPTH = 2;
 /** The containment rung this runner starts sessions on, and the only one: no fallback rung (ADR-004, amended 2026-11-22). */
 export const CONTAINMENT = 'container';
 
+/**
+ * Can this machine run a container? The SDK's probe asks Windows without making one, so the
+ * Core can say so at status time instead of at the first session.start (HOU-DOCS-007).
+ * @param {() => Promise<{ probe: () => { tier?: string, error?: string } }>} [load]
+ * @returns {Promise<{ ok: true, tier: string } | { ok: false, error: string }>}
+ */
+export async function containmentCheck(load = () => import('@microsoft/mxc-sdk/v1')) {
+  if (process.platform !== 'win32') return { ok: false, error: 'Windows only' };
+  try {
+    const out = (await load()).probe();
+    return out.tier ? { ok: true, tier: out.tier } : { ok: false, error: out.error ?? 'no container tier on this machine' };
+  } catch (e) {
+    return { ok: false, error: /** @type {Error} */ (e).message };
+  }
+}
+
 /** @param {RunnerOptions} opts */
 export function createRunner({
   db, audit, coreDir, tempRoot, agentsRoot, home = os.homedir(), sdk, now = () => new Date(), isFile, approvals, gateway, skills, hostPty = spawnHostPty,

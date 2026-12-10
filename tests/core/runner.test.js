@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { openAudit } from '../../core/audit.js';
 import { migrate, openDb } from '../../core/db.js';
 import { createApprovals } from '../../core/approvals.js';
-import { RunnerError, compileGrants, containerName, createRunner, listBrokers, markInterrupted } from '../../core/runner.js';
+import { RunnerError, compileGrants, containerName, containmentCheck, createRunner, listBrokers, markInterrupted } from '../../core/runner.js';
 
 const WIN = process.platform === 'win32';
 // Workspaces can't sit in the user profile (launch.js refuses them), and the system temp folder
@@ -504,4 +504,10 @@ test('a broad-access (unconfined) identity runs on the host, not in a container,
   s.sdk.calls[0].term.exit(0);
   assert.deepEqual(await session.done, { reason: 'exit 0', exitCode: 0 });
   assert.equal(s.events().at(-1).identity.containment, 'unconfined');
+});
+
+test('containmentCheck: the SDK probe\'s tier, or why there is none (HOU-DOCS-007)', { skip: !WIN && 'the Core is Windows only' }, async () => {
+  assert.deepEqual(await containmentCheck(async () => ({ probe: () => ({ tier: 'base-container' }) })), { ok: true, tier: 'base-container' });
+  assert.deepEqual(await containmentCheck(async () => ({ probe: () => ({ error: 'no PSEC' }) })), { ok: false, error: 'no PSEC' });
+  assert.deepEqual(await containmentCheck(async () => ({ probe: () => { throw new Error('boom'); } })), { ok: false, error: 'boom' });
 });

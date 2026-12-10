@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/ai-automation-tools/houston/blob/main/SECURITY.md
+    about: Don't open a public issue. SECURITY.md gives the private route.
+  - name: Docs
+    url: https://houston.ai-automation-tools.dev/docs/
+    about: Setup, the first contained agent, and troubleshooting by symptom.

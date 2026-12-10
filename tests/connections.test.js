@@ -53,6 +53,11 @@ test('MCP server: its address, or that it never started', () => {
 test('Houston Core: running with its containment rung and sessions, not running with how to start it, or failing', () => {
   assert.deepEqual(coreRow({ pid: 41, containment: 'container', sessions: 1 }), { id: 'core', name: 'Houston Core', state: 'ok', detail: 'Running · containment: container · 1 session · pid 41' });
   assert.match(coreRow({ pid: 41, containment: 'container', sessions: 0 }).detail, /0 sessions/);
+  assert.match(coreRow({ pid: 41, containment: 'container', sessions: 0, check: { ok: true, tier: 'base-container' } }).detail, /container \(base-container\)/);
+  // Running, but Windows gives it no container: say so before the first start fails (HOU-DOCS-007).
+  const noBox = coreRow({ pid: 41, containment: 'container', sessions: 0, check: { ok: false, error: 'BaseContainer API not present' } });
+  assert.deepEqual([noBox.state, noBox.detail], ['bad', 'Running, but containers are unavailable: BaseContainer API not present']);
+  assert.match(noBox.fix ?? '', /System requirements/);
   for (const code of ['ENOENT', 'ECONNREFUSED']) {
     const off = coreRow({ error: 'gone', code });
     assert.equal(off.state, 'off');
