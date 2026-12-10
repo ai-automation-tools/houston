@@ -47,3 +47,22 @@ jobs:
       # package.json override. See docs/decisions/adr-001-electron-shell.md.
       # The whole graph: Electron is a devDependency but it's the runtime that ships.
       - run: npm audit
+
+  # D-05 (audit 2026-12-09): an outside contributor signs off every commit under the
+  # Developer Certificate of Origin (https://developercertificate.org), with `git commit -s`.
+  # Pull requests from the owner, org members, collaborators and bots are exempt.
+  dco:
+    if: >-
+      github.event_name == 'pull_request' &&
+      !contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) &&
+      github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Every commit is signed off by its author
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/check-dco.sh "$BASE" "$HEAD"

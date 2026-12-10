@@ -15,6 +15,8 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
+- **Outside contributions are signed off under the DCO** (2026-12-10). *Audit 2026-12-09, D-05.* The licence stays GPL-3.0-or-later. CI's new `dco` job runs `scripts/check-dco.sh` on a pull request from anyone outside the org and fails it when a commit lacks `Signed-off-by:` with its author's name and email. The owner's, members' and bots' pull requests are exempt. The site's Contributing page says how to sign off.
+
 - **Only supported Chrome extensions install or load** (2026-12-10). *Audit 2026-12-09, D-02.* `src/shared/extensionlist.js` lists them: LastPass and Rakuten. The Web Store refuses to install any other, and one already installed isn't loaded at start (it stays on disk; `logs/extensions.log` says so). Extensions in the menu bar shows the list. AdBlock is left off: it needs `declarativeNetRequest`, which Houston lacks, and Houston's own blocker covers ads and trackers.
 
 - **`command:` grants are enforced when a session starts** (2026-12-10). *Audit 2026-12-09, D-09.* The Core checks the command a session starts against the identity's command grants: a matching deny refuses the start, and an identity with any allow (or ask) command grant may start only a command one of them covers. An ask counts as yes when you start the session yourself and no when it runs unattended. An identity with no command grants starts any command, as before. What an agent runs inside its session is still out of the Core's sight, so `grant.add` and the Identity Center now say a command grant covers only the command a session starts.

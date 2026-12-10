@@ -90,7 +90,7 @@ installed Electron is the lockfile's (`npm run smoke` warns when it isn't).
 - **Logic goes in `src/shared/`, with a test.** Main and renderer code stays thin enough to be covered by the smoke run.
 - **Keyboard.** Ctrl+L and Ctrl+R belong to PowerShell when the terminal has focus. Don't add them to the app menu. Everything else a browser expects (Ctrl+T/W/F, Ctrl+Tab, Ctrl+1 to 9, zoom) is in the menu. A focused terminal keeps every Ctrl+letter key but Ctrl+K and Ctrl+T (owner's call 2026-12-03); the menu shortcuts it lets through, Stop All's included, are `appKey()` in `src/shared/menu.js`.
 - **Docs move with code.** Update `README.md`, `src/README.md`, `docs/` and this file when a change makes them untrue, and the user docs on the site too ([Docs site](#docs-site) below). Keep the root README short: one-line descriptions, commands and tables; detail goes in the site's docs. Every ticked roadmap item gets a `docs/CHANGELOG.md` line in the same commit, tagged with its phase in italics.
-- **Commits:** plain imperative sentences, no Conventional Commit prefixes.
+- **Commits:** plain imperative sentences, no Conventional Commit prefixes. An outside contributor signs off each one under the DCO (`git commit -s`); CI's `dco` job checks their pull requests (`scripts/check-dco.sh`), and the owner's, members' and bots' are exempt.
 - **Licence:** GPL-3.0-or-later. A new runtime dependency must have a GPL-3.0-compatible licence (MIT, BSD, Apache-2.0, LGPL, GPL); say which in the PR body.
 - **Never commit** `.env*`, `node_modules/`, `.smoke/`, or any absolute local path (a user profile or workspace drive path). The repo was public and is meant to be again, so treat anything committed as published.
 
