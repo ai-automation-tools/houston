@@ -398,7 +398,7 @@ From the comprehensive review; decisions in [OPEN-QUESTIONS.md](OPEN-QUESTIONS.m
 - [x] `command:` grants enforced against the command a session starts (D-09): a matching deny refuses the start, and allow grants make a list — 2026-12-10, runner tests
 - [ ] Command grants inside a Claude Code session: a `PreToolUse` hook in its Core-managed home that asks the Core before a Bash command. Best effort, since the agent runs it; say so where it shows (D-09)
 - [x] Supported Chrome extensions only: a list of extension ids in the repo (`src/shared/extensionlist.js`); the Web Store install and the load at start refuse the rest, and the Extensions menu shows the list (D-02) — 2026-12-10
-- [x] DCO sign-off: the site's Contributing page says so, and CI's `dco` job fails an outside contributor's pull request with a commit not signed off; the owner's, members' and bots' are exempt (D-05) — 2026-12-10
+- [x] DCO sign-off: the site's Contributing page says so, and CI's `dco` job fails a pull request from a fork with a commit not signed off; branches in this repo and bots are exempt (D-05) — 2026-12-10
 - [ ] Approval cards show every argument, and "Allow for this session" covers only identical arguments (HOU-SEC-003)
 - [ ] Stop All works when the Core is busy: a way to end every container that doesn't wait on its event loop (HOU-SEC-005)
 - [ ] "Your first contained agent (10 minutes)" guide, and troubleshooting by symptom (HOU-DOCS-008)

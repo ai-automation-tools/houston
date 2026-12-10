@@ -50,11 +50,13 @@ jobs:
 
   # D-05 (audit 2026-12-09): an outside contributor signs off every commit under the
   # Developer Certificate of Origin (https://developercertificate.org), with `git commit -s`.
-  # Pull requests from the owner, org members, collaborators and bots are exempt.
+  # A pull request from a branch in this repo (anyone who can push: the owner, members, the
+  # routines) or from a bot is exempt. Not author_association: Actions reports a private org
+  # member as CONTRIBUTOR.
   dco:
     if: >-
       github.event_name == 'pull_request' &&
-      !contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
       github.event.pull_request.user.type != 'Bot'
     runs-on: ubuntu-latest
     steps:
