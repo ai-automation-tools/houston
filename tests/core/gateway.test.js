@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ARGS_SHOWN_MAX, createApprovals } from '../../core/approvals.js';
+import { importPlan } from '../../core/mcp-import.js';
 import { openAudit } from '../../core/audit.js';
 import { migrate, openDb } from '../../core/db.js';
 import { createMemory } from '../../core/memory.js';
@@ -562,4 +563,23 @@ test('a tool grant removed while a session runs refuses its next call, and one a
   const fresh = await session('local:dev');
   assert.equal((await fresh.rpc('tools/call', { name: 'stub.big', arguments: { bytes: 1 } })).body.result.isError, undefined, 'a new session has it');
   void gateway;
+});
+
+test('mcp.import turns a client config into registrations with every value a secret reference, and skips what it can\'t run (HOU-AIMCP-009)', () => {
+  const plan = importPlan({ mcpServers: {
+    GitHub: { command: 'C:\\tools\\gh-mcp.exe', args: ['stdio', '--read only'], env: { GITHUB_TOKEN: 'ghp_never_shown', LOG_LEVEL: 'debug' } },
+    fs: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem'] },
+    local: { type: 'http', url: 'http://127.0.0.1:4100/mcp', headers: { Authorization: 'Bearer abc', 'X-Team': 'red' } },
+    remote: { type: 'http', url: 'https://mcp.example.com/mcp' },
+    old: { type: 'sse', url: 'http://127.0.0.1:9/sse' },
+  } });
+  const by = Object.fromEntries(plan.map((x) => [x.name, x]));
+  assert.deepEqual(by.github.spec, { name: 'github', transport: 'container', command: 'C:\\tools\\gh-mcp.exe stdio "--read only"', env: { GITHUB_TOKEN: 'secret:github-github_token', LOG_LEVEL: 'secret:github-log_level' }, pathDirs: ['C:\\tools'] });
+  assert.ok(!JSON.stringify(plan).includes('ghp_never_shown') && !JSON.stringify(plan).includes('abc'), 'no value is carried');
+  assert.deepEqual(by.fs.spec?.pathDirs, [], 'npx: its folder is the operator\'s to add');
+  assert.deepEqual(by.local.spec, { name: 'local', transport: 'http', url: 'http://127.0.0.1:4100/mcp', env: { Authorization: 'Bearer secret:local-authorization', 'X-Team': 'secret:local-x-team' } });
+  assert.match(by.remote.skip ?? '', /not on loopback/);
+  assert.match(by.old.skip ?? '', /SSE/);
+  assert.deepEqual(importPlan({ mcpServers: { a: { command: 'x' }, b: { command: 'y' } } }, ['b']).map((x) => x.name), ['b']);
+  assert.throws(() => importPlan({}), /no mcpServers/);
 });
