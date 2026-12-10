@@ -49,6 +49,7 @@ import { feed, homeInfo } from './feed.js';
 import { controls, settingsBody } from '../shared/scopes.js';
 import { PANE_ROWS, prefChange, terminalStart } from '../shared/prefs.js';
 import { bundleName, coreHealthRows, diagnosticsBundle, healthBody } from '../shared/health.js';
+import { projectsBody, projectsData } from '../shared/projects.js';
 import { tailLines } from '../../core/health.js';
 import { appSecretValues } from './env.js';
 import { watchApprovals } from './approvals.js';
@@ -335,6 +336,8 @@ function buildMenu(extensions = [{ label: 'Loading…', enabled: false }]) {
         item('Terminal', 'CmdOrCtrl+`', 'toggle-terminal'),
         item('Chat', 'CmdOrCtrl+Shift+L', 'toggle-chat'),
         { type: 'separator' },
+        item('Projects', undefined, 'projects'),
+        { type: 'separator' },
         item('Reload Page', 'F5', 'reload'),
         { type: 'separator' },
         item('Zoom In', 'CmdOrCtrl+=', 'zoom-in'),
@@ -456,6 +459,7 @@ async function createWindow() {
     settings: { title: 'Settings', render: () => settingsPage() },
     health: { title: 'Health', render: async () => docPage({ title: 'Health', trail: 'Houston › Health', body: healthBody(await healthSnapshot(), escapeHtml, { home: os.homedir(), secrets: appSecretValues() }) }) },
     identities: { title: 'Identity Center', render: () => identitiesPage() },
+    projects: { title: 'Projects', render: async () => docPage({ title: 'Projects', trail: 'Houston › Projects', body: projectsBody(projectsData(await hub.overview()), escapeHtml, Date.now()) }) },
   });
   // Hub rescans on its own; reload the tree and drop the doc index when it says so.
   stopEvents = subscribeHubEvents(() => {

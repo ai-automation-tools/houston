@@ -68,6 +68,7 @@ An agent (Claude Code, or Claude in the sidebar) can drive it, and runs nothing 
 | **🛡 Agents** | The harness's agent identities: start one (Claude Code, Codex or a plain shell) in a contained terminal tab, open or stop its sessions |
 | **⚙️ Settings** | Every control with its scope (global, profile, workspace, session), what it's set to and where to change it |
 | **🩺 Health** | Every check in one page (the Core's audit chain and storage too), and a diagnostics bundle saved on this machine with your user folder and keys scrubbed |
+| **🗂️ Projects** | Project Hub's overview: repos with their branch, state, last commit and roadmap progress, each agent CLI's skills, commands, sub-agents, hooks and MCP servers, READMEs and live sites |
 | **🔌 Connections** | The harness's Core, Hub, Cronsole, shells, chat and MCP: working or not, and what to set |
 
 The full tour is in [Features](https://houston.ai-automation-tools.dev/docs/features.html), with a page for each part of the window and each sidebar tab.

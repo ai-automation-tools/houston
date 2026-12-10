@@ -15,6 +15,8 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
+- **Projects page** (2026-12-09). *Milestone E.* **View › Projects** (or **Projects** in the palette) opens `acc://projects/`, Project Hub's overview from its last scan: each repo with its group, branch, state, last commit, roadmap progress and README; each agent CLI's config folder with its skills, commands, sub-agents, hooks, MCP servers and plugins; the READMEs, a project's live sites and drafts. A name opens as a document page in the same tab. The page only shows and runs no scripts. `src/shared/projects.js`, tested; `npm run smoke` opens it and follows a README link.
+
 - **Rename a terminal tab; terminal output in batches** (2026-12-09). *Daily use, round 2.* Double-click a terminal tab's title, or right-click it and pick **Rename…**, to give it a name of your own; it stays when the shell changes its title, and **Use the shell's title** (or an empty name) goes back. Terminal output now reaches the window in batches, one message every few milliseconds instead of one per chunk, so a noisy build no longer floods the window with messages; nothing is lost or reordered, and a terminal's last output still arrives before its exit.
 
 - **Cron list timing measured** (2026-12-09). *UI/UX audit.* `npm run smoke -- --live` notes how long the Cron tab takes to show its rows and each filter keystroke to redraw, as `notes.cronTiming` in `.smoke/summary.json`. Over 500 real tasks the slowest keystroke took 34 ms, under the 100 ms that would have called for paging the list, so the list stays as it is.

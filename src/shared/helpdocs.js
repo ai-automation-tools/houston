@@ -23,6 +23,7 @@ export const DOC_TOPICS = /** @type {const} */ ({
   chat: ['chat.html', 'Chat'],
   health: ['health.html', 'Health'],
   connections: ['connections.html', 'Connections'],
+  projects: ['projects.html', 'Projects'],
   files: ['files.html', 'Files'],
   bookmarks: ['bookmarks.html', 'Bookmarks'],
   recent: ['recent.html', 'Recent'],

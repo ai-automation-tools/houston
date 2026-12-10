@@ -4,7 +4,8 @@
 // (scripts/demo.js), never by the app.
 
 import { toUrl } from '../shared/url.js';
-import { docIdFromUrl, isDocUrl } from '../shared/docs.js';
+import { docIdFromUrl, escapeHtml, isDocUrl } from '../shared/docs.js';
+import { PROJECTS_URL, projectsBody, projectsData } from '../shared/projects.js';
 import { pushRecent } from '../shared/recent.js';
 import { applyOp, storeFrom } from '../shared/bookmarks.js';
 import { mergeNews, parseNews } from '../shared/news.js';
@@ -66,6 +67,21 @@ const BOOKMARKS = [
     ] },
   ] },
 ];
+
+/** The Projects page's part of a scan (acc://projects/): made up, over TREE. */
+const OVERVIEW = {
+  tree: TREE,
+  stats: [{ label: 'repos', value: 3 }, { label: 'cli runtimes', value: 1, note: '1 user' }, { label: 'skills', value: 1 }, { label: 'uncommitted', value: 1 }],
+  repos: [
+    { id: 'ai-command-center', name: 'houston', group: 'Projects', branch: 'main', state: 'clean', commit: 'Add the Projects page', ago: '2 hours ago', roadmap: { open: 12, done: 188 } },
+    { id: 'acme-api', name: 'acme-api', group: 'Projects', branch: 'feature/rate-limit', state: 'dirty', commit: 'Limit requests per key', ago: '20 minutes ago', roadmap: null },
+    { id: 'docs-site', name: 'docs-site', group: 'Projects', branch: 'main', state: 'behind', commit: 'Fix a broken link', ago: '3 days ago', roadmap: null },
+  ],
+  runtimes: [{ id: '~/.claude', name: '.claude', scope: 'user', counts: { skill: 1, command: 0, agent: 0, hook: 0 }, mcp: 2, plugins: 0 }],
+  rootDocs: [{ id: 'acme-api/README.md', name: 'README.md', where: 'acme-api' }],
+  liveSites: [{ app: 'docs-site', url: 'docs.example.com', status: 'live', stack: 'static', project: 'Projects' }],
+  drafts: [],
+};
 
 const FAVORITES = [{ name: 'Favorites', children: [{ name: 'GitHub', url: 'https://github.com/' }] }];
 
@@ -211,6 +227,7 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
     if (url.startsWith('acc://settings/')) return 'Settings';
     if (url.startsWith('acc://identities/')) return 'Identity Center';
     if (url.startsWith('acc://health/')) return 'Health';
+    if (url.startsWith('acc://projects/')) return 'Projects';
     if (url.startsWith('acc://transcript/')) return 'Transcript';
     try { return new URL(url).hostname || url; } catch { return url; }
   };
@@ -687,7 +704,9 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
     extensions: { list: async () => [] },
     onShortcut: listen('shortcut'),
     /** Not in the app's API: the body of a page the demo draws itself (Settings, a transcript), or null. */
-    demoPage: (/** @type {string} */ url) => harness.page(url),
+    demoPage: (/** @type {string} */ url) => (url === PROJECTS_URL
+      ? projectsBody(projectsData({ ...OVERVIEW, scannedAt: new Date(now() - 4 * 60_000).toISOString() }), escapeHtml, now())
+      : harness.page(url)),
   };
   return api;
 }
