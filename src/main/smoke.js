@@ -186,14 +186,18 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       const results = document.querySelectorAll('#panel-search .row').length;
       const groups = [...document.querySelectorAll('#panel-search .group-title')].map((g) => g.textContent);
       const terminals = document.querySelectorAll('.term-tab').length;
+      const tree = document.querySelector('#panel-files [role=tree]');
+      const items = [...(tree?.querySelectorAll('[role=treeitem]') ?? [])];
+      const treeInfo = { label: tree?.getAttribute('aria-label') ?? null, items: items.length, levels: [...new Set(items.map((i) => i.getAttribute('aria-level')))], expanded: items.filter((i) => i.hasAttribute('aria-expanded')).map((i) => i.getAttribute('aria-expanded')), tabStops: items.filter((i) => i.tabIndex === 0).length };
       const live = ['toasts', 'sr-status', 'sr-alert'].filter((id) => document.getElementById(id)?.matches('[role=status],[role=alert],[aria-live]'));
       const noisy = ['mcp-list', 'panel-dev', 'panel-agents', 'logs-list', 'panel-integrations'].filter((id) => document.getElementById(id)?.hasAttribute('aria-live'));
-      return { expandedRows: expanded, searchResults: results, groups, terminals, hubDot: document.getElementById('hub-status').className, live, noisy };
+      return { expandedRows: expanded, searchResults: results, groups, terminals, hubDot: document.getElementById('hub-status').className, live, noisy, tree: treeInfo };
     })()`);
     console.log(`[smoke] shell checks=${JSON.stringify(checks)}`);
     check('a terminal opened at start', checks.terminals >= 1, checks);
     check('Hub: the Files tree loads and expands', checks.expandedRows > 1 && /ok/.test(checks.hubDot), checks);
     check('Hub: the search box finds README files', checks.searchResults > 0, checks);
+    check('Files is a tree: treeitems with levels and open state, one Tab stop (HOU-UX-006)', checks.tree.label === 'Files' && checks.tree.items > 1 && checks.tree.levels.includes('2') && checks.tree.expanded.includes('true') && checks.tree.tabStops === 1, checks.tree);
     check('the status and alert regions are there from load, and no list is a live region (HOU-UX-007)', checks.live.length === 3 && !checks.noisy.length, { live: checks.live, noisy: checks.noisy });
     fs.mkdirSync(dir, { recursive: true });
     await shot('tab.png', tab.view.webContents);
@@ -1111,7 +1115,9 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           document.querySelector('.side-tabs [data-panel="agents"]').click();
           for (let i = 0; i < 50 && !document.querySelector('#agents-list .dev-server'); i++) await pause(100);
           const row = document.querySelector('#agents-list .dev-server');
-          const before = { name: row?.querySelector('.name').textContent, sub: row?.querySelector('.sub').textContent, buttons: [...(row?.querySelectorAll('.acts button') ?? [])].map((b) => b.textContent) };
+          const before = { name: row?.querySelector('.name').textContent, sub: row?.querySelector('.sub').textContent, buttons: [...(row?.querySelectorAll('.acts button') ?? [])].map((b) => b.textContent),
+            // Without hover or focus, Start is in view and the rest wait (HOU-UX-006).
+            shown: [...(row?.querySelectorAll('.acts button') ?? [])].filter((b) => b.offsetParent).map((b) => b.textContent) };
           [...(row?.querySelectorAll('.acts button') ?? [])].find((b) => b.textContent === 'Start')?.click();
           let tab = null;
           for (let i = 0; i < 150 && !(tab = document.querySelector('.term-tab.agent.active')); i++) await pause(200);
@@ -1438,7 +1444,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       }
       console.log(`[smoke] agents=${JSON.stringify(agentRun)}`);
       check('the Agents tab starts a contained shell for an identity in the workspace folder, types into it, and Stop ends it',
-        Boolean(agentRun?.before?.name === 'Smoke shell' && agentRun.before.buttons.includes('Start') && /Smoke shell/.test(agentRun.tab ?? '')
+        Boolean(agentRun?.before?.name === 'Smoke shell' && agentRun.before.buttons.includes('Start') && agentRun.before.shown?.join() === 'Start' && /Smoke shell/.test(agentRun.tab ?? '')
           && agentRun.prompt && agentRun.wrote === 'agent-smoke-ok' && agentRun.cwd?.toLowerCase() === ws.toLowerCase()
           && agentRun.after?.sessions === 0 && agentRun.after.exited && agentRun.ended?.includes('stopped')), agentRun);
       check('the approval bar shows the exact request, identity and workspace; Deny refuses it, Allow for this session lets the same request through again without asking',

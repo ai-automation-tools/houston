@@ -296,6 +296,7 @@ export class Sidebar {
     const list = document.createElement('div');
     for (const node of orderDots(nodes, this.dotsFirst)) list.append(this.fileRow(node, 0));
     this.el.files.append(list);
+    rovingTree(list, 'Files');
   }
 
   /** @param {boolean} [fresh] */
@@ -320,15 +321,18 @@ export class Sidebar {
   }
 
   /**
-   * One tree row, lazily expanding its children on first open.
+   * One tree row, lazily expanding its children on first open. In the Files tree it's a
+   * treeitem with its level and open state (HOU-UX-006); in search results, a button.
    * @param {HubNode} node
    * @param {number} depth
+   * @param {{ tree?: boolean }} [opts]
    */
-  fileRow(node, depth) {
+  fileRow(node, depth, { tree = true } = {}) {
     const wrap = document.createElement('div');
     const row = document.createElement('div');
     row.className = 'row';
-    row.tabIndex = 0;
+    row.tabIndex = tree ? -1 : 0;
+    if (tree) { row.setAttribute('role', 'treeitem'); row.setAttribute('aria-level', String(depth + 1)); } else row.setAttribute('role', 'button');
     row.style.paddingLeft = `${8 + depth * 14}px`;
     row.title = node.desc ? `${node.name}\n${node.desc}` : node.name;
     const container = isContainer(node) && (node.children?.length ?? 0) > 0;
@@ -336,6 +340,7 @@ export class Sidebar {
     q(row, '.icon').textContent = ICONS[/** @type {keyof typeof ICONS} */ (node.kind)] || (isContainer(node) ? '📁' : '📄');
     q(row, '.name').textContent = node.name;
     this.addFileActions(q(row, '.acts'), node);
+    if (tree && container) row.setAttribute('aria-expanded', 'false');
     wrap.append(row);
 
     /** @type {HTMLElement | null} */
@@ -344,12 +349,14 @@ export class Sidebar {
       if (!container) return;
       if (!kids) {
         kids = document.createElement('div');
-        for (const c of orderDots(node.children || [], this.dotsFirst)) kids.append(this.fileRow(c, depth + 1));
+        if (tree) kids.setAttribute('role', 'group');
+        for (const c of orderDots(node.children || [], this.dotsFirst)) kids.append(this.fileRow(c, depth + 1, { tree }));
         wrap.append(kids);
       } else {
         kids.hidden = !kids.hidden;
       }
       q(row, '.caret').textContent = kids.hidden ? '▸' : '▾';
+      if (tree) row.setAttribute('aria-expanded', String(!kids.hidden));
     };
     row.addEventListener('click', (e) => {
       if (/** @type {HTMLElement} */ (e.target).closest('.acts')) return;
@@ -365,7 +372,8 @@ export class Sidebar {
       if (picked) this.fileAction(node, /** @type {FileAction} */ (picked));
     });
     row.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') row.click();
+      if (e.target !== row) return;
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); }
       if (e.key === 'ArrowRight' && container && (!kids || kids.hidden)) toggle();
       if (e.key === 'ArrowLeft' && kids && !kids.hidden) toggle();
       if (e.key === 'ArrowDown') /** @type {HTMLElement | null} */ (nextRow(row, 1))?.focus();
@@ -626,6 +634,7 @@ export class Sidebar {
     const tree = this.el.bookmarkTree;
     this.bookmarkIndex = flattenBookmarks(c.items);
     tree.replaceChildren(...placesIn(c.items, c.id, '').map((x) => this.markRow(x.node, 0, x.place)));
+    rovingTree(tree, 'Bookmarks');
     if (!c.items.length) tree.append(note("Nothing here yet. ☆ in the address bar adds the page you're on, ⋯ above makes a folder or another collection, and a browser's bookmarks can be copied in from the dropdown."));
   }
 
@@ -639,11 +648,14 @@ export class Sidebar {
     const wrap = document.createElement('div');
     const row = document.createElement('div');
     row.className = 'row';
-    row.tabIndex = 0;
+    row.tabIndex = -1;
+    row.setAttribute('role', 'treeitem');
+    row.setAttribute('aria-level', String(depth + 1));
     row.dataset.id = n.id;
     row.style.paddingLeft = `${8 + depth * 14}px`;
     const folder = 'children' in n;
     const open = folder && this.openFolders.has(n.id);
+    if (folder) row.setAttribute('aria-expanded', String(open));
     row.innerHTML = `<span class="caret">${folder ? (open ? '▾' : '▸') : ''}</span><span class="icon">${folder ? '📁' : '🔖'}</span><span class="name"></span>`;
     q(row, '.name').textContent = n.name;
     row.title = 'url' in n ? `${n.name}\n${n.url}` : n.name;
@@ -653,6 +665,7 @@ export class Sidebar {
     const rename = () => editInPlace(q(row, '.name'), n.name, (v) => this.marks.do({ op: 'rename', id: n.id, name: v }));
     if ('children' in n) {
       const kids = document.createElement('div');
+      kids.setAttribute('role', 'group');
       kids.hidden = !open;
       if (open) kids.append(...placesIn(n.children, place.collection, n.id).map((x) => this.markRow(x.node, depth + 1, x.place)));
       wrap.append(kids);
@@ -669,7 +682,7 @@ export class Sidebar {
     row.addEventListener('contextmenu', (e) => this.markMenu(e, n, place, row));
     row.addEventListener('keydown', (e) => {
       if (e.target !== row) return;
-      if (e.key === 'Enter') row.click();
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); }
       if (e.key === 'F2') rename();
       if (e.key === 'Delete') this.deleteMark(n, place);
     });
@@ -810,7 +823,7 @@ export class Sidebar {
       row.addEventListener('auxclick', (e) => { if (e.button === 1) this.openUrl(/** @type {string} */ (n.url), { background: true }); });
       row.addEventListener('contextmenu', (e) => this.linkMenu(e, /** @type {string} */ (n.url), n));
     }
-    row.addEventListener('keydown', (e) => { if (e.key === 'Enter') row.click(); });
+    row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
     return wrap;
   }
 
@@ -844,7 +857,7 @@ export class Sidebar {
         row.title = [item.title, item.source, item.url, item.at && new Date(item.at).toLocaleString()].filter(Boolean).join('\n');
         row.addEventListener('click', (e) => this.openUrl(item.url, { background: e.ctrlKey }));
         row.addEventListener('auxclick', (e) => { if (e.button === 1) this.openUrl(item.url, { background: true }); });
-        row.addEventListener('keydown', (e) => { if (e.key === 'Enter') row.click(); });
+        row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
         host.append(row);
       }
     } catch (err) {
@@ -985,7 +998,7 @@ export class Sidebar {
       if (picked === 'open') row.click();
       if (picked === 'copy') copy(r.target);
     });
-    row.addEventListener('keydown', (e) => { if (e.key === 'Enter') row.click(); });
+    row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
     return row;
   }
 
@@ -1007,7 +1020,7 @@ export class Sidebar {
         const run = w.run;
         if (run !== null) {
           row.addEventListener('click', () => this.openUrl(runLogUrl(run)));
-          row.addEventListener('keydown', (e) => { if (e.key === 'Enter') row.click(); });
+          row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
         }
         host.append(row);
       }
@@ -1061,7 +1074,7 @@ export class Sidebar {
       r.match && `Output: ${r.match}`,
     ].filter(Boolean).join('\n');
     row.addEventListener('click', () => this.openUrl(runLogUrl(r.run)));
-    row.addEventListener('keydown', (e) => { if (e.key === 'Enter') row.click(); });
+    row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
     return row;
   }
 
@@ -1116,7 +1129,7 @@ export class Sidebar {
           const open = diffAreas(f).includes(area) || f.kind === 'conflict';
           if (open) {
             row.addEventListener('click', () => this.openUrl(gitUrl(f.path, area)));
-            row.addEventListener('keydown', (e) => { if (e.key === 'Enter') row.click(); });
+            row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
           }
           host.append(row);
         }
@@ -1203,7 +1216,7 @@ export class Sidebar {
       else if (s.state === 'ready' && s.url) this.openUrl(s.url);
       else this.openUrl(devUrl(s.id));
     });
-    row.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === row) row.click(); });
+    row.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === row) { e.preventDefault(); row.click(); } });
     return row;
   }
 
@@ -1247,6 +1260,7 @@ export class Sidebar {
       if (r.canStart && info.folder) {
         const b = document.createElement('button');
         b.textContent = 'Start';
+        b.className = 'primary';
         b.title = startTitle(r, info.folder);
         b.addEventListener('click', () => { b.disabled = true; open(this.api.agents.start(r.id)).finally(() => { b.disabled = false; }); });
         q(row, '.acts').append(b);
@@ -1261,22 +1275,14 @@ export class Sidebar {
         ['Details', '', 'Open it in the Identity Center'],
       ];
       for (const [label, action, title] of moves) {
-        const b = document.createElement('button');
-        b.textContent = label;
-        b.title = title;
-        let armed = 0;
-        b.addEventListener('click', () => {
+        const run = () => {
           if (!action) { this.openUrl(`${IDENTITIES_URL}#${identityAnchor(r.id)}`); return; }
-          if (action === 'retire' && Date.now() - armed > 4000) {
-            armed = Date.now();
-            b.textContent = 'Retire?';
-            setTimeout(() => { b.textContent = label; }, 4000);
-            return;
-          }
-          b.disabled = true;
-          act(this.api.agents.lifecycle(r.id, action)).finally(() => { b.disabled = false; });
-        });
-        q(row, '.acts').append(b);
+          act(this.api.agents.lifecycle(r.id, action));
+        };
+        // Retire is final: it asks in a sentence under the row, like Integrations (HOU-UX-013).
+        q(row, '.acts').append(action === 'retire'
+          ? confirmInline(row, label, title, `Retire ${r.name}? It can never start again and its id is never reused; its running sessions end.`, run)
+          : button(label, title, run));
       }
       host.append(row);
       for (const s of r.sessions) {
@@ -1349,6 +1355,8 @@ export class Sidebar {
         };
         q(row, '.acts').append(a.act === 'remove' ? confirmInline(row, a.label, a.title, confirmText({ kind: 'server', name: r.name }), run) : button(a.label, a.title, run));
       }
+      // Its next step stays in view without hover (HOU-UX-006).
+      /** @type {HTMLElement | null} */ (q(row, '.acts').firstElementChild)?.classList.add('primary');
       host.append(row);
       // What a pin allows, where the tools wait to be read (HOU-UX-013).
       if (r.tools.length && r.actions.some((a) => a.act === 'pin')) host.append(note(pinText(r.tools.length)));
@@ -1497,6 +1505,7 @@ export class Sidebar {
       if (e.session_id && (e.type === 'session.start' || e.type === 'session.end')) {
         const b = document.createElement('button');
         b.textContent = 'Transcript';
+        b.className = 'primary';
         b.title = 'What the session printed, secrets redacted, in a tab';
         b.addEventListener('click', (ev) => { ev.stopPropagation(); this.openUrl(transcriptUrl(e.session_id)); });
         q(row, '.acts').append(b);
@@ -1509,14 +1518,18 @@ export class Sidebar {
       }
       /** @type {HTMLElement | null} */
       let detail = null;
+      // A row that opens its event below it says so (HOU-UX-006).
+      row.setAttribute('role', 'button');
+      row.setAttribute('aria-expanded', 'false');
       row.addEventListener('click', () => {
-        if (detail) { detail.remove(); detail = null; return; }
+        if (detail) { detail.remove(); detail = null; row.setAttribute('aria-expanded', 'false'); return; }
         detail = document.createElement('pre');
         detail.className = 'log-detail';
         detail.textContent = JSON.stringify(e, null, 2);
         row.after(detail);
+        row.setAttribute('aria-expanded', 'true');
       });
-      row.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target === row) row.click(); });
+      row.addEventListener('keydown', (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target === row) { ev.preventDefault(); row.click(); } });
       host.append(row);
     }
   }
@@ -1574,8 +1587,10 @@ export class Sidebar {
       q(row, '.name').textContent = t.name;
       q(row, '.sub').textContent = s.sub;
       row.title = s.title;
+      row.setAttribute('role', 'button');
+      row.setAttribute('aria-expanded', 'false');
       row.addEventListener('click', () => this.toggleRuns(row, t.id));
-      row.addEventListener('keydown', (e) => { if (e.key === 'Enter') row.click(); });
+      row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
       host.append(row);
     }
   }
@@ -1588,7 +1603,8 @@ export class Sidebar {
    */
   async toggleRuns(row, taskId) {
     const open = row.nextElementSibling;
-    if (open?.classList.contains('runs')) { open.remove(); return; }
+    if (open?.classList.contains('runs')) { open.remove(); row.setAttribute('aria-expanded', 'false'); return; }
+    row.setAttribute('aria-expanded', 'true');
     const box = document.createElement('div');
     box.className = 'runs';
     box.append(note('Asking Cronsole…'));
@@ -1626,7 +1642,7 @@ export class Sidebar {
         q(line, '.name').textContent = s.text;
         line.title = s.title;
         line.addEventListener('click', () => this.openUrl(runUrl(taskId, r.id)));
-        line.addEventListener('keydown', (e) => { if (e.key === 'Enter') line.click(); });
+        line.addEventListener('keydown', (e) => { if (e.target === line && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); line.click(); } });
         box.append(line);
       }
     } catch (err) {
@@ -1729,7 +1745,7 @@ export class Sidebar {
     if (files.length) {
       res.append(groupTitle(`Files (${files.length}${files.length === 40 ? '+' : ''})`));
       for (const f of files) {
-        const row = this.fileRow(f.node, 0);
+        const row = this.fileRow(f.node, 0, { tree: false });
         const first = /** @type {HTMLElement} */ (row.firstElementChild);
         const sub = document.createElement('span');
         sub.className = 'sub';
@@ -1783,6 +1799,26 @@ function line(cls, pad, icon, name, sub, title = '') {
   q(row, '.sub').textContent = sub;
   row.title = title;
   return row;
+}
+
+/**
+ * A tree of rows with one Tab stop: the row last focused (roving tabindex), the first at render
+ * (HOU-UX-006). Arrow keys move between rows (the rows' own handlers).
+ * @param {HTMLElement} list @param {string} label
+ */
+function rovingTree(list, label) {
+  list.setAttribute('role', 'tree');
+  list.setAttribute('aria-label', label);
+  const items = () => /** @type {HTMLElement[]} */ ([...list.querySelectorAll('[role=treeitem]')]);
+  if (!items().some((r) => r.tabIndex === 0) && items()[0]) items()[0].tabIndex = 0;
+  if (list.dataset.roving) return;
+  list.dataset.roving = '1';
+  list.addEventListener('focusin', (e) => {
+    const row = /** @type {HTMLElement} */ (e.target);
+    if (row.getAttribute('role') !== 'treeitem') return;
+    for (const r of items()) if (r !== row && r.tabIndex === 0) r.tabIndex = -1;
+    row.tabIndex = 0;
+  });
 }
 
 /** @param {string} text @param {boolean} [bad] */

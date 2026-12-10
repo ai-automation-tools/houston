@@ -133,7 +133,9 @@ details.fold > summary:focus-visible { outline: 1px solid var(--accent); outline
 .row .icon .favicon { width: 16px; height: 16px; vertical-align: middle; }
 .row .name { overflow: hidden; text-overflow: ellipsis; flex: 1; }
 .row .sub { color: var(--text-3); overflow: hidden; text-overflow: ellipsis; font-size: 11px; max-width: 45%; }
-.row .acts { display: none; gap: 2px; flex: none; }
+.row .acts { display: flex; gap: 2px; flex: none; }
+/* Only a row's primary action shows until hover or focus (HOU-UX-006). */
+.row .acts > :not(.primary) { display: none; }
 
 /* Connections: what the app talks to, each with a Retry. */
 #connections { width: min(560px, 92vw); max-height: 70vh; margin: 10vh auto auto; padding: 0; border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel); color: var(--text); box-shadow: 0 16px 48px #000a; }
@@ -161,7 +163,7 @@ details.fold > summary:focus-visible { outline: 1px solid var(--accent); outline
 #palette-list { overflow-y: auto; padding-bottom: 6px; }
 .pal-row { padding-left: 10px; height: 30px; }
 .pal-row.active { background: var(--panel-2); border-left-color: var(--accent); }
-.row:hover .acts, .row:focus-within .acts { display: flex; }
+.row:hover .acts > *, .row:focus-within .acts > * { display: revert; }
 .row .acts button { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; height: 20px; cursor: pointer; color: var(--text-2); font-size: 11px; }
 .row .acts button:hover { color: var(--text); border-color: var(--line-2); }
 /* A panel's plain buttons (Refresh, Set up in Settings, Choose a workspace…) look like Cron's, not
