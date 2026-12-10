@@ -197,3 +197,12 @@ test('copyTo copies every transcript, or those written since a time', (t) => {
   assert.equal(s.transcripts.copyTo(dest, { since: '2026-11-20T00:01:00.000Z' }), 2);
   assert.deepEqual(fs.readdirSync(dest).sort(), ['mid.txt', 'new.txt']);
 });
+
+test('redactDeep redacts every string in a saved conversation and leaves its shape (HOU-AIMCP-004)', async () => {
+  const { redactDeep } = await import('../../core/redact.js');
+  const key = 'sk-ant-api03-' + 'a'.repeat(40);
+  const saved = redactDeep([{ role: 'user', content: `use ${key}` }, { role: 'assistant', content: [{ type: 'text', text: `ok ${key}` }, { type: 'tool_use', input: { token: key } }] }]);
+  assert.ok(!JSON.stringify(saved).includes(key));
+  assert.equal(saved[1].content[1].type, 'tool_use');
+  assert.match(saved[0].content, /^use \[REDACTED:/);
+});

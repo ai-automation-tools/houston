@@ -249,6 +249,7 @@ details.fold > summary:focus-visible { outline: 1px solid var(--accent); outline
 #chat-input { resize: vertical; min-height: 44px; background: var(--bg); color: var(--text); border: 1px solid var(--field-border); border-radius: 6px; padding: 6px 8px; font: inherit; outline: none; }
 #chat-input:focus { border-color: var(--accent); }
 .chat-actions { display: flex; align-items: center; gap: 6px; }
+.chat-trust { margin: 0; padding: 4px 10px; font-size: 11px; color: var(--text-3); border-bottom: 1px solid var(--line); }
 #chat-model { flex: 1; color: var(--text-3); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-actions button { background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 5px; padding: 3px 12px; cursor: pointer; }
 .chat-actions button:disabled { opacity: .5; cursor: default; }

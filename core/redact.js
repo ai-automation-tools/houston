@@ -62,3 +62,12 @@ export function redactText(text) {
   const pem = new RegExp(`${PEM_BEGIN.source}[\\s\\S]*?(?:${PEM_END.source}|$)`, 'g');
   return text.replace(pem, '[REDACTED:private-key]').split('\n').map((l) => redact(l)).join('\n');
 }
+
+/**
+ * A JSON value with redactText() applied to every string in it, keys left as they are: a saved
+ * chat conversation (HOU-AIMCP-004), anything whose strings could hold a pasted credential.
+ * @template T @param {T} value @returns {T}
+ */
+export function redactDeep(value) {
+  return JSON.parse(JSON.stringify(value), (_k, v) => (typeof v === 'string' ? redactText(v) : v));
+}
