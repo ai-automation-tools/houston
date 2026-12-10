@@ -187,6 +187,8 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       const groups = [...document.querySelectorAll('#panel-search .group-title')].map((g) => g.textContent);
       const terminals = document.querySelectorAll('.term-tab').length;
       const tree = document.querySelector('#panel-files [role=tree]');
+      // Open a folder from the keyboard, the way the tree's own keys do.
+      tree?.querySelector('[role=treeitem][aria-expanded=false]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
       const items = [...(tree?.querySelectorAll('[role=treeitem]') ?? [])];
       const treeInfo = { label: tree?.getAttribute('aria-label') ?? null, items: items.length, levels: [...new Set(items.map((i) => i.getAttribute('aria-level')))], expanded: items.filter((i) => i.hasAttribute('aria-expanded')).map((i) => i.getAttribute('aria-expanded')), tabStops: items.filter((i) => i.tabIndex === 0).length };
       const live = ['toasts', 'sr-status', 'sr-alert'].filter((id) => document.getElementById(id)?.matches('[role=status],[role=alert],[aria-live]'));
@@ -1194,7 +1196,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           for (let i = 0; i < 100; i++) { left = (await window.acc.agents.info()).rows?.[0]?.sessions.length; if (left === 0) break; await pause(50); }
           const ms = Date.now() - t0;
           let toast = null;
-          for (let i = 0; i < 50 && !toast; i++) { toast = [...document.body.children].find((d) => d.textContent.startsWith('Stop All:'))?.textContent ?? null; if (!toast) await pause(100); }
+          for (let i = 0; i < 50 && !toast; i++) { toast = [...document.querySelectorAll('#toasts > div')].find((d) => d.textContent.startsWith('Stop All:'))?.textContent ?? null; if (!toast) await pause(100); }
           return { running, left, ms, toast };
         })()`);
         agentRun.stopAll.audit = (await ctl('audit.query', { type: 'stop.all' })).events.map((/** @type {any} */ e) => `${e.identity.subject} ${e.decision.reasons[0]}`);

@@ -283,7 +283,7 @@ api.approvals.list().then((/** @type {any[]} */ list) => { approvalCards = list;
 // Stop All: no confirm, it's the emergency button. Main does the work; the toast comes back the
 // same way for the button, the hotkey and the tray.
 $('settings-open').addEventListener('click', () => runAction('settings'));
-$('stop-all').addEventListener('click', () => { api.agents.stopAll().catch((/** @type {unknown} */ err) => toast(errText(err))); });
+$('stop-all').addEventListener('click', () => { api.agents.stopAll().catch((/** @type {unknown} */ err) => toast(errText(err), null, { error: true })); });
 api.agents.onStopped((/** @type {import('./shared/stopall.js').StopAllResult} */ r) => {
   const text = stopAllText(r);
   toast(text);
