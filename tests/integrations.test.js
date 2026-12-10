@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backendRows, diffSummary, unconfinedInstallWarning, toolDetail, secretName, secretRows, serverName, serverRows, standingId, standingRows, toolsHashArg, memoryDecision, memoryId, memoryRows, runtimeRows } from '../src/shared/integrations.js';
+import { backendCheckText, backendRows, diffSummary, unconfinedInstallWarning, toolDetail, secretName, secretRows, serverName, serverRows, standingId, standingRows, toolsHashArg, memoryDecision, memoryId, memoryRows, runtimeRows } from '../src/shared/integrations.js';
 
 const tools = [{ name: 'echo', description: 'Echo it.\nSecond line.' }, { name: 'env' }];
 /** @param {object} o */
@@ -139,4 +139,13 @@ test('a host or http server is confirmed before it first runs as you; a containe
   assert.equal(unconfinedInstallWarning({ ...s, transport: 'container' }), null);
   assert.equal(unconfinedInstallWarning({ ...s, state: 'pinned' }), null);
   assert.equal(unconfinedInstallWarning({ ...s, name: 'houston', transport: 'http' }), null);
+});
+
+test('an installed backend says its version and whether its flags still hold (HOU-AIMCP-003)', () => {
+  const at = '2026-12-10T00:00:00Z';
+  assert.equal(backendCheckText({ version: '2.1.341', missing: [], checkedAt: at }), '2.1.341 · flags checked ✓');
+  assert.match(backendCheckText({ version: '2.2.0', missing: ['--print'], checkedAt: at }), /^2\.2\.0 · ⚠ no longer lists --print: unattended runs are refused/);
+  assert.match(backendCheckText({ version: null, missing: [], error: 'spawn EPERM', checkedAt: at }), /weren't checked \(spawn EPERM\)/);
+  assert.equal(backendCheckText(null), 'installed');
+  assert.equal(backendRows([{ name: 'codex', displayName: 'Codex', hosts: [], signIn: '', installed: false }])[0].sub, 'not installed on this machine');
 });

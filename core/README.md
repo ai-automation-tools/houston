@@ -359,7 +359,10 @@ npm run ctl -- session.start identity=local:dev-claude workspace=D:\work\app
 | Also | Git Bash: Git's folder read-only, `CLAUDE_CODE_GIT_BASH_PATH`; no telemetry or self-update | |
 | Hosts it needs | `api.anthropic.com:443`, `platform.claude.com:443` (sign-in token) | `chatgpt.com:443`, `auth.openai.com:443`, `api.openai.com:443` |
 | Sign in | `/login`, then paste the code from the browser | device code |
-| Unattended (a standing grant's prompt) | `-p "<prompt>" --dangerously-skip-permissions` | not yet |
+| Unattended (a standing grant's prompt) | `-p "<prompt>" --dangerously-skip-permissions` | `exec --skip-git-repo-check -- "<prompt>"` |
+| Flags checked (`contract`) | `--strict-mcp-config`, `--mcp-config`, `--print`, `--dangerously-skip-permissions` in `--help` | `--sandbox`, `--config`, `--model` in `--help`; `--skip-git-repo-check` in `exec --help` |
+
+**Version and flags (HOU-AIMCP-003).** Each manifest lists the flags its start relies on and the help command that must list them. `backend.check` runs the installed program's `--version` and those help commands on the host (never a prompt), and answers its version and any flag that's `missing`; the answer is kept until the program file changes, so it runs once per CLI update. Every backend `session.start` records the version as `launch.backend.version`. An unattended run (a standing grant's prompt) whose CLI no longer lists a flag is refused before it starts, with `backend contract failed: <CLI> <version> no longer lists <flag>`, instead of failing at 03:00 with a usage error in its transcript. A check that couldn't run (the program wouldn't start) doesn't refuse anything; it says why in `error`. Integrations › Agent backends shows each installed CLI's version and the result. Not checked: Codex's `mcp_servers.*` and `model_providers.*` keys, which its help doesn't list. Still one install path per CLI: a Claude Code from winget or npm reads as not installed.
 
 **Signing in.** Start a session for the identity (from `ctl`, then **Open** on it in the Agents tab, or **Start** there when the active workspace is one it can write) and sign in in its tab. If keys stop working right after "Login successful" (the console echoes `^[` and the arrows do nothing), close the tab and start the session again: the sign-in is kept, and a fresh start reads keys normally (seen 2026-11-13 with Claude Code 2.1.323).
 
@@ -722,6 +725,7 @@ A named pipe, `\\.\pipe\houston-core-<32 random hex digits>`, new at every start
 | `core.health` | optional `log` (0 to 200) | `{ audit: { events, breaks, firstBreak }, storage: { audit, transcripts, backups, exports, total }, log }`: the chain verified now, bytes per folder, and that many of `core.log`'s newest lines, redacted. Houston's Health page and diagnostics bundle show it |
 | `session.start` | `identity`, `workspace`; `command` unless the identity has a backend; optional `attended`, `size`, `program` (`readonly`, `pathDirs`, `env`) | `{ id, identity, workspace, startedAt }` |
 | `backend.list` | none | each manifest: `name`, `displayName`, `hosts`, `signIn`, and whether its program is `installed` here |
+| `backend.check` | `name` | runs its `--version` and help on the host and answers `{ name, ok, program, version, missing, error?, checkedAt }`: `ok` is false when it isn't installed or its help no longer lists a flag it's started with (kept until the program changes) |
 | `session.attach` | `id` | `{ attached: id }`, then the connection streams the terminal ([below](#a-sessions-terminal)) |
 | `session.stop` | `id` | `{ reason, exitCode }` |
 | `approval.list` | none | the asks waiting, oldest first: `id`, `identity`, `session_id`, `workspace`, `action`, `resource`, `createdAt`, `expiresAt` |

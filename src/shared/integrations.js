@@ -132,9 +132,22 @@ export function secretRows(secrets, date = (iso) => new Date(iso).toLocaleDateSt
 /** @param {{ name: string, displayName: string, installed: boolean, signIn: string, hosts?: string[] }[]} backends backend.list's answer */
 export function backendRows(backends) {
   return backends.map((b) => ({
-    name: b.displayName, installed: b.installed, sub: b.installed ? 'installed' : 'not installed on this machine',
+    name: b.displayName, installed: b.installed, sub: !b.installed ? 'not installed on this machine' : backendCheckText(b.check),
     title: [b.name, b.hosts?.length ? `Reaches ${b.hosts.join(', ')}` : '', b.signIn && `First time: ${b.signIn}`].filter(Boolean).join('\n'),
   }));
+}
+
+/**
+ * An installed backend's line from its check (backend.check, HOU-AIMCP-003): its version, and whether
+ * its CLI still lists the flags Houston starts it with.
+ * @param {{ version: string | null, missing: string[], error?: string, checkedAt: string } | null | undefined} c
+ */
+export function backendCheckText(c) {
+  if (!c) return 'installed';
+  const v = c.version ? `${c.version} · ` : '';
+  if (c.missing.length) return `${v}⚠ no longer lists ${c.missing.join(', ')}: unattended runs are refused until it does`;
+  if (c.error) return `${v}installed; its flags weren't checked (${c.error})`;
+  return `${v}flags checked ✓`;
 }
 
 /** A memory item's id: a UUID (core/memory.js). @param {unknown} id */

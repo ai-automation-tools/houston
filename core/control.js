@@ -28,13 +28,14 @@ import { discover } from './runtimes.js';
 import { coreHealth } from './health.js';
 import { exportLogs } from './logs.js';
 import { VaultError } from './vault.js';
+import { BACKENDS } from './backends.js';
 
 export const METHODS = [
   'core.status', 'core.health', 'session.start', 'session.stop', 'session.list', 'stop.all', 'audit.query',
   'profile.list', 'profile.create', 'profile.export', 'profile.restore', 'skill.list', 'skill.install', 'skill.remove',
   'memory.list', 'memory.add', 'memory.review', 'memory.remove', 'runtime.list', 'identity.allowStanding',
   'identity.list', 'identity.get', 'identity.create', 'identity.activate', 'identity.suspend', 'identity.retire', 'identity.learn',
-  'grant.add', 'grant.remove', 'backend.list', 'session.attach', 'approval.list', 'approval.decide', 'transcript.get',
+  'grant.add', 'grant.remove', 'backend.list', 'backend.check', 'session.attach', 'approval.list', 'approval.decide', 'transcript.get',
   'transcript.delete', 'audit.prune', 'log.export',
   'mcp.list', 'mcp.get', 'mcp.add', 'mcp.update', 'mcp.install', 'mcp.pin', 'mcp.disable', 'mcp.remove', 'secret.list', 'secret.set', 'secret.delete',
   'standing.list', 'standing.get', 'standing.create', 'standing.update', 'standing.pause', 'standing.resume', 'standing.revoke', 'standing.run',
@@ -208,6 +209,11 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
       };
     },
     'backend.list': () => runner.backends(),
+    'backend.check': (p) => {
+      const name = str(p.name, 'name');
+      if (!Object.hasOwn(BACKENDS, name)) throw new ControlError('bad_request', `name is one of ${Object.keys(BACKENDS).join(', ')}`);
+      return runner.checkBackend(name);
+    },
     // The approval inbox: what waits for the operator, and their answer (approvals.js).
     'approval.list': () => approvals?.list() ?? [],
     // A session's transcript, running or ended: its newest MB, already redacted.
