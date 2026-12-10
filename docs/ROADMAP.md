@@ -353,6 +353,8 @@ From `npx -y modern-web-guidance@latest legacy-scan .` on 2026-11-16: 54 hits, 4
 
 Moved behind Milestones A to D on 2026-10-20: none of these helps the edit, run and check loop. The IDE line moved to Milestone C.
 
+- [ ] An OCSF-mapped JSONL audit export and a Sentinel or Splunk ingestion recipe; how Houston sits beside Defender's agent discovery (HOU-PRODUCT-008, after launch)
+- [ ] A second containment backend: spike the MXC session container (a separate Windows account), gated by the full abuse suite (HOU-PRODUCT-009, after launch)
 - [x] Docs upkeep view, as a filter on the Cron tab (the docs-maintenance jobs and their reports) rather than a panel of its own — done 2026-10-28, roadmap run: a **Docs** toggle on the Cron tab keeps the tasks with doc, docs, documentation, readme, changelog or diagram as a whole word in their name (Cronsole has no tags); a task unfolds its runs and a run opens its report as before. `docsTasks` in `src/shared/cronsole.js`, 1 test; `npm run smoke -- --live` checks the filtered rows (four of Mike's tasks matched)
 - [x] AI news panel and AI bookmarks feed, read from configurable RSS or Markdown sources — done 2026-11-01, roadmap run: a **News** tab in the sidebar lists headlines from `settings.json`'s `newsSources` (an RSS or Atom feed, a Markdown page, or a local `.md` file such as a digest or a bookmarks note, whose `[title](url)` links become headlines), newest first, each link once, a click opening it as a tab. Main fetches each source with Node's fetch, a 15 s deadline and a 2 MB cap; a failing source says why while the rest show. `parseNews` and `mergeNews` in `src/shared/news.js` (5 tests) and the sources in `settings.js` (1 test); `npm run smoke` reads a local Markdown source and opens its headline
 - [ ] Saved panel views (UI/UX audit F01): the Cron and Logs filters remembered per workspace with a visible reset, never the log content. Only once the filters from the audit are in and repeated narrowing proves a chore
@@ -392,7 +394,7 @@ From the 2026-10-05 review.
 
 ### 🔎 Audit 2026-12-09
 
-From the comprehensive review; decisions in [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md). Stage 0 shipped in #141.
+From the comprehensive review; decisions in [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md). Stage 0 shipped in #141, Stages 1 and 2 in #142 to #149, and Stage 3 started in #150 to #152; the audit's own status per item is in org-docs `reports/project-audits/Houston/12-9-26/`. Every open item from it is below, the agent's first and then the owner's (🔒); two after-launch items are under [Later](#later).
 
 - [x] Stage 0 pilot: `command:` grants labelled, the app folder's ACL, contained sessions out of `terminal_read`, `open_tab` asks per host, the bar names who asked, runtime dependencies, `SECURITY.md` — 2026-12-09, #141
 - [x] `command:` grants enforced against the command a session starts (D-09): a matching deny refuses the start, and allow grants make a list — 2026-12-10, runner tests
@@ -448,7 +450,43 @@ From the comprehensive review; decisions in [OPEN-QUESTIONS.md](OPEN-QUESTIONS.m
 - [x] Core records its Node version; `engine-strict`; ADR-006 drafted (HOU-RELEASE-004) — 2026-12-10, and accepted by the owner the same day (unsigned installer, #150)
 - [x] Sidebar tabs in four sections (Work, Browse, Agents, Schedule), MCP renamed Activity, Schedule hidden without Cronsole (HOU-UX-014) — 2026-12-10; `src/shared/sidegroups.js`, smoke checks it. Open 🔒 owner: the audit's 5-user test of time-to-first-agent and time-to-find-a-denial, before and after. Not done: News and Feed hidden when they have no sources, and opening on Agents when an agent exists
 - [x] Starters in New agent (Node, Python) and a per-repo `.houston/policy.json` that only narrows, with its hash in session.start; AT-30 (HOU-PRODUCT-007) — 2026-12-10; `core/repopolicy.js`. Not done: a docs-only starter, and showing a repo's policy in the New agent plan
+- [ ] `open_tab` and `read_tab` as acting tools (HOU-SEC-001, the rest after #141's interim): an MCP client's or the chat's `open_tab` asks with the full host and path on every new URL, not once per host; tabs an agent opens load in a cookie-less partition until the user clicks Run; `read_tab` of a tab the user didn't open for it asks. Acceptance: a no-click open-then-read of a logged-in page is impossible, checked in smoke
+- [ ] Operator terminals behind a click (HOU-SEC-002, the rest after #141): `terminal_read` and `list_terminals` from an MCP client ask before reading or listing an operator terminal, or list only terminals the user attached; the docs' Houston row says `tool:houston/terminal_read` reads the operator's terminals
+- [ ] Agents rows: Start's tooltip says contained or BROAD ACCESS in full, the broad-access marker is its own badge on drafts too, and Retire and Reviewed move into a "…" overflow menu with Start and Suspend/Activate kept visible (HOU-UX-005 and HOU-UX-006, the rest after #141 and #147)
+- [ ] Site: the homepage's terminals card names WSL alongside PowerShell and cmd (HOU-DOCS-003, the rest after site#32) `small`
+- [ ] New profile and New quarantine profile in the window, the setup wizard New agent left out (HOU-UX-001, the rest after #147): a first launch with no identities offers New agent, and a profile is made without `npm run ctl`
+- [ ] Per-session timeline page: one session's starts, tool calls (with `result_hash`), approvals, denials and sub-agents in order, opened from its Logs and Agents rows, and a link to the CLI's own session log where it keeps one (HOU-AIMCP-005, the rest after #147)
+- [ ] Chat pane: per-turn token counts, and its `open_tab` asks like an MCP client's (HOU-AIMCP-004, the rest after #147; with the SEC-001 item above)
+- [ ] Terminal screen-reader path: a Settings control that sets xterm's `screenReaderMode`, on by default when `app.accessibilitySupportEnabled`, and `cursorBlink` off under reduced motion; checked with Narrator first (HOU-UX-015)
+- [ ] Backends installed by winget or npm are found: `backend.check` and New agent look where those installers put the CLI, not only the native install path (HOU-AIMCP-003, a known gap after #145)
+- [ ] Skill install shows where a skill came from and a preview of its files before it's added (HOU-SEC-021, the rest after #148's per-session copy)
+- [ ] Layout presets in Settings (wide sidebar, focus on terminal, default), alongside Reset panel sizes (HOU-UX-009, the rest after #146) `small`
+- [!] Changing a grant offers to stop the sessions it affects (HOU-SEC-018, the rest after #146) — blocked: the window has no grant editor yet; `grant.add` and `grant.remove` already list the running sessions
+- [ ] Toasts: a close button, the timer paused on hover and focus, errors and Stop All results kept until dismissed, theme tokens; focus back to its opener when Settings closes (HOU-UX-016) `small`
+- [ ] Terminal ring buffer trims lazily (grow to 1.5× the cap, then slice), with a 100 MB pure-Node benchmark before and after in the PR (HOU-PERF-004) `small`
+- [ ] Shell CSP adds `base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'` (HOU-SEC-025, the CSP part) `small`
+- [ ] Git tab refuses a repo with `filter.*` in its local config and says why, and `SAFE` git calls add `--no-optional-locks` (HOU-SEC-026, the git part) `small`
+- [ ] Process hygiene: `wsl.exe` from `%SystemRoot%\System32`, the shutdown kills run in parallel and bounded, `builtIn()` guarded at quit (HOU-ARCH-005) `small`
+- [ ] Profile restore refuses or downgrades `host` and `http` server registrations with a reason, so they're added by hand (HOU-SEC-023)
+- [ ] The Agents tab shows `ai-agent` and `service-account` identities only; the runner refuses an `mcp-server` session and a `sub-agent` without a parent; sub-agent sessions nest under their parent with its end time (HOU-AIMCP-011)
+- [ ] `mcp.install` records a server's declared capabilities, and Integrations says "resources and prompts aren't served by Houston" when it declares them (HOU-AIMCP-012, the first part)
+- [ ] `core.stop` records the policy version and a hash of servers, standing grants and identities; the next start emits `db.changed_offline` when the database changed after a clean stop (HOU-SEC-022)
+- [ ] A standing grant's approval hash also covers containment, backend, profile, `standing_allowed` and the pinned hash of each server it allows; Integrations says what changed (HOU-SEC-020)
+- [ ] Egress: the transition ranges join `PRIVATE`, per-session byte and idle caps and a concurrent-tunnel cap; the docs state the DNS channel and throughput plainly (HOU-SEC-024)
+- [ ] An http MCP registration checks that the process listening on its loopback port runs as this user before sending credentials (HOU-SEC-019)
+- [ ] `main/cronsole.js` uses `core/upstream.js`'s `connectStdio`, and one shared newline-JSON framer in `core/client.js` (HOU-ARCH-004)
+- [ ] ADR-001 gets an "if electron-chrome-extensions stalls" section, and the node-pty install allowance is unpinned like koffi's (HOU-ARCH-003) `small`
 - [ ] `main.js` split by feature, one PR each (HOU-ARCH-001) — started 2026-12-10: workspace switching (`src/main/workspace.js`, #151) and the run lifecycle (`src/main/runs.js`, #152), each with unit tests; `main.js` 1,330 → 1,213 lines. Next: the IPC handlers into `src/main/ipc/<feature>.js`, then `sidebar.js` one panel at a time (audit target: `main.js` under 400, no sidebar module over 500)
+- [ ] Turn on private vulnerability reporting in the repo's Settings › Security; SECURITY.md and the issue forms already send reporters there (HOU-RELEASE-001) 🔒 Needs owner
+- [ ] The cut list: freeze or cut each of the twelve workbench surfaces the audit names (HOU-PRODUCT-002) 🔒 Needs owner
+- [ ] The 5-day trial with adoption metrics; the Stage 3 product bets, a headless Core (HOU-PRODUCT-005) and a session evidence pack with per-session worktrees (HOU-PRODUCT-006), wait on it (HOU-PRODUCT-004) 🔒 Needs owner
+- [ ] The site's headline, and the GitHub description and topics, lead with the local control plane (HOU-GTM-001, HOU-GTM-002, the public part of HOU-PRODUCT-001) 🔒 Needs owner
+- [ ] Move the data folders to `Houston` before an installer ships on a release, or keep `ai-command-center` (D-06, HOU-DEVEX-002) 🔒 Needs owner
+- [ ] The 5-user test of the sidebar sections (HOU-UX-014) 🔒 Needs owner
+- [ ] Install and uninstall the installer on a clean machine; Scoop and winget only after a clean uninstall (HOU-RELEASE-004) 🔒 Needs owner
+- [ ] Is the nightly job still contained? Integrations showed no standing grants on the real profile (D-10) 🔒 Needs owner
+- [ ] Type-check the JSDoc (`checkJs` with `tsc --noEmit`, report-only in CI): adds `typescript` as a devDependency, so it needs the owner and an ADR note (HOU-QUALITY-005) 🔒 Needs owner
+- [ ] Record that early commits carry a personal email and keep noreply from here on (HOU-RELEASE-009) 🔒 Needs owner
 - [ ] Tag v0.2.0 with its abuse-gate record and gitleaks result in the release notes 🔒 Needs owner (the go to tag). First a fresh full abuse run: #151 and #152 changed `src`, so `npm run gate` refuses the 2026-12-10-1453 record
 - [ ] Split the operator token: host-run MCP servers and broad-access identities get a token that can't answer approvals or change grants, before any public launch post (D-03, HOU-SEC-004)
 
