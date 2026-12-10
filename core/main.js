@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { secureDir } from './acl.js';
+import { secureDir, secureRoots } from './acl.js';
 import { createApprovals } from './approvals.js';
 import { createGateway } from './gateway.js';
 import { openAudit } from './audit.js';
@@ -78,8 +78,7 @@ export function start(dir = dataDir()) {
 
 /**
  * Where session temp folders go. A session can't have its temp folder in the user profile
- * (the profile is denied), so not next to the data folder.
- * ponytail: ProgramData is readable by other local accounts; fine for one operator, tighten its ACL if that changes.
+ * (the profile is denied), so not next to the data folder. Restricted to the operator at start (coreRoots).
  *
  * @param {Record<string, string | undefined>} [env]
  * @returns {string}
@@ -108,6 +107,16 @@ export function agentsRoot(dir) {
 }
 
 /**
+ * The Core's folders outside the data folder, for secureRoots (HOU-SEC-007): the session and quarantine
+ * roots (and their ProgramData parent, unless HOUSTON_SESSION_TEMP chose another place), skills, profiles.
+ * @param {string} dir the data folder @param {Record<string, string | undefined>} [env]
+ */
+export function coreRoots(dir, env = process.env) {
+  const temp = sessionTemp(env);
+  return [...(env.HOUSTON_SESSION_TEMP?.trim() ? [] : [path.dirname(temp)]), temp, quarantineRoot(temp), skillsRoot(dir), profilesRoot(dir)];
+}
+
+/**
  * Append one line to <data>/core.log. A Core started hidden at logon has no console, so this
  * is where its start line and a failure to start can be read.
  * Past 1 MB it becomes core.log.1 (one old copy kept), as the app's own logs do.
@@ -133,6 +142,7 @@ if (import.meta.main) {
     }
     // Sessions are Windows containers, so elsewhere (CI on Linux) the Core only holds its lock.
     const win32 = process.platform === 'win32';
+    if (win32) secureRoots(coreRoots(core.dir));
     const approvals = createApprovals({ audit: core.audit });
     // The same globals the runner uses, so both record the same policy version. Windows paths, so Windows only.
     const registry = win32 ? createRegistry({ db: core.db, audit: core.audit, globals: globalDenies({ home: os.homedir(), coreDir: core.dir }), quarantineRoot: quarantineRoot(sessionTemp()) }) : undefined;

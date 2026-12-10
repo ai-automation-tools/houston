@@ -47,6 +47,9 @@ model is [harness-requirements.md](docs/product/harness-requirements.md). In sho
   shows what it will be able to do (every site, cookies, tabs), with Cancel as the default. An
   update that asks for more is turned off until you allow it. An extension you allowed runs in
   every browse tab, including one an agent is attached to, and can read what those pages show.
+- **The Core's folders are yours alone.** Its data folder, the agents' homes, skills, profiles and
+  the session and quarantine roots in ProgramData are restricted to you and SYSTEM. A ProgramData
+  folder another account made first is refused, not used.
 - **A contained agent reaches only what its grants allow.** Each session runs in a process
   container with default-deny file and network policy; where containers aren't available,
   sessions don't start. Its network goes through its own proxy and its MCP tools through its
