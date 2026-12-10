@@ -184,7 +184,7 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
     // limits: the defaults the window's Settings page shows (null when this Core has no inbox or transcripts).
     'core.status': async () => ({
       pid: process.pid, startedAt, schema, containment: CONTAINMENT, check: await (containmentProbe ??= checkContainment()), sessions: runner.list().length,
-      limits: { approvalSeconds: approvals ? approvals.timeoutMs / 1000 : null, logBytes: transcripts?.capBytes ?? null, sessionTranscriptBytes: transcripts?.sessionCapBytes ?? null },
+      limits: { ...runner.limits, approvalSeconds: approvals ? approvals.timeoutMs / 1000 : null, logBytes: transcripts?.capBytes ?? null, sessionTranscriptBytes: transcripts?.sessionCapBytes ?? null },
     }),
     // The health screen and diagnostics bundle: the audit chain checked now, folder sizes, core.log's newest lines redacted.
     'core.health': (p) => coreHealth({ dir, audit, redact: vault?.redact }, p),
