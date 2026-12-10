@@ -153,6 +153,11 @@ test('add registers a server, discovered, with its own active identity; bad spec
   bad({ name: 'ok', command: 'two\nlines' }, /command/);
   bad({ name: 'ok', command: 'x', env: { T: 'secret:Bad Name' } }, /secret:<name>/);
   bad({ name: 'ok', command: 'x', env: { 'bad-name': 'v' } }, /env/);
+  // A credential typed in as text goes to the vault instead (HOU-SEC-014).
+  bad({ name: 'ok', command: 'x', env: { MODE: `ghp_${'a'.repeat(36)}` } }, /looks like a credential.*secret\.set/);
+  bad({ name: 'ok', command: 'x', env: { API_KEY: 'plain-text-key' } }, /looks like a credential/);
+  bad({ name: 'ok', transport: 'http', url: 'http://127.0.0.1:4100/mcp', env: { Authorization: 'Bearer abcdefghijklmnopqrst' } }, /looks like a credential/);
+  assert.equal(gateway.add({ name: 'fine', command: 'x', env: { DISABLE_AUTH: '1', API_KEY: 'secret:github-token' } }).state, 'discovered');
   bad({ name: 'ok', command: 'x', pathDirs: ['relative'] }, /pathDirs/);
   assert.throws(() => gateway.pin('stub', 'x'), /install/);
 });

@@ -17,6 +17,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { VAULT_REF, redactText } from './redact.js';
 
 export const SCHEMA = 'houston.audit/v0.1';
 export const GENESIS = '0'.repeat(64);
@@ -160,11 +161,28 @@ function newestTime(file) {
   } catch { return ''; }
 }
 
+/** The parts of an event that carry text from a caller: a command, arguments, a server's env. */
+const SCRUBBED = ['resource', 'launch', 'server', 'standing_grant'];
+
+/**
+ * Every string in `v` redacted, except an object's `type` and `id` (names the Core and the
+ * operator chose) and a `secret:<name>` reference (HOU-SEC-014).
+ * @param {unknown} v @param {(s: string) => string} clean @param {string} [key]
+ * @returns {any}
+ */
+export function scrub(v, clean, key = '') {
+  if (typeof v === 'string') return key === 'type' || key === 'id' || VAULT_REF.test(v) ? v : clean(v);
+  if (Array.isArray(v)) return v.map((x) => scrub(x, clean));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrub(x, clean, k)]));
+  return v;
+}
+
 /**
  * Fill in and check what a caller hands to `append`. Throws a TypeError on a bad event.
  * @param {any} e
+ * @param {(s: string) => string} [clean] what every caller-supplied string goes through
  */
-function shaped(e) {
+function shaped(e, clean = redactText) {
   const str = (v) => typeof v === 'string' && v.length > 0;
   if (!e || typeof e !== 'object') throw new TypeError('an audit event is an object');
   if (!str(e.type) || !str(e.action)) throw new TypeError('an audit event needs a type and an action');
@@ -173,7 +191,9 @@ function shaped(e) {
   if (!DECISIONS.includes(e.decision?.result) || !str(e.decision?.policy_version)) throw new TypeError('an audit event needs decision.result (allow, ask or deny) and decision.policy_version');
   if (e.session_id != null && !str(e.session_id)) throw new TypeError('session_id is a string or null');
   const resource = typeof e.resource.args_preview === 'string' ? { ...e.resource, args_preview: e.resource.args_preview.slice(0, 500) } : e.resource;
-  return { ...e, resource, session_id: e.session_id ?? null };
+  const out = { ...e, resource, session_id: e.session_id ?? null };
+  for (const k of SCRUBBED) if (out[k] !== undefined) out[k] = scrub(out[k], clean);
+  return out;
 }
 
 /**
@@ -196,6 +216,8 @@ export function openAudit(dir, { now = () => new Date().toISOString(), segmentBy
   let pruned = found.pruned;
   let fd = fs.openSync(path.join(dir, segmentName(n)), 'a');
   let size = fs.fstatSync(fd).size;
+  /** Shapes, and once the vault is open its stored values too (useRedact). @type {(s: string) => string} */
+  let clean = redactText;
 
   /** @param {any} event */
   function put(event) {
@@ -249,7 +271,9 @@ export function openAudit(dir, { now = () => new Date().toISOString(), segmentBy
      * Append one event. The log sets `schema`, `event_id`, `time` and `audit`.
      * @param {object} event the rest of an audit event; see the schema
      */
-    append: (event) => write(shaped(event)),
+    append: (event) => write(shaped(event, clean)),
+    /** Redact the vault's stored values too, before the shapes (main.js, once the vault is open). @param {(s: string) => string} exact */
+    useRedact(exact) { clean = (s) => redactText(exact(s)); },
     system,
     /** Check the files again, as they are on disk now. */
     verify: () => { const { breaks, events, head } = verifyDir(dir); return { breaks, events, head }; },

@@ -18,6 +18,7 @@ const WIN = process.platform === 'win32';
 // Workspaces can't sit in the user profile (launch.js refuses them): a gitignored folder in the repo.
 const SCRATCH = fileURLToPath(new URL('../../.test-tmp/', import.meta.url));
 const SECRET_VALUE = ['ghp', 'exporttest', 'Qm4vT9xL2r'].join('_');
+const PLANTED = `xoxb-${'1'.repeat(12)}-planted`;
 
 /** One Core's parts over a database of its own. @param {import('node:test').TestContext} t @param {string} root */
 async function core(t, root) {
@@ -56,7 +57,7 @@ test('a profile goes out with no secret value in it and comes back as drafts, a 
   a.registry.addGrant({ identity: 'local:lab-dev', resource: `file:${ws.replaceAll('\\', '/')}/**`, permission: 'write' }, OPERATOR);
   a.registry.addGrant({ identity: 'local:lab-dev', resource: 'net:api.example.com:443', permission: 'connect', effect: 'ask' }, OPERATOR);
   const soon = a.registry.addGrant({ identity: 'local:lab-dev', resource: 'net:old.example.com:443', permission: 'connect', expiresAt: new Date(Date.now() + 60_000).toISOString() }, OPERATOR);
-  a.registry.create({ id: 'local:lab-bot', kind: 'service-account', displayName: 'Lab bot', owner: 'local:lab-dev', profile: 'lab' }, OPERATOR);
+  a.registry.create({ id: 'local:lab-bot', kind: 'service-account', displayName: 'Lab bot', owner: 'local:lab-dev', purpose: `Deploys with ${PLANTED}`, profile: 'lab' }, OPERATOR);
   a.registry.create({ id: 'local:lab-gone', kind: 'ai-agent', displayName: 'Gone', profile: 'lab' }, OPERATOR);
   a.registry.setStatus('local:lab-gone', 'retired', OPERATOR);
   a.registry.create({ id: 'local:elsewhere', kind: 'ai-agent', displayName: 'Default one' }, OPERATOR);
@@ -72,6 +73,8 @@ test('a profile goes out with no secret value in it and comes back as drafts, a 
   const doc = exportProfile(a.parts, 'lab', new Date(Date.parse(/** @type {string} */ (soon.expiresAt)) + 1));
   const text = JSON.stringify(doc);
   assert.ok(!text.includes(SECRET_VALUE), 'no secret value in the export');
+  assert.ok(!text.includes(PLANTED), 'a token-shaped string in an identity purpose leaves redacted (HOU-SEC-014)');
+  assert.ok(doc.redacted >= 2, `redacted count ${doc.redacted}`);
   assert.equal(doc.format, FORMAT);
   assert.deepEqual(doc.profile, { id: 'lab', displayName: 'Lab', preset: null });
   assert.deepEqual(doc.identities.map((i) => i.id), ['local:lab-bot', 'local:lab-dev']);

@@ -286,3 +286,24 @@ test('exportTo since leaves out older events', (t) => {
   assert.deepEqual([r.events, r.pruned], [3, 0]);
   assert.deepEqual(readLines(dest).map((l) => JSON.parse(l).audit.seq), [2, 3, 4]);
 });
+
+test('caller text in an event is redacted before it is written: arguments, a launch command, a server env; ids and vault references stay (HOU-SEC-014)', (t) => {
+  const dir = tmp(t);
+  const log = openAudit(dir);
+  const gh = `ghp_${'a'.repeat(36)}`;
+  log.append(event(0, { resource: { type: 'Tool', id: 'github/create', args_preview: `{"token":"${gh}"}` } }));
+  log.append(event(1, { launch: { command: `claude -p "use ${gh}"` }, server: { name: 'gh', env: { GITHUB_TOKEN: 'secret:github-token', AUTH: 'Bearer secret:gh' } } }));
+  log.useRedact((s) => s.split('plain-vault-value').join('[REDACTED:secret:v]'));
+  log.append(event(2, { standing_grant: { id: 'nightly', prompt: 'call with plain-vault-value' } }));
+  log.close();
+  const text = fs.readFileSync(seg(dir), 'utf8');
+  assert.ok(!text.includes(gh), 'no token in the log');
+  const [a, b, c] = readLines(seg(dir)).map((l) => JSON.parse(l));
+  assert.equal(a.resource.args_preview, '{"token":"[REDACTED:github-token]"}');
+  assert.equal(a.resource.id, 'github/create');
+  assert.equal(b.launch.command, 'claude -p "use [REDACTED:github-token]"');
+  assert.deepEqual(b.server.env, { GITHUB_TOKEN: 'secret:github-token', AUTH: 'Bearer secret:gh' });
+  assert.equal(c.standing_grant.prompt, 'call with [REDACTED:secret:v]');
+  assert.equal(c.standing_grant.id, 'nightly');
+  assert.deepEqual(verifyDir(dir).breaks, []);
+});

@@ -34,6 +34,7 @@ import { DEFAULT_PROFILE, profileOf } from './profiles.js';
 import { DELEGATE_RESOURCE, DelegationError, TOOLS as HARNESS_TOOLS } from './delegate.js';
 import { MemoryError, TOOLS as MEMORY_TOOLS } from './memory.js';
 import { QUARANTINE, presetOf } from './quarantine.js';
+import { SECRET_NAME, redact as redactShapes } from './redact.js';
 
 /**
  * What changed between the tool list the operator pinned and the one a server gives now, by tool
@@ -702,6 +703,10 @@ export function createGateway({
       for (const [k, v] of Object.entries(env)) {
         if (!(http ? /^[A-Za-z][A-Za-z0-9-]*$/ : /^[A-Za-z_][A-Za-z0-9_]*$/).test(k) || typeof v !== 'string' || /[\0\r\n]/.test(v)) throw new GatewayError('bad_request', `env ${k}: a name and one line of text`);
         if (v.includes('secret:') && !SECRET_REF.test(v)) throw new GatewayError('bad_request', `env ${k}: secret:<name> (or Bearer secret:<name>) names a vault secret`);
+        // A credential typed in would sit in the database and the audit log as text (HOU-SEC-014).
+        if (!SECRET_REF.test(v) && ((SECRET_NAME.test(k) && v.replace(/^Bearer /, '').length >= 8) || redactShapes(v) !== v)) {
+          throw new GatewayError('bad_request', `env ${k} looks like a credential: store it with secret.set and give env ${k}=secret:<name> instead`);
+        }
       }
       if (!Array.isArray(pathDirs) || pathDirs.length > 20 || !pathDirs.every((p) => typeof p === 'string') || (http && pathDirs.length)) {
         throw new GatewayError('bad_request', http ? 'an http server has no pathDirs' : 'pathDirs is a list of program folders');

@@ -27,6 +27,10 @@ const SECRETS = [
   // NAME=value and NAME: value where the name says it's a secret; the name stays readable.
   ['named-secret', /\b((?:[A-Za-z_][A-Za-z0-9_.-]*)?(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASS|PWD|AUTH|CREDENTIALS?))(["']?\s*[=:]\s*["']?)(?!\[REDACTED)[^\s"',;]{6,}/gi, (_m, name, sep) => `${name}${sep}[REDACTED:secret]`],
 ];
+/** A variable or header name that says its value is a credential. */
+export const SECRET_NAME = /(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASS|PWD|AUTH|AUTHORIZATION|CREDENTIALS?)$/i;
+/** A vault reference (`secret:<name>`, or `Bearer secret:<name>` in a header) is a name, not a value. */
+export const VAULT_REF = /^(Bearer )?secret:[a-z0-9][a-z0-9_-]{0,62}$/;
 export const PEM_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
 export const PEM_END = /-----END [A-Z0-9 ]*PRIVATE KEY-----/;
 

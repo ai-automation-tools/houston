@@ -147,6 +147,7 @@ if (import.meta.main) {
     // The same globals the runner uses, so both record the same policy version. Windows paths, so Windows only.
     const registry = win32 ? createRegistry({ db: core.db, audit: core.audit, globals: globalDenies({ home: os.homedir(), coreDir: core.dir }), quarantineRoot: quarantineRoot(sessionTemp()) }) : undefined;
     const vault = win32 ? await openVault({ db: core.db, dir: core.dir, audit: core.audit }) : undefined;
+    if (vault) core.audit.useRedact(vault.redact);
     const where = { coreDir: core.dir, tempRoot: win32 ? sessionTemp() : '', agentsRoot: win32 ? agentsRoot(core.dir) : '' };
     const gateway = vault && registry ? createGateway({ db: core.db, audit: core.audit, vault, registry, approvals, ...where, version: VERSION }) : undefined;
     const skills = win32 ? createSkills({ db: core.db, audit: core.audit, root: skillsRoot(core.dir) }) : undefined;
