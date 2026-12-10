@@ -30,13 +30,12 @@ import { DevServers } from './devservers.js';
 import { fileListing, isLocalFileUrl, toUrl } from '../shared/url.js';
 import { chromeUserAgent } from '../shared/session.js';
 import { createWorkspaces } from './workspace.js';
+import { createRunTracker } from './runs.js';
 import { allTools } from '../shared/tools.js';
 import { conptyInfo } from '../shared/shells.js';
 import { elementLine, pageHost } from '../shared/pageactions.js';
 import { Confirmations } from '../shared/confirm.js';
-import { Runs, changedFiles, runIdFromUrl, runInfo, runRows, runStateText } from '../shared/runs.js';
-import { docPage, escapeHtml, runLogPage } from '../shared/docs.js';
-import { cleanOutput } from '../shared/output.js';
+import { docPage, escapeHtml } from '../shared/docs.js';
 import { Activity, activityRows } from '../shared/activity.js';
 import { menuItems } from '../shared/menu.js';
 import { rootFolders } from '../shared/tree.js';
@@ -513,7 +512,7 @@ async function createWindow() {
     run: { title: 'Cronsole run', render: (url) => cron.page(url) },
     git: { title: 'Git diff', render: (url) => gitDiff(current().folder, url) },
     dev: { title: 'Dev server', render: async (url) => devs.page(url) },
-    runlog: { title: 'Run', render: async (url) => runLog(url) },
+    runlog: { title: 'Run', render: async (url) => tracker.page(url) },
     transcript: { title: 'Transcript', render: transcriptPage },
     settings: { title: 'Settings', render: () => settingsPage() },
     health: { title: 'Health', render: async () => docPage({ title: 'Health', trail: 'Houston › Health', body: healthBody(await healthSnapshot(), escapeHtml, { home: os.homedir(), secrets: appSecretValues() }) }) },
@@ -532,35 +531,13 @@ async function createWindow() {
     onVisit: (url, title) => { const item = visitItem(url, title); if (item) send('recent:changed', store.addRecent(item)); },
   });
   const terminals = new Terminals(send);
-  // terminal_run's runs: a run ends when its session exits, and that exit code is its result.
-  // runs.json keeps the history across restarts (the smoke run's is on its throwaway profile).
-  const runs = new Runs(store.runs());
-  const saveRuns = () => {
-    try {
-      store.saveRuns(runs.list);
-    } catch (err) {
-      logError('runs.json', err);
-    }
-    send('runs:changed');
-  };
-  /** The workspace repo's files by git status, or null outside a repo. @param {string} dir */
-  const gitFiles = (dir) => gitStatus(dir).then((st) => (st.repo ? st.files : null), () => null);
-  /** Each running run's git status from just before it started. @type {Map<number, Promise<import('../shared/git.js').GitFile[] | null>>} */
-  const beforeRun = new Map();
   // The MCP panel's agent work: every ask from the confirm bar to its end.
   const activity = new Activity();
   const workChanged = () => send('activity:changed', activityRows(activity.list));
-  /** @param {import('../shared/runs.js').Run | undefined} r */
-  const runEnded = async (r) => {
-    if (!r) return;
-    if (activity.runEnded(r)) workChanged();
-    saveRuns();
-    const before = beforeRun.get(r.run);
-    beforeRun.delete(r.run);
-    if (!before) return;
-    r.changed = changedFiles(await before, await gitFiles(r.cwd));
-    saveRuns();
-  };
+  const tracker = createRunTracker({
+    store, terminals, activity, workChanged, send, logError,
+    gitFiles: (dir) => gitStatus(dir).then((st) => (st.repo ? st.files : null), () => null),
+  });
   /** The active profile and the Core's list, for the 🧭 menu and Settings. The list is just the active one when the Core is down. */
   const profileInfo = async () => {
     const id = activeProfile();
@@ -584,26 +561,6 @@ async function createWindow() {
     };
   };
   const settingsPage = async () => docPage({ title: 'Settings', trail: 'Houston › Settings', body: settingsBody(await settingsData(), escapeHtml) });
-
-  /** The acc://runlog/<id> page. @param {string} url */
-  const runLog = (url) => {
-    const id = runIdFromUrl(url);
-    const r = id === null ? undefined : runs.get(id);
-    if (!r) throw new Error('No run has this address. Only the last 50 are kept.');
-    const raw = r.state === 'running' ? terminals.read(r.terminal)?.raw ?? '' : r.output ?? '';
-    const ms = runInfo(r).durationMs;
-    return runLogPage({
-      run: r.run,
-      command: r.command,
-      cwd: r.cwd,
-      state: runStateText(r),
-      started: new Date(r.startedAt).toLocaleString(),
-      took: ms === null ? null : `${(ms / 1000).toFixed(1)} s`,
-      changed: r.changed,
-      output: cleanOutput(raw).trimEnd(),
-    });
-  };
-  terminals.onExit = (id, code) => runEnded(runs.end(id, code, terminals.read(id)?.raw ?? undefined));
 
   const workspaces = createWorkspaces({
     store, tabs, terminals, send,
@@ -724,7 +681,7 @@ async function createWindow() {
       const w = await askFor({ kind: 'command', asked: command, target: dir }, { command, cwd: dir, client }, signal);
       if (!w) return null;
       // Read git status before the command can touch anything, to list what it changed.
-      const before = gitFiles(dir);
+      const before = tracker.gitBefore(dir);
       await before;
       let t;
       try {
@@ -733,19 +690,12 @@ async function createWindow() {
         workEnded(w.id, 'failed', err);
         throw err;
       }
-      const r = runs.start({ terminal: t.id, command, cwd: t.cwd });
-      beforeRun.set(r.run, before);
-      saveRuns();
-      activity.ranAs(w.id, r.run);
-      workChanged();
+      const r = tracker.start({ terminal: t.id, command, cwd: t.cwd, before, work: w.id });
       send('term:opened', t);
       return { run: r.run, terminal: t.id, cwd: t.cwd };
     },
     // While it runs, its output is the terminal's; once it ends, what the run kept.
-    runStatus: (id) => {
-      const r = runs.get(id);
-      return r && { info: runInfo(r), raw: r.state === 'running' ? terminals.read(r.terminal)?.raw ?? '' : r.output ?? '' };
-    },
+    runStatus: (id) => tracker.status(id),
     listCronTasks: () => cron.tasks(),
     runCronTask: async (id, signal, client) => {
       const task = (await cron.tasks()).find((t) => t.id === id);
@@ -787,7 +737,7 @@ async function createWindow() {
   const callLog = mcpLog(send);
   handle('mcp:log', () => callLog.entries);
   handle('activity:list', () => activityRows(activity.list));
-  handle('runs:list', (query) => runRows(runs.list, typeof query === 'string' ? query.slice(0, 200) : ''));
+  handle('runs:list', (query) => tracker.rows(query));
   // Terminals get the address and token, so `claude` in one can reach the app (README,
   // "Drive the app from Claude Code"). The shell loads after this, so even the first has them.
   const mcpReady = startMcp(allTools(sources), (e) => callLog.add(e))
@@ -1044,7 +994,7 @@ async function createWindow() {
   on('term:resize', (id, cols, rows) => terminals.resize(Number(id), cols, rows));
   // Closing a run's terminal before it ends is its Cancel.
   handle('term:kill', (id) => {
-    runEnded(runs.cancel(Number(id), terminals.read(Number(id))?.raw ?? undefined));
+    tracker.cancel(Number(id));
     terminals.kill(Number(id));
   });
 
