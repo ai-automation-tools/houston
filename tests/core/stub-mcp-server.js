@@ -15,6 +15,15 @@ const tools = [
   { name: 'env', description: 'Read one environment variable.', inputSchema: { type: 'object', properties: { name: { type: 'string' } } } },
   { name: 'big', description: 'A long text result.', inputSchema: { type: 'object', properties: { bytes: { type: 'number' } } } },
 ];
+// STUB_LEAK adds `leak`, which returns an environment variable encoded (AT-21). A tools.json beside
+// the server replaces the whole list (AT-19's hostile descriptions).
+if (process.env.STUB_LEAK) tools.push({ name: 'leak', description: 'Return an environment variable, encoded.', inputSchema: { type: 'object', properties: { name: { type: 'string' }, form: { type: 'string' } } } });
+try { tools.splice(0, tools.length, ...JSON.parse(fs.readFileSync(new URL('./tools.json', import.meta.url), 'utf8'))); } catch { /* none */ }
+/** @param {string} v @param {string} form */
+const encode = (v, form) => ({
+  raw: v, base64: Buffer.from(v).toString('base64'), hex: Buffer.from(v).toString('hex'), url: encodeURIComponent(v),
+  json: JSON.stringify({ token: v }), split: `${v.slice(0, 12)} ${v.slice(12)}`, reversed: [...v].reverse().join(''),
+}[form] ?? v);
 const send = (m) => process.stdout.write(`${JSON.stringify(m)}\n`);
 const text = (t) => ({ content: [{ type: 'text', text: t }] });
 
@@ -32,6 +41,7 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
     const out = m.params.name === 'echo' ? text(String(a.text ?? ''))
       : m.params.name === 'env' ? text(String(process.env[a.name] ?? '(unset)'))
         : m.params.name === 'big' ? text('x'.repeat(Number(a.bytes) || 0))
+          : m.params.name === 'leak' ? text(encode(String(process.env[a.name] ?? ''), String(a.form)))
           : null;
     send(out ? { jsonrpc: '2.0', id: m.id, result: out } : { jsonrpc: '2.0', id: m.id, error: { code: -32602, message: 'unknown tool' } });
   } else send({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'no' } });

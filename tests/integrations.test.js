@@ -171,3 +171,11 @@ test('a server row says how its last start and call went, and a failed start tur
   const [bad] = serverRows([{ ...base, lastStart: { at: 'x', ok: false, ms: 1, error: 'refused' } }]);
   assert.equal(bad.tone, 'exited');
 });
+
+test('an installed server row says which tools were flagged before a pin (HOU-AIMCP-002)', async () => {
+  const { serverRows } = await import('../src/shared/integrations.js');
+  const base = { name: 'x', identity: 'local:mcp/x', transport: 'container', command: 'x', env: {}, pathDirs: [], tools: [{ name: 'a' }], toolsHash: 'h', pinnedHash: null };
+  const [row] = serverRows([{ ...base, state: 'installed', flags: [{ name: 'a', flags: ['hidden characters'] }] }]);
+  assert.match(row.sub, /read before pinning: a \(hidden characters\)/);
+  assert.doesNotMatch(serverRows([{ ...base, state: 'pinned', flags: [{ name: 'a', flags: ['hidden characters'] }] }])[0].sub, /read before/);
+});

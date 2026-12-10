@@ -107,7 +107,7 @@ export function compileGrants(grants, now = new Date()) {
  * @property {import('./backends.js').Where} [where] the operator's folders, to find backend programs; defaults from the environment
  * @property {(p: string) => boolean} [isFile] for tests
  * @property {ReturnType<typeof import('./approvals.js').createApprovals>} [approvals] where an `ask` waits; without it, `ask` is deny
- * @property {Pick<ReturnType<typeof import('./skills.js').createSkills>, 'forSession' | 'link'>} [skills] installed skills (H6); each attached one is mounted read-only
+ * @property {Pick<ReturnType<typeof import('./skills.js').createSkills>, 'forSession' | 'link'> & Partial<Pick<ReturnType<typeof import('./skills.js').createSkills>, 'snapshot'>>} [skills] installed skills (H6); each attached one is mounted read-only
  * @property {{ forSession: ReturnType<typeof import('./gateway.js').createGateway>['forSession'] }} [gateway] the MCP gateway; every session then gets one on its proxy port
  * @property {{ spawnWithPty: Function }} [sdk] defaults to @microsoft/mxc-sdk/v1
  * @property {(o: { command: string, cwd: string, env: Record<string, string>, size?: { rows: number, columns: number } }) => Promise<any>} [hostPty]
@@ -339,6 +339,12 @@ export function createRunner({
     let req;
     try {
       fs.mkdirSync(win(temp), { recursive: true });
+      // Its skills are copies in its own folder, beside tmp and not in it, so nothing it writes and no later change to the installed files reaches them.
+      if (skills?.snapshot && skillSet.mounted.length) {
+        const snap = skills.snapshot(skillSet.mounted, path.join(win(root), id, 'skills'));
+        skillSet.mounted = snap.mounted;
+        skillSet.skipped.push(...snap.skipped);
+      }
       // Kept between sessions: the CLI's sign-in, settings and history for this identity.
       if (backend) fs.mkdirSync(backend.home, { recursive: true });
       if (backend && skills) skillSet.skipped.push(...skills.link(backend.home, skillSet.mounted));

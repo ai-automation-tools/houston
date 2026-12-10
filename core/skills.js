@@ -5,9 +5,11 @@
 //             (houston-skills\<profile>\<name>, beside the data folder), recording its content
 //             hash; no links, at most 200 files and 5 MB.
 //   attach    a `skill:<name>` grant with permission `use` on an identity.
-// A session gets each attached skill of its profile read-only: the folder is added to its
-// container's read-only paths and, for an agent CLI, linked into its home's `skills` folder,
-// where Claude Code and Codex look. A skill whose files changed since install isn't mounted.
+// A session gets each attached skill of its profile read-only: a copy made at its start, in the
+// session's own folder and checked against the install hash, is added to its container's
+// read-only paths and, for an agent CLI, linked into its home's `skills` folder, where Claude
+// Code and Codex look. A skill whose files changed since install isn't mounted, and a change
+// after the start never reaches a running session (HOU-SEC-021, AT-27).
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -132,7 +134,7 @@ export function createSkills({ db, audit, root, now = () => new Date() }) {
      * @param {string} profile @param {(name: string) => { decision: string }} allowed
      */
     forSession(profile, allowed) {
-      /** @type {{ name: string, folder: string }[]} */
+      /** @type {{ name: string, folder: string, hash: string }[]} */
       const mounted = [];
       /** @type {{ name: string, reason: string }[]} */
       const skipped = [];
@@ -141,14 +143,40 @@ export function createSkills({ db, audit, root, now = () => new Date() }) {
         const folder = path.join(root, profile, r.name);
         let hash = null;
         try { hash = skillHash(folder); } catch { /* gone or changed into something else */ }
-        if (hash === r.hash) mounted.push({ name: r.name, folder });
+        if (hash === r.hash) mounted.push({ name: r.name, folder, hash: r.hash });
         else skipped.push({ name: r.name, reason: 'its files changed since it was installed; install it again' });
       }
       return { mounted, skipped };
     },
 
     link: linkSkills,
+    snapshot: snapshotSkills,
   };
+}
+
+/**
+ * Copy each skill a session gets into `into` (its own folder) and check the copy against the
+ * install hash; the session mounts the copies, so the installed files can change after its
+ * start without reaching it (HOU-SEC-021).
+ * @param {{ name: string, folder: string, hash: string }[]} mounted forSession's
+ * @param {string} into
+ * @returns {{ mounted: { name: string, folder: string, hash: string }[], skipped: { name: string, reason: string }[] }}
+ */
+export function snapshotSkills(mounted, into) {
+  const kept = [];
+  const skipped = [];
+  for (const s of mounted) {
+    const to = path.join(into, s.name);
+    try {
+      fs.cpSync(s.folder, to, { recursive: true, verbatimSymlinks: true, errorOnExist: true });
+      if (skillHash(to) !== s.hash) throw new Error('its files changed as the session started; install it again');
+      kept.push({ ...s, folder: to });
+    } catch (e) {
+      fs.rmSync(to, { recursive: true, force: true });
+      skipped.push({ name: s.name, reason: /** @type {Error} */ (e).message });
+    }
+  }
+  return { mounted: kept, skipped };
 }
 
 /**

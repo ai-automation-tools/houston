@@ -20,6 +20,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { VAULT_REF, redactText } from './redact.js';
 
 export const SCHEMA = 'houston.audit/v0.1';
@@ -92,11 +93,13 @@ function checkLine(text, last, first, prev) {
  * @param {string} file
  * @param {boolean} first
  * @param {Link | null} [prev] see checkLine
+ * @param {boolean} [writing] the open segment, read while the Core may be writing to it: a last line with no
+ *   line end yet is that write, not a tear (a tear from a crash is found at start, when nothing writes)
  * @returns {Generator<any, { last: Link | null, bad: { line: number, reason: string } | null }>}
  */
-function* walk(file, first, prev = null) {
+function* walk(file, first, prev = null, writing = false) {
   const lines = fs.readFileSync(file, 'utf8').split('\n');
-  if (lines.at(-1) === '') lines.pop();
+  if (lines.at(-1) === '' || writing) lines.pop();
   if (!lines.length && !first) return { last: null, bad: { line: 0, reason: 'the segment is empty' } };
   /** @type {Link | null} */
   let last = null;
@@ -120,11 +123,12 @@ function segments(dir) {
  * Check every segment in `dir`.
  * @param {string} dir
  * @param {number} [at] a seq whose hash to report as `atHash` (the anchor's)
+ * @param {{ live?: boolean }} [o] live: the Core is running and may be writing the newest segment
  * @returns {{ breaks: Break[], recorded: Set<string>, head: Link | null, tail: { n: number, intact: boolean } | null, events: number, pruned: number, atHash: string | null }}
  *   `recorded` holds the breaks an `audit.break` event already names; `head` is the newest good event; `tail` the newest
  *   segment; `pruned` the highest segment number retention deleted (0 for none).
  */
-export function verifyDir(dir, at = -1) {
+export function verifyDir(dir, at = -1, { live = false } = {}) {
   const have = segments(dir);
   /** @type {(Break & { n: number })[]} */
   const found = [];
@@ -139,7 +143,7 @@ export function verifyDir(dir, at = -1) {
   let prev = null;
   for (const n of have) {
     const segment = segmentName(n);
-    const it = walk(path.join(dir, segment), n === 1, have.includes(n - 1) ? prev : null);
+    const it = walk(path.join(dir, segment), n === 1, have.includes(n - 1) ? prev : null, live && n === have.at(-1));
     let step = it.next();
     for (; !step.done; step = it.next()) {
       events++;
@@ -158,6 +162,24 @@ export function verifyDir(dir, at = -1) {
   for (let n = pruned + 1; n < (have.at(-1) ?? 0); n++) if (!have.includes(n)) found.push({ n, segment: segmentName(n), line: 0, reason: 'the segment file is missing' });
   const breaks = found.sort((a, b) => a.n - b.n || a.line - b.line).map(({ n: _, ...b }) => b);
   return { breaks, recorded, head, tail, events, pruned, atHash };
+}
+
+/**
+ * verifyDir on a worker thread, for a running Core: a check of a large log takes seconds, and on
+ * the Core's own loop it would hold up everything else, Stop All included (HOU-SEC-005, AT-24).
+ * @param {string} dir @returns {Promise<{ breaks: Break[], events: number, head: Link | null }>}
+ */
+export function verifyDirAsync(dir) {
+  return new Promise((resolve, reject) => {
+    const w = new Worker(new URL(import.meta.url), { workerData: { verifyDir: dir } });
+    w.once('message', resolve);
+    w.once('error', reject);
+    w.once('exit', (code) => { if (code) reject(new Error(`the audit check stopped with code ${code}`)); });
+  });
+}
+if (!isMainThread && workerData?.verifyDir) {
+  const { breaks, events, head } = verifyDir(workerData.verifyDir, -1, { live: true });
+  parentPort?.postMessage({ breaks, events, head });
 }
 
 /**
@@ -298,6 +320,8 @@ export function openAudit(dir, { now = () => new Date().toISOString(), segmentBy
     system,
     /** Check the files again, as they are on disk now. */
     verify: () => { const { breaks, events, head } = verifyDir(dir); return { breaks, events, head }; },
+    /** The same, off the Core's loop. */
+    verifyAsync: () => verifyDirAsync(dir),
     /** The newest event's `{seq, hash}`, for the anchor. */
     head: () => last,
     /** Bytes in every segment. */
