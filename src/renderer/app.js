@@ -164,9 +164,9 @@ function showAsk() {
     return;
   }
   focusBeforeAsk ??= document.activeElement;
-  // The name is the client's own (MCP clientInfo), so it says who asked, not who it is.
-  $('confirm-who').textContent = !ask.client ? 'An MCP client that gave no name'
-    : /^houston-chat\b/.test(ask.client) ? 'The chat pane' : `"${ask.client}" (its own name for itself)`;
+  // The name is the client's own (MCP clientInfo), so it says who asked, not who it is: no name
+  // gets a friendlier label, since any client holding the token could give it (the chat is houston-chat).
+  $('confirm-who').textContent = ask.client ? `"${ask.client}" (its own name for itself)` : 'An MCP client that gave no name';
   if (mainEl.classList.contains('no-terminal')) setTerminalOpen(true);
   // A command names the terminal it goes to; a Cronsole task (cron_run) names Cronsole; a
   // click or typing (tab_click, tab_fill) names the attached tab's host.

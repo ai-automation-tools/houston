@@ -252,7 +252,7 @@ export function navigationTools(src) {
       },
     }],
     ['open_file', {
-      description: "Open a file or folder from Project Hub's tree in VS Code, or reveal it in Explorer. Takes the node id that sidebar_search returns, not a path. To view an HTML file in the app, use open_tab with its path instead.",
+      description: "Open a file or folder from Project Hub's tree in VS Code, or reveal it in Explorer. Takes the node id that sidebar_search returns, not a path.",
       annotations: OPENS,
       inputSchema: {
         type: 'object',

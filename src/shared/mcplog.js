@@ -22,8 +22,8 @@ const AT_REST_ONLY_LENGTH = { terminal_run: ['command'], tab_fill: ['text'] };
 /** @param {string} s @param {number} max */
 const clip = (s, max) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 
-/** A client's own words, without control characters, clipped. @param {unknown} v @param {number} max */
-const plain = (v, max) => (typeof v === 'string' ? clip(v.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim(), max) : '');
+/** A client's own words, without control, zero-width or direction-changing characters, clipped. @param {unknown} v @param {number} max */
+const plain = (v, max) => (typeof v === 'string' ? clip(v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').trim(), max) : '');
 
 /**
  * Web addresses with their query string and fragment cut, where tokens and session ids
