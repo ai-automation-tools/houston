@@ -33,8 +33,9 @@ security invariants, which every change has to keep. In short:
 - **Secrets stay out of the repo and the renderer.** The chat's API key is read from
   the gitignored `.env` (or the environment) by the main process, kept out of the
   terminals' and Cronsole's environment, and sent only to the model's API. The MCP
-  token lives in `%APPDATA%\ai-command-center\mcp.json` with owner-only permissions
-  and is deleted on quit.
+  token lives in `%APPDATA%\ai-command-center\mcp.json` and is deleted on quit. At its
+  first start the app removes that folder's inherited access, so only you and SYSTEM can
+  open it (`core/acl.js`).
 
 **Not yet promised.** The agent harness planned in
 [ADR-004](docs/decisions/adr-004-core-companion-process.md) (agents as identities in OS

@@ -50,6 +50,7 @@ import { controls, settingsBody } from '../shared/scopes.js';
 import { PANE_ROWS, prefChange, terminalStart } from '../shared/prefs.js';
 import { bundleName, coreHealthRows, diagnosticsBundle, healthBody } from '../shared/health.js';
 import { tailLines } from '../../core/health.js';
+import { secureDirOnce } from '../../core/acl.js';
 import { appSecretValues } from './env.js';
 import { watchApprovals } from './approvals.js';
 import { conversationText, isConversationId, removeConversation, renameConversation, searchConversations, titleFrom, touchConversation } from '../shared/conversations.js';
@@ -1173,6 +1174,12 @@ app.on('will-quit', (e) => {
 
 logCrashes();
 app.whenReady().then(() => {
+  // The MCP server's token goes in this folder (mcp.json), and its settings say what terminals run.
+  // It inherits %APPDATA%'s access, which can name other local accounts (a CodexSandboxUsers
+  // group on the dev machine), so it becomes the operator's alone, as the Core's folder is.
+  try {
+    if (secureDirOnce(app.getPath('userData'))) appendLog('app.log', `${new Date().toISOString()} acl restricted the app folder to the operator and SYSTEM\n`);
+  } catch (err) { logError('acl', err); }
   nativeTheme.themeSource = store.layout().theme;
   serveShell();
   buildMenu();

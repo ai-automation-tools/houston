@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { installExtension } from 'electron-chrome-web-store';
 import { callControl, dataDir } from '../../core/client.js';
+import { hasInherited } from '../../core/acl.js';
 import { onPath } from './env.js';
 import { listExtensions } from './extensions.js';
 import { cleanOutput } from '../shared/output.js';
@@ -547,6 +548,11 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       .map((l) => { const e = JSON.parse(l); return `${e.tool || e.method}:${e.ok ? 'ok' : e.status || 'err'}`; });
     console.log(`[smoke] mcp log panel=${JSON.stringify(panel)} file=${JSON.stringify(logged)}`);
     check('MCP calls show in the panel and in mcp.log', panel.includes('terminal_run') && logged.some((/** @type {string} */ l) => l.startsWith('terminal_run:')), { panel, logged });
+    // mcp.json holds the MCP token: the profile folder must have dropped %TEMP%'s / %APPDATA%'s inherited access (core/acl.js).
+    if (process.platform === 'win32') {
+      const acl = execFileSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'icacls.exe'), [app.getPath('userData')], { encoding: 'utf8', windowsHide: true });
+      check("the app's folder, where mcp.json is, is the operator's and SYSTEM's alone: nothing inherited", !hasInherited(acl), { acl: acl.split('\n').length });
+    }
     // The Chat tab: what it tells the user (model and missing variables only; the key never leaves main).
     // + page reads the active tab, so make that example.com rather than whatever an earlier check left.
     const example = tabs.list().find((t) => /^https:\/\/example\.com/.test(t.url));
