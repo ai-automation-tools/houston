@@ -15,6 +15,11 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
+- **The window starts without waiting for the Core.** A hung or absent Core held the window for 3 to 5 s at start; now the profile name fills in when the Core answers, and the boot calls run together. The shell no longer waits for the MCP server or WSL, and a terminal waits for them at most 2 s. The window records how long each step of a start takes, in `app.log` and every smoke summary. *Audit 2026-12-09, HOU-PERF-001.*
+- **The audit log's fsync per event was measured under load and kept as is**: 7 noisy sessions and a connection loop didn't slow the Core ([spike](decisions/spikes/2026-12-10-perf-startup-and-audit.md)). *Audit 2026-12-09, HOU-PERF-002.*
+- **Houston is the name; ACC_ variables are now HOUSTON_.** `HOUSTON_CHAT_API_KEY`, `HOUSTON_CHAT_MODEL`, `HOUSTON_CRONSOLE_MCP`, `HOUSTON_CRONSOLE_UI` and `HOUSTON_USER_DATA`. The old `ACC_` names still work until the next release, with a line in `app.log`. Terminals get `HOUSTON_APP_MCP_URL` and `HOUSTON_APP_MCP_TOKEN` as well as the old `ACC_MCP_*`. The app is named Houston (`productName`), and its data folder stays `%APPDATA%\ai-command-center` until the move is decided before the installer. *Audit 2026-12-09, HOU-DEVEX-002.*
+- **Third-party notices.** `npm run notices` writes every production package with its licence text, each GitHub Release carries `THIRD_PARTY_NOTICES.txt` and says which tag its source is, and Health names it. *Audit 2026-12-09, HOU-RELEASE-008.*
+- **Packaging decision drafted (ADR-006, proposed), and the Core says which Node it runs on.** The `core.start` event and log line now carry the Node version, and `npm ci` refuses a Node older than 24. *Audit 2026-12-09, HOU-RELEASE-004.*
 - **Thirteen more abuse tests, and three fixes they found.** AT-17 to AT-29 attack the Control API's pipe, the egress proxy with loopback spellings, tool descriptions, the approval inbox, redaction, log floods, a crash mid-approval, Stop All under load, the model relay, host-run servers, skills and sub-agent caps. The fixes:
   - Stop All no longer waits behind a long Health check: the audit check runs on a worker thread.
   - A session now mounts its own checked copy of each skill, so editing the installed files can't change what a running session reads.

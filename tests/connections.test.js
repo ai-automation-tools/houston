@@ -16,7 +16,7 @@ test('Cronsole: not set up, failing, or its task count', () => {
   const info = { configured: true, ui: 'http://localhost:7373' };
   const off = cronsoleRow({ configured: false, ui: info.ui }, null);
   assert.equal(off.state, 'off');
-  assert.match(off.fix || '', /ACC_CRONSOLE_MCP/);
+  assert.match(off.fix || '', /HOUSTON_CRONSOLE_MCP/);
   assert.equal(cronsoleRow(info, null).state, 'off');
   const bad = cronsoleRow(info, { error: 'Timed out' });
   assert.deepEqual([bad.state, bad.detail], ['bad', 'Timed out']);
@@ -34,9 +34,9 @@ test('shells: every known shell gets a row, installed or with how to get it', ()
 });
 
 test('chat: never claims the key works, and names what to set', () => {
-  const off = chatRow({ model: '', missing: ['ANTHROPIC_API_KEY (or ACC_CHAT_API_KEY)', 'ACC_CHAT_MODEL (or ANTHROPIC_MODEL)'] });
+  const off = chatRow({ model: '', missing: ['ANTHROPIC_API_KEY (or HOUSTON_CHAT_API_KEY)', 'HOUSTON_CHAT_MODEL (or ANTHROPIC_MODEL)'] });
   assert.equal(off.state, 'off');
-  assert.equal(off.fix, 'Set ANTHROPIC_API_KEY (or ACC_CHAT_API_KEY) and ACC_CHAT_MODEL (or ANTHROPIC_MODEL) in .env, then restart the app.');
+  assert.equal(off.fix, 'Set ANTHROPIC_API_KEY (or HOUSTON_CHAT_API_KEY) and HOUSTON_CHAT_MODEL (or ANTHROPIC_MODEL) in .env, then restart the app.');
   const ok = chatRow({ model: 'claude-x', missing: [] });
   assert.equal(ok.state, 'ok');
   assert.match(ok.detail, /^claude-x · key set \(not tried/);

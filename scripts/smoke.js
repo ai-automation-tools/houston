@@ -33,7 +33,7 @@ if (install) { env.ACC_SMOKE_INSTALL = install; env.ACC_SMOKE_WAIT_MS = '25000';
 // A short temp path: past Windows' 260-character limit, IndexedDB fails to open.
 const profile = realProfile ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'acc-smoke-'));
 if (profile) {
-  env.ACC_USER_DATA = profile;
+  env.HOUSTON_USER_DATA = profile;
   // settings.json only (the quick links): nothing signed in, no history.
   const settings = path.join(process.env.APPDATA || '', 'ai-command-center', 'settings.json');
   /** @type {Record<string, unknown>} */

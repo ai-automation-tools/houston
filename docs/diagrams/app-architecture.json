@@ -930,7 +930,7 @@
       "dot": "cyan",
       "title": "Who reaches the MCP server",
       "items": [
-        "Claude Code in an app terminal: ACC_MCP_URL and ACC_MCP_TOKEN are in every terminal's environment",
+        "Claude Code in an app terminal: HOUSTON_APP_MCP_URL and HOUSTON_APP_MCP_TOKEN (and the old ACC_MCP_* names until the next release) are in every terminal's environment",
         "The chat panel, through the same server and token, so its calls are logged and confirmed like any client's",
         "Every call, refused ones too, goes to the sidebar's MCP tab and logs/mcp.log, with the connecting client named; terminal_run's last 50 runs are searchable there too",
         "Contained agent sessions, through the Core's gateway, once the operator installs and pins the houston server it is registered as"
@@ -963,8 +963,8 @@
       "title": "Optional parts",
       "items": [
         "Project Hub's engine runs on a worker thread in the app (ADR-005), from the profile's own config; a new profile starts with no folders, and Settings › Sources adds them or imports a separate Hub's config once",
-        "The chat needs ACC_CHAT_API_KEY and ACC_CHAT_MODEL; there is no default model",
-        "Cronsole starts only when ACC_CRONSOLE_MCP names its server script",
+        "The chat needs HOUSTON_CHAT_API_KEY and HOUSTON_CHAT_MODEL; there is no default model",
+        "Cronsole starts only when HOUSTON_CRONSOLE_MCP names its server script",
         "The News tab reads the sources listed in settings.json from the main process, an http(s) feed or a local .md file, with a 15 second deadline and a 2 MB cap; the page never names the address",
         "Closing the window hides Houston to the tray by default (layout.json closeToTray), so terminals, dev servers and the MCP server keep running; Quit exits",
         "Dev servers and the Git tab need a workspace folder; git and npm are found on PATH",

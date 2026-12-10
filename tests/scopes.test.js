@@ -50,7 +50,7 @@ test('values come from the snapshot: the Core\'s own limits, counts, chat and wo
   assert.equal(row(rows, 'Chat').value, 'on, model claude-x');
   assert.equal(row(rows, 'Project Hub').value, "built in, from this profile's projecthub folder");
   assert.equal(row(rows, 'Tabs, terminals and conversations').value, '1 tab, 2 terminals');
-  assert.equal(row(controls(snap({ chat: { model: '', missing: ['ACC_CHAT_API_KEY'] } })), 'Chat').value, 'off: ACC_CHAT_API_KEY not set');
+  assert.equal(row(controls(snap({ chat: { model: '', missing: ['HOUSTON_CHAT_API_KEY'] } })), 'Chat').value, 'off: HOUSTON_CHAT_API_KEY not set');
 });
 
 test('with no Core, its rows say why instead of a value', () => {

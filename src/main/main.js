@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { appendLog, logCrashes, logError } from './applog.js';
+import { mark } from './startup.js';
 import { builtIn, hub, importHub, subscribeHubEvents } from './hub.js';
 import { chat } from './chat.js';
 import { cronsole } from './cronsole.js';
@@ -54,7 +55,7 @@ import { PANE_ROWS, layoutPatch, prefChange, terminalStart } from '../shared/pre
 import { bundleName, coreHealthRows, diagnosticsBundle, healthBody } from '../shared/health.js';
 import { tailLines } from '../../core/health.js';
 import { secureDirOnce } from '../../core/acl.js';
-import { appSecretValues, childEnv } from './env.js';
+import { appSecretValues, childEnv, renamedWarnings } from './env.js';
 import { watchApprovals } from './approvals.js';
 import { STOP_ALL_DEADLINE_MS, isCoreCommandLine, stopAllText } from '../shared/stopall.js';
 import { dataDir as coreDataDir } from '../../core/client.js';
@@ -65,6 +66,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const execFileAsync = promisify(execFile);
 const ROOT = path.resolve(HERE, '..', '..');
 const CONFIRM_TIMEOUT_MS = 5 * 60 * 1000;
+const TERM_WAIT_MS = 2000;
 
 // acc://shell/... serves the shell UI. Mapped prefixes only, and every resolved path is
 // checked to stay under its folder, so a crafted URL can't read anything else on disk.
@@ -82,7 +84,9 @@ protocol.registerSchemesAsPrivileged([
 
 // ACC_USER_DATA: run on another profile (npm run smoke's throwaway one). Before the
 // single-instance lock, which is per profile, so a smoke run works beside the real app.
-if (process.env.ACC_USER_DATA) app.setPath('userData', process.env.ACC_USER_DATA);
+// The data folder keeps its first name while the app is called Houston (productName), until the
+// move is decided before the installer (HOU-DEVEX-002). ACC_USER_DATA is the old name of HOUSTON_USER_DATA.
+app.setPath('userData', process.env.HOUSTON_USER_DATA || process.env.ACC_USER_DATA || path.join(app.getPath('appData'), 'ai-command-center'));
 // A smoke run's downloads stay in its throwaway profile, out of the real Downloads folder.
 if (process.env.ACC_SMOKE_DIR) app.setPath('downloads', path.join(app.getPath('userData'), 'downloads'));
 
@@ -261,6 +265,7 @@ async function endCore() {
 
 /** @param {string} channel @param {...unknown} args */
 function send(channel, ...args) {
+  if (channel === 'term:data') mark('termData');
   if (shellView && !shellView.webContents.isDestroyed()) shellView.webContents.send(channel, ...args);
 }
 
@@ -853,7 +858,8 @@ async function createWindow() {
   const mcpReady = startMcp(allTools(sources), (e) => callLog.add(e))
     .then((m) => {
       mcp = m;
-      terminals.env = { ACC_MCP_URL: m.url, ACC_MCP_TOKEN: m.token };
+      // HOUSTON_APP_MCP_* is the name (the window's own server; HOUSTON_MCP_* is a session's gateway). ACC_MCP_* stays one more release (HOU-DEVEX-002).
+      terminals.env = { HOUSTON_APP_MCP_URL: m.url, HOUSTON_APP_MCP_TOKEN: m.token, ACC_MCP_URL: m.url, ACC_MCP_TOKEN: m.token };
       console.log(`[mcp] listening on ${m.url}`);
       offerMcp();
     })
@@ -978,6 +984,7 @@ async function createWindow() {
     const info = {
       Houston: `${app.getVersion()} (${sha})`, Electron: process.versions.electron, Chromium: process.versions.chrome, Node: process.versions.node,
       Windows: `${os.version()} (${os.release()})`, Profile: activeProfile(), 'Data folder': app.getPath('userData'),
+      Licence: 'GPL-3.0-only; third-party licences in THIRD_PARTY_NOTICES.txt on each release, or npm run notices',
     };
     return { app: info, rows: [...rows, ...coreHealthRows(h)], core: h };
   };
@@ -994,7 +1001,9 @@ async function createWindow() {
     return file;
   };
 
-  handle('app:info', async () => (await terminals.ready, {
+  // Not waiting for the WSL distributions: the shell list is asked for when the menu opens (HOU-PERF-001).
+  handle('app:shells', () => terminals.ready.then(() => terminals.list()));
+  handle('app:info', () => Promise.resolve(({
     quickLinks: store.settings().quickLinks,
     versions: { electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node },
     shell: terminals.shell,
@@ -1002,7 +1011,7 @@ async function createWindow() {
     windowsPty: conptyInfo(process.platform, os.release()),
     layout,
     browsePartition: BROWSE_PARTITION,
-  }));
+  })).finally(() => mark('appInfo')));
   // Pane sizes and open panes only: a preference goes through prefs:set and its checks (HOU-SEC-009).
   handle('layout:save', (patch) => store.saveLayout(layoutPatch(patch)));
 
@@ -1020,6 +1029,7 @@ async function createWindow() {
   };
   handle('hub:scan', async (fresh) => {
     const s = await hub.scan(Boolean(fresh));
+    mark('hubScan');
     sidebarRoots = rootFolders(s);
     return s;
   });
@@ -1083,6 +1093,9 @@ async function createWindow() {
   });
 
   handle('term:create', async (opts) => {
+    // The window no longer waits for these at load (HOU-PERF-001); a terminal does, at most 2 s, so the
+    // first one still has the MCP address and a WSL default shell is in the list.
+    await Promise.race([Promise.all([terminals.ready, mcpReady]), new Promise((r) => setTimeout(r, TERM_WAIT_MS))]);
     // No folder named (a workspace without one): Settings › Terminal › Terminals open in.
     const cwd = opts?.cwd || terminalStart(store.layout().terminalFolder, await sidebarFolders(), os.homedir());
     // Each field by name: a `run` from the renderer would start a managed run with no confirm (HOU-SEC-009).
@@ -1262,7 +1275,9 @@ async function createWindow() {
 
   // Loaded only for a smoke run, so the 1,500-line harness isn't parsed on every launch (HOU-ARCH-002).
   if (process.env.ACC_SMOKE_DIR) (await import('./smoke.js')).smoke(process.env.ACC_SMOKE_DIR, shellView.webContents, tabs, terminals, browseSession, saveDiagnostics);
-  await mcpReady;
+  // Not waiting for the MCP server: the first terminal does, briefly, so it still gets the address (HOU-PERF-001).
+  mark('loadURL');
+  shellView.webContents.once('dom-ready', () => mark('domReady'));
   await shellView.webContents.loadURL('acc://shell/index.html');
 }
 
@@ -1276,13 +1291,16 @@ app.on('will-quit', (e) => {
   if (ms > 0) { e.preventDefault(); setTimeout(() => app.quit(), ms); }
 });
 
+mark('modules');
 logCrashes();
 app.whenReady().then(() => {
+  mark('whenReady');
   // The MCP server's token goes in this folder (mcp.json), and its settings say what terminals run.
   // It inherits %APPDATA%'s access, which can name other local accounts (a CodexSandboxUsers
   // group on the dev machine), so it becomes the operator's alone, as the Core's folder is.
   try {
     if (secureDirOnce(app.getPath('userData'))) appendLog('app.log', `${new Date().toISOString()} acl restricted the app folder to the operator and SYSTEM\n`);
+    for (const w of renamedWarnings) appendLog('app.log', `${new Date().toISOString()} env ${w}\n`);
   } catch (err) { logError('acl', err); }
   nativeTheme.themeSource = store.layout().theme;
   serveShell();

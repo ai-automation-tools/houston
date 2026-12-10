@@ -199,6 +199,7 @@ test('the entry point exits 2 while another process holds the lock, and a killed
     first.once('exit', (code) => { clearTimeout(timer); reject(new Error(`the Core exited ${code}: ${err}`)); });
   });
   assert.equal(JSON.parse(line).event, 'core.start');
+  assert.equal(JSON.parse(line).node, process.version);
   // On Windows it serves the Control API, named in control.json.
   if (process.platform === 'win32') {
     assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'control.json'), 'utf8')).pipe, JSON.parse(line).pipe);

@@ -5985,7 +5985,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>Who reaches the MCP server</h3>
         </div>
         <ul>
-          <li>Claude Code in an app terminal: ACC_MCP_URL and ACC_MCP_TOKEN are in every terminal&#39;s environment</li>
+          <li>Claude Code in an app terminal: HOUSTON_APP_MCP_URL and HOUSTON_APP_MCP_TOKEN (and the old ACC_MCP_* names until the next release) are in every terminal&#39;s environment</li>
           <li>The chat panel, through the same server and token, so its calls are logged and confirmed like any client&#39;s</li>
           <li>Every call, refused ones too, goes to the sidebar&#39;s MCP tab and logs/mcp.log, with the connecting client named; terminal_run&#39;s last 50 runs are searchable there too</li>
           <li>Contained agent sessions, through the Core&#39;s gateway, once the operator installs and pins the houston server it is registered as</li>
@@ -6028,8 +6028,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <ul>
           <li>Without Project Hub the browser and terminals still work; Files and Bookmarks offer Retry. With its config in the profile, Hub&#39;s engine runs on a worker thread in the app (ADR-005); Settings › Sources imports a separate Hub&#39;s config into the profile once</li>
           <li>ACC_HUB_TOKEN from .env goes to Project Hub as a bearer header on every request when Hub asks for one</li>
-          <li>The chat needs ACC_CHAT_API_KEY and ACC_CHAT_MODEL; there is no default model</li>
-          <li>Cronsole starts only when ACC_CRONSOLE_MCP names its server script</li>
+          <li>The chat needs HOUSTON_CHAT_API_KEY and HOUSTON_CHAT_MODEL; there is no default model</li>
+          <li>Cronsole starts only when HOUSTON_CRONSOLE_MCP names its server script</li>
           <li>The News tab reads the sources listed in settings.json from the main process, an http(s) feed or a local .md file, with a 15 second deadline and a 2 MB cap; the page never names the address</li>
           <li>Closing the window hides Houston to the tray by default (layout.json closeToTray), so terminals, dev servers and the MCP server keep running; Quit exits</li>
           <li>Dev servers and the Git tab need a workspace folder; git and npm are found on PATH</li>

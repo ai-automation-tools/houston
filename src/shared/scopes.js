@@ -78,8 +78,8 @@ export function controls(s) {
     { label: 'News sources', scope: 'profile', value: count(s.newsSources, 'source'), where: 'Settings › Sources (settings.json newsSources)' },
     { label: 'Feed index', scope: 'profile', value: s.feedIndex || 'none', where: 'Settings › Sources (settings.json feedIndex): the index.json a scheduled job writes (Feed tab, start page)' },
     { label: 'Ad blocking', scope: 'profile', value: s.adBlock ? 'on' : 'off', where: 'Settings › Browser, or the Extensions menu' },
-    { label: 'Chat', scope: 'profile', value: s.chat.missing.length ? `off: ${s.chat.missing.join(', ')} not set` : `on, model ${s.chat.model}`, where: '.env: ACC_CHAT_API_KEY (or ANTHROPIC_API_KEY) and ACC_CHAT_MODEL; the key never leaves the main process' },
-    { label: 'Cronsole', scope: 'profile', value: s.cronsole.configured ? `connected${s.cronsole.ui ? `, UI at ${s.cronsole.ui}` : ''}` : 'not set', where: '.env: ACC_CRONSOLE_MCP and ACC_CRONSOLE_UI' },
+    { label: 'Chat', scope: 'profile', value: s.chat.missing.length ? `off: ${s.chat.missing.join(', ')} not set` : `on, model ${s.chat.model}`, where: '.env: HOUSTON_CHAT_API_KEY (or ANTHROPIC_API_KEY) and HOUSTON_CHAT_MODEL; the key never leaves the main process' },
+    { label: 'Cronsole', scope: 'profile', value: s.cronsole.configured ? `connected${s.cronsole.ui ? `, UI at ${s.cronsole.ui}` : ''}` : 'not set', where: '.env: HOUSTON_CRONSOLE_MCP and HOUSTON_CRONSOLE_UI' },
     // Workspace: the active one.
     { label: 'Folder', scope: 'workspace', value: s.workspace.folder || 'none', where: 'Set when the workspace is added; agent sessions start here' },
     { label: 'Tabs, terminals and conversations', scope: 'workspace', value: `${count(s.workspace.tabs, 'tab')}, ${count(s.workspace.terminals, 'terminal')}`, where: 'Saved as you work and restored when the workspace opens' },

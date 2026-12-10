@@ -21,6 +21,7 @@ import { HOME_SECTIONS } from '../shared/home.js';
 import { store } from './store.js';
 import { smokeDialogs, smokeMenus } from './smokemenus.js';
 import { savePage } from './downloads.js';
+import { marks } from './startup.js';
 
 /** @typedef {import('./tabs.js').Tabs} Tabs */
 /** @typedef {import('./terminal.js').Terminals} Terminals */
@@ -40,7 +41,8 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
   /** @type {{ name: string, result: 'pass' | 'fail' | 'skip' | 'warn', detail?: string }[]} */
   const results = [];
   /** Measurements that are noted, never passed or failed (the Cron list's timing). @type {Record<string, unknown>} */
-  const notes = {};
+  // How long this launch took to start, filled in as it goes (HOU-PERF-001).
+  const notes = { startup: marks };
   /**
    * Write summary.json as it stands. After every check, with `complete: false`, so a run the
    * launcher's time limit kills still leaves each check it reached (AT-13 reads its own); at the end, `complete: true`.
@@ -672,7 +674,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         && /^Shipping notes/.test(convRun.reopened.title) && convRun.reopened.log && convRun.armed === 'Delete?'
         && convRun.after.names.length === 0 && /^New conversation/.test(convRun.after.title) && !files.legacy && files.index, { convRun, files });
     }
-    // The Cron tab (Cronsole's tasks through its MCP server, when ACC_CRONSOLE_MCP is set):
+    // The Cron tab (Cronsole's tasks through its MCP server, when HOUSTON_CRONSOLE_MCP is set):
     // the first task with recorded runs unfolds them and its newest opens as an acc://run
     // page; then Open Cronsole twice: one pinned tab, first in the strip, reused.
     const cronPanel = await wc.executeJavaScript(`(async () => {
@@ -970,7 +972,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
     // opened as a workspace; a click opens the diff as an acc://git page. The repo sits in
     // the throwaway profile, which scripts/smoke.js deletes once the app has quit (Windows
     // won't let it go while the app runs); with --profile it falls back to the temp folder.
-    const repo = process.env.ACC_USER_DATA
+    const repo = process.env.HOUSTON_USER_DATA
       ? fs.mkdtempSync(path.join(app.getPath('userData'), 'git-'))
       : fs.mkdtempSync(path.join(os.tmpdir(), 'acc-git-'));
     let gitRun = null;
@@ -1013,7 +1015,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       const held = terminals.listSessions().filter((s) => s.ws === 'git-smoke');
       for (const s of held) terminals.kill(s.id);
       console.log(`[smoke] git: closed ${held.length} terminal(s) in the repo`);
-      if (!process.env.ACC_USER_DATA) {
+      if (!process.env.HOUSTON_USER_DATA) {
         try {
           fs.rmSync(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
         } catch (err) {
@@ -1029,7 +1031,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
     // The Dev tab on a throwaway package: `npm run dev` starts a tiny server that prints
     // its address. Start from the row, wait for ready, fetch it, open the log page, then
     // Stop and check the port is closed. Same folder rules as the Git check.
-    const pkg = process.env.ACC_USER_DATA
+    const pkg = process.env.HOUSTON_USER_DATA
       ? fs.mkdtempSync(path.join(app.getPath('userData'), 'dev-'))
       : fs.mkdtempSync(path.join(os.tmpdir(), 'acc-dev-'));
     /** @type {any} */
@@ -1077,7 +1079,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       devRun = { error: err instanceof Error ? err.message : String(err) };
     } finally {
       for (const s of terminals.listSessions().filter((t) => t.ws === 'dev-smoke')) terminals.kill(s.id);
-      if (!process.env.ACC_USER_DATA) {
+      if (!process.env.HOUSTON_USER_DATA) {
         try {
           fs.rmSync(pkg, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
         } catch (err) {

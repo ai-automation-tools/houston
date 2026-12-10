@@ -283,7 +283,7 @@ export function navigationTools(src) {
 export function cronTools(src) {
   return new Map([
     ['cron_tasks', {
-      description: "The scheduled tasks Cronsole tracks (id, name, platform, schedule, status, next run, last run result), as the sidebar's Cron tab lists them. Needs Cronsole set up for the app (ACC_CRONSOLE_MCP).",
+      description: "The scheduled tasks Cronsole tracks (id, name, platform, schedule, status, next run, last run result), as the sidebar's Cron tab lists them. Needs Cronsole set up for the app (HOUSTON_CRONSOLE_MCP).",
       annotations: LOOKS,
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       run: async () => ({ tasks: await src.listCronTasks() }),

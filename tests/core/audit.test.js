@@ -189,6 +189,7 @@ test('the Core writes core.start and core.stop, and reports a break it finds at 
   const file = seg(path.join(dir, 'audit'));
   // The first start also makes the operator.
   assert.deepEqual(readLines(file).map((l) => JSON.parse(l).type), ['core.start', 'identity.lifecycle', 'core.stop']);
+  assert.equal(JSON.parse(readLines(file)[0]).node, process.version);
   writeLines(file, readLines(file).map((l) => l.replace('core.stop', 'core.nap')));
   const core = start(dir);
   // The edited line breaks the chain, and the good log now ends before the anchored core.stop.
