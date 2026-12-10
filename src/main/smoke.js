@@ -40,6 +40,8 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
   const live = process.env.ACC_SMOKE_LIVE === '1';
   /** @type {{ name: string, result: 'pass' | 'fail' | 'skip' | 'warn', detail?: string }[]} */
   const results = [];
+  /** Measurements that are noted, never passed or failed (the Cron list's timing). @type {Record<string, unknown>} */
+  const notes = {};
   /**
    * Write summary.json as it stands. After every check, with `complete: false`, so a run the
    * launcher's time limit kills still leaves each check it reached (AT-13 reads its own); at the end, `complete: true`.
@@ -47,7 +49,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
    */
   const writeSummary = (complete) => {
     const count = (/** @type {string} */ r) => results.filter((x) => x.result === r).length;
-    const summary = { live, complete, passed: count('pass'), failed: count('fail'), skipped: count('skip'), warnings: count('warn'), checks: results };
+    const summary = { live, complete, passed: count('pass'), failed: count('fail'), skipped: count('skip'), warnings: count('warn'), notes, checks: results };
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'summary.json'), JSON.stringify(summary, null, 2));
     return summary;
@@ -639,7 +641,21 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
     // the first task with recorded runs unfolds them and its newest opens as an acc://run
     // page; then Open Cronsole twice: one pinned tab, first in the strip, reused.
     const cronPanel = await wc.executeJavaScript(`(async () => {
+      // Timing (a note, not a check): the click to the first rows on screen, then each filter keystroke to its redraw painted.
+      const painted = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+      const clicked = performance.now();
       document.querySelector('.side-tabs [data-panel="cron"]').click();
+      for (let i = 0; i < 1800 && !document.querySelector('#cron-list .row.task') && performance.now() - clicked < 30000; i++) await painted();
+      const openMs = document.querySelector('#cron-list .row.task') ? Math.round(performance.now() - clicked) : null;
+      const filter = document.getElementById('cron-filter');
+      const keys = [];
+      for (const typed of ['u', 'up', 'upd', 'upda', 'updat', 'update', 'updat', 'upda', 'upd', 'up', 'u', '']) {
+        const t = performance.now();
+        filter.value = typed;
+        filter.dispatchEvent(new Event('input'));
+        await painted();
+        keys.push(Math.round(performance.now() - t));
+      }
       for (let i = 0; i < 60 && /Asking/.test(document.getElementById('cron-list').textContent); i++) await new Promise((r) => setTimeout(r, 500));
       const docs = document.getElementById('cron-docs');
       docs.click();
@@ -677,8 +693,10 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         pinnedFirst: document.querySelector('#tab-list .tab') === pinned[0],
         badge: document.querySelector('.side-tabs [data-panel="cron"] .tab-badge')?.textContent ?? '0',
         failedActive: rows.filter((r) => r.classList.contains('failed') && /Status: ACTIVE/.test(r.title)).length,
+        timing: { tasks: rows.length, openMs, keyMs: keys, keyMaxMs: Math.max(...keys), keyMedianMs: keys.toSorted((a, b) => a - b)[keys.length >> 1] },
       };
     })()`);
+    notes.cronTiming = cronPanel.timing;
     console.log(`[smoke] cronsole=${JSON.stringify({ ...cronPanel, list: cronPanel.list.length })} tabs=${JSON.stringify(tabs.list().map((t) => t.url))}`);
     check('Cronsole: the Cron tab lists tasks and Open Cronsole keeps one pinned tab first', cronPanel.tasks > 0 && cronPanel.pinnedTabs === 1 && cronPanel.pinnedFirst, cronPanel.note ?? cronPanel.info, { live: true });
     const docsNames = docsTasks(cronPanel.list).map((t) => t.name);
