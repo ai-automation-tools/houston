@@ -39,7 +39,8 @@ model is [harness-requirements.md](docs/product/harness-requirements.md). In sho
 - **Web pages are untrusted.** Browser tabs run sandboxed with context isolation. The only
   preloads they get are the extension-API ones, which act only on `chrome-extension://` pages,
   and the ad blocker's, which only fetches the CSS that hides ad slots. They can't reach the
-  shell UI's IPC, navigate to `javascript:`, `data:` or the app's own `acc://` pages, and every
+  shell UI's IPC, navigate to `javascript:`, `data:` or the app's own `acc://` pages (nor can an extension, by
+  opening or updating a tab), and every
   permission request (camera, microphone, location, notifications, devices) is denied unless it
   is on a short allowlist.
 - **Extensions install only from a short supported list, and only once you agree.** Adding one

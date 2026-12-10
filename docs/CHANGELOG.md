@@ -15,6 +15,8 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
+- **An extension can't open the app's own pages or local files in a tab** (2026-12-10). *Audit 2026-12-09, HOU-SEC-010.* A tab an extension creates is checked like a link on an extension page, so `acc://` pages, `file:` paths and `javascript:` open as a blank tab. A load no page started (an extension's `chrome.tabs.update`, which skips the link check) is stopped when it heads for an `acc:` or `file:` page the app never sent that tab to; Reload and Back to one it did still work.
+
 - **Health names the commit, and a version tag makes a release** (2026-12-10). *Audit 2026-12-09, HOU-RELEASE-002.* Health and the diagnostics bundle show `0.1.0 (<commit>)`, since no version has been cut since 0.1.0. A new `release.yml` workflow runs on a pushed `vX.Y.Z` tag: lint and tests, the tag checked against `package.json`, the notes taken from that version's section here, and a GitHub Release with the source. No tag has been pushed: the first, v0.2.0, waits on a passing `npm run gate`.
 
 - **The README leads with the control plane; the licence notes are current** (2026-12-10). *Audit 2026-12-09, HOU-PRODUCT-001 (D-01), HOU-DOCS-002.* The README's first sentence now says what Houston is for: a local control plane for coding agents on Windows, with identities, grants, a gateway, an audit trail and no cloud. `AGENTS.md`, ADR-001 and `docs/UPSTREAMS.md` say electron-chrome-extensions 4.10 and the Web Store library are MIT and that GPL-3.0-or-later is Houston's own choice (D-05), and `extensions.js` stops passing the `license` option the library no longer reads.
