@@ -10,6 +10,8 @@ import { layoutPrefs } from '../shared/prefs.js';
 import { chatFileName, cleanWorkspaces } from '../shared/workspaces.js';
 import { cleanIndex, isConversationId, touchConversation } from '../shared/conversations.js';
 import { profileBase } from './profile.js';
+import { readJsonFile } from './jsonfile.js';
+import { logError } from './applog.js';
 
 /** @param {string} name */
 const file = (name) => path.join(profileBase(), name);
@@ -25,11 +27,7 @@ const chatDir = (ws) => {
  * @param {unknown} fallback
  */
 function readJson(name, fallback) {
-  try {
-    return JSON.parse(fs.readFileSync(file(name), 'utf8'));
-  } catch {
-    return fallback;
-  }
+  return readJsonFile(file(name), fallback, (err, keptAs) => logError('store', keptAs ? `${name} couldn't be read, kept as ${path.basename(keptAs)}: ${err.message}` : `${name}: ${err.message}`));
 }
 
 /**

@@ -77,6 +77,18 @@ export async function discover({ known = KNOWN, timeoutMs = 1500 } = {}) {
  * @param {{ port: number, token: string, onEvent: (e: { method: string, path: string, status: number | null, reason: string }) => void }} o
  * @returns {(req: http.IncomingMessage, res: http.ServerResponse) => void}
  */
+/**
+ * What the relay passes on: the model APIs by POST and the model list by GET, by exact path.
+ * Anything else, a runtime's management API included (pull, delete, load), is refused (HOU-SEC-016).
+ * @param {string | undefined} method @param {string} pathname with its query, if any
+ */
+export function relayAllowed(method, pathname) {
+  const p = pathname.split('?')[0];
+  if (method === 'GET') return p === '/v1/models';
+  // Claude Code also counts tokens against the Messages API it's pointed at.
+  return method === 'POST' && (Object.values(APIS).includes(p) || p === `${APIS.messages}/count_tokens`);
+}
+
 export function relay({ port, token, onEvent }) {
   return (req, res) => {
     const pathname = (req.url ?? '').slice(RELAY.length) || '/';
@@ -84,6 +96,12 @@ export function relay({ port, token, onEvent }) {
     if (!bearerMatches(req.headers.authorization, token) && !(typeof key === 'string' && bearerMatches(`Bearer ${key}`, token))) {
       onEvent({ method: req.method ?? '', path: pathname.slice(0, 200), status: 401, reason: 'no session token' });
       res.writeHead(401, { 'content-type': 'text/plain' }).end('The session token is required.\n');
+      return;
+    }
+    if (!relayAllowed(req.method, pathname)) {
+      onEvent({ method: req.method ?? '', path: pathname.slice(0, 200), status: 403, reason: 'not a model API: the relay passes only POST to the chat, responses and messages APIs and GET /v1/models' });
+      res.writeHead(403, { 'content-type': 'text/plain' }).end('Only the model APIs are relayed.\n');
+      req.resume();
       return;
     }
     const headers = { ...req.headers };

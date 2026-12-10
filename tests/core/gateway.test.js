@@ -419,6 +419,17 @@ test('an http server on loopback is reached with its header from the vault; its 
   assert.ok(events().some((e) => e.action === 'mcp.update' && e.server.was === 'http://127.0.0.1:1/mcp'));
   assert.ok(!JSON.stringify(events()).includes(appToken), 'the app\'s token is in no audit event');
   assert.throws(() => gateway.update('nope', url), /no MCP server/);
+
+  // The app restarts on another port: the call that finds it gone fails, and the next one in the same session reaches the new address (HOU-AIMCP-007).
+  await new Promise((r) => app.close(() => r(undefined)));
+  const moved = createMcpServer({ token: appToken, tools, version: '1' });
+  await new Promise((r) => moved.listen(0, '127.0.0.1', () => r(undefined)));
+  t.after(() => moved.close());
+  gateway.update('app', `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (moved.address()).port}/mcp`);
+  const gone = await s.rpc('tools/call', { name: 'app.hello', arguments: {} });
+  assert.equal(gone.body.result.isError, true);
+  const back = await s.rpc('tools/call', { name: 'app.hello', arguments: {} });
+  assert.equal(back.body.result.content[1].text, '{"said":"hello"}');
 });
 
 test('a session sees only its own profile\'s servers: another profile\'s is neither listed nor callable', { skip: !WIN && 'the Core is Windows only' }, async (t) => {

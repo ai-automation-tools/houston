@@ -19,6 +19,7 @@ import { cleanOutput } from '../shared/output.js';
 import { docsTasks } from '../shared/cronsole.js';
 import { HOME_SECTIONS } from '../shared/home.js';
 import { store } from './store.js';
+import { smokeMenus } from './smokemenus.js';
 import { savePage } from './downloads.js';
 
 /** @typedef {import('./tabs.js').Tabs} Tabs */
@@ -34,9 +35,6 @@ import { savePage } from './downloads.js';
  * @param {Electron.Session} browseSession
  * @param {(() => Promise<string>) | null} [saveDiagnostics] Help › Save Diagnostics Bundle, without the Explorer window
  */
-/** What each context menu would have shown during a smoke run, in order: main.js's showMenu records them instead of drawing them. @type {string[][]} */
-export const smokeMenus = [];
-
 export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics = null) {
   const live = process.env.ACC_SMOKE_LIVE === '1';
   /** @type {{ name: string, result: 'pass' | 'fail' | 'skip' | 'warn', detail?: string }[]} */

@@ -271,7 +271,7 @@ export function createRunner({
           onEvent: (e) => audit.append({
             type: 'egress.connect', action: 'net.connect', identity: { subject: identity, containment: who.containment }, session_id: id,
             resource: { type: 'Host', id: `127.0.0.1:${runtime.port}` },
-            decision: { result: e.status === 401 ? 'deny' : 'allow', policy_version: version, policy_ids: [], reasons: [e.reason] },
+            decision: { result: e.status === 401 || e.status === 403 ? 'deny' : 'allow', policy_version: version, policy_ids: [], reasons: [e.reason] },
             egress: { scheme: 'relay', method: e.method, path: e.path, status: e.status, runtime: runtime.id },
           }),
         }) : null;

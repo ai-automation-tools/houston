@@ -22,7 +22,7 @@ import { setupDownloads, showDownload } from './downloads.js';
 import { Terminals, ptyDrainMs } from './terminal.js';
 import { extensionsMenu, listExtensions, setupExtensions } from './extensions.js';
 import { loadBlocker } from './adblock.js';
-import { smoke, smokeMenus } from './smoke.js';
+import { smokeMenus } from './smokemenus.js';
 import { serveDocs, invalidateDocsIndex } from './docs.js';
 import { diffPage as gitDiff, status as gitStatus } from './git.js';
 import { DevServers } from './devservers.js';
@@ -49,7 +49,7 @@ import { core } from './core.js';
 import { coreSettings, createAgents, identitiesPage, integrations, transcriptPage } from './agents.js';
 import { feed, homeInfo } from './feed.js';
 import { controls, settingsBody } from '../shared/scopes.js';
-import { PANE_ROWS, prefChange, terminalStart } from '../shared/prefs.js';
+import { PANE_ROWS, layoutPatch, prefChange, terminalStart } from '../shared/prefs.js';
 import { bundleName, coreHealthRows, diagnosticsBundle, healthBody } from '../shared/health.js';
 import { tailLines } from '../../core/health.js';
 import { secureDirOnce } from '../../core/acl.js';
@@ -991,7 +991,8 @@ async function createWindow() {
     layout,
     browsePartition: BROWSE_PARTITION,
   }));
-  handle('layout:save', (patch) => store.saveLayout(patch));
+  // Pane sizes and open panes only: a preference goes through prefs:set and its checks (HOU-SEC-009).
+  handle('layout:save', (patch) => store.saveLayout(layoutPatch(patch)));
 
   handle('hub:health', () => hub.health());
   // The Files tree's top-level folders, from the sidebar's last scan, for where a terminal
@@ -1072,7 +1073,8 @@ async function createWindow() {
   handle('term:create', async (opts) => {
     // No folder named (a workspace without one): Settings › Terminal › Terminals open in.
     const cwd = opts?.cwd || terminalStart(store.layout().terminalFolder, await sidebarFolders(), os.homedir());
-    const t = terminals.create({ ...opts, cwd, auto: !opts?.cwd, shell: opts?.shell ?? store.layout().defaultShell, ws: spaces.active });
+    // Each field by name: a `run` from the renderer would start a managed run with no confirm (HOU-SEC-009).
+    const t = terminals.create({ cwd, cols: opts?.cols, rows: opts?.rows, auto: !opts?.cwd, shell: opts?.shell ?? store.layout().defaultShell, ws: spaces.active });
     send('recent:changed', store.addRecent({ type: 'terminal', target: t.cwd, label: t.cwd }));
     return t;
   });
@@ -1229,7 +1231,8 @@ async function createWindow() {
   // An imported Project Hub is started at launch (src/main/hub.js), so the pane offers a restart.
   handle('prefs:restart', () => { app.relaunch(); app.quit(); });
 
-  if (process.env.ACC_SMOKE_DIR) smoke(process.env.ACC_SMOKE_DIR, shellView.webContents, tabs, terminals, browseSession, saveDiagnostics);
+  // Loaded only for a smoke run, so the 1,500-line harness isn't parsed on every launch (HOU-ARCH-002).
+  if (process.env.ACC_SMOKE_DIR) (await import('./smoke.js')).smoke(process.env.ACC_SMOKE_DIR, shellView.webContents, tabs, terminals, browseSession, saveDiagnostics);
   await mcpReady;
   await shellView.webContents.loadURL('acc://shell/index.html');
 }

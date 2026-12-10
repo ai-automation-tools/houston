@@ -546,6 +546,9 @@ export function createGateway({
         return shaped.result;
       } catch (e) {
         const why = /** @type {Error} */ (e).message;
+        // A failed upstream is dropped, so the next call starts it again from its registration: an http
+        // server that moved (Houston restarted) is found at its new address with its current secret (HOU-AIMCP-007).
+        if (e instanceof UpstreamError && running.get(server)) { running.delete(server); inst.close().catch(() => {}); }
         record('allow', 'allowed', { policy_ids: d.determining_policies, status: 'error', error_code: e instanceof UpstreamError ? 'upstream' : 'internal' });
         return { content: [{ type: 'text', text: `The MCP server '${server}' failed: ${vault.redact(why)}` }], isError: true };
       }

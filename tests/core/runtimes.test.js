@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { BACKENDS } from '../../core/backends.js';
-import { RELAY, discover, relay } from '../../core/runtimes.js';
+import { RELAY, discover, relay, relayAllowed } from '../../core/runtimes.js';
 
 /** @param {http.RequestListener} handler */
 async function serve(t, handler) {
@@ -56,6 +56,22 @@ test('the relay passes a session\'s request to the runtime, streamed, without it
   for (const h of [{}, { authorization: 'Bearer wrong' }, { 'x-api-key': 'session-tokeN' }]) assert.equal((await post(h)).status, 401);
   assert.equal(rt.seen.length, before, 'a refused request never reaches the runtime');
   assert.deepEqual(events.map((e) => e.status), [200, 200, 401, 401, 401]);
+
+  // A runtime's management API is never reached, even with the token (HOU-SEC-016).
+  const auth = { authorization: 'Bearer session-token' };
+  for (const [method, p] of [['POST', '/api/pull'], ['DELETE', '/api/delete'], ['POST', '/v1/chat/completions/../../api/pull'], ['GET', '/v1/chat/completions'], ['PUT', '/v1/models']]) {
+    assert.equal((await fetch(`http://127.0.0.1:${port}${RELAY}${p}`, { method, headers: auth })).status, 403, `${method} ${p}`);
+  }
+  assert.equal(rt.seen.length, before, 'none reached the runtime');
+  assert.equal(events.at(-1).status, 403);
+});
+
+test('relayAllowed: the model APIs by POST and the model list by GET, by exact path', () => {
+  assert.ok(relayAllowed('POST', '/v1/messages'));
+  assert.ok(relayAllowed('POST', '/v1/responses?x=1'));
+  assert.ok(relayAllowed('GET', '/v1/models'));
+  assert.ok(relayAllowed('POST', '/v1/messages/count_tokens'));
+  for (const [m, p] of [['GET', '/api/tags'], ['POST', '/v1/models'], ['POST', '/v1/messages/'], ['POST', '/V1/messages'], [undefined, '/v1/messages']]) assert.equal(relayAllowed(m, p), false, `${m} ${p}`);
 });
 
 test('each backend points at the relay in the API it speaks: Codex a Responses provider keyed by the session token, Claude Code Anthropic variables', () => {
