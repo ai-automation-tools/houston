@@ -9,7 +9,8 @@ import { decide } from '../../core/policy.js';
 
 /** @param {import('node:test').TestContext} t @param {string | object | null} body */
 function repo(t, body) {
-  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'repo-policy-'));
+  // The long-name path, as the runner resolves a workspace: a CI temp folder can be an 8.3 name.
+  const ws = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'repo-policy-')));
   t.after(() => fs.rmSync(ws, { recursive: true, force: true }));
   if (body !== null) {
     fs.mkdirSync(path.join(ws, '.houston'));
