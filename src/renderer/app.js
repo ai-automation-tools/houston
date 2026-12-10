@@ -162,7 +162,7 @@ async function openTerminal(cwd, shell) {
   try {
     return await terminals.open(cwd, shell);
   } catch (err) {
-    toast(`Couldn't start a terminal: ${err instanceof Error ? err.message : err}`);
+    toast(`Couldn't start a terminal: ${err instanceof Error ? err.message : err}`, null, { error: true });
     return null;
   }
 }
@@ -270,7 +270,7 @@ async function answerApproval(answer) {
   try {
     await api.approvals.decide(card.id, answer);
   } catch (err) {
-    toast(`Couldn't answer: ${err instanceof Error ? err.message : err}`);
+    toast(`Couldn't answer: ${err instanceof Error ? err.message : err}`, null, { error: true });
   }
 }
 
@@ -560,7 +560,7 @@ function nextId(store, id) {
   return '';
 }
 
-star.addEventListener('click', () => { bookmarkPage().catch((err) => toast(markError(err))); });
+star.addEventListener('click', () => { bookmarkPage().catch((err) => toast(markError(err), null, { error: true })); });
 /**
  * A menu or form of the shell's covers the page, or stops covering it: the page is a view
  * drawn above the window, so it's hidden meanwhile, unless a pane still covers it after.
@@ -719,7 +719,7 @@ api.downloads.onEvent((/** @type {{ state: string, name: string, file?: string, 
 
 const sidebar = new Sidebar({
   api, layout, openUrl, marks, openManager: (place) => bookmarkManager.open(place),
-  bookmarkPage: (place) => { bookmarkPage(place).catch((err) => toast(markError(err))); }, coverPage, openTerminal: (cwd) => openTerminal(cwd), viewDoc, openCronsole, openSettings: (section) => prefsPane.open(section), openHome: () => showHome(),
+  bookmarkPage: (place) => { bookmarkPage(place).catch((err) => toast(markError(err), null, { error: true })); }, coverPage, openTerminal: (cwd) => openTerminal(cwd), viewDoc, openCronsole, openSettings: (section) => prefsPane.open(section), openHome: () => showHome(),
   // An agent session's tab: main opened it (term:opened) or it was already open.
   focusTerminal: (id) => { setTerminalOpen(true); terminals.activate(id); },
 });
@@ -1153,7 +1153,7 @@ function runAction(action) {
   if (action === 'palette') palette.open();
   if (action === 'connections') connections.open();
   if (action === 'settings') prefsPane.open();
-  if (action === 'bookmark-page') bookmarkPage().catch((err) => toast(markError(err)));
+  if (action === 'bookmark-page') bookmarkPage().catch((err) => toast(markError(err), null, { error: true }));
   if (action === 'bookmark-manager') bookmarkManager.open();
   if (action === 'health') openUrl(HEALTH_URL);
   if (action === 'docs' || action.startsWith('docs:')) openDocs(docsUrl(action.slice(5) || 'docs'));

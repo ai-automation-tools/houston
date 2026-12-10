@@ -50,6 +50,8 @@ export class Sidebar {
    */
   constructor({ api, layout, openUrl, openTerminal, viewDoc, openCronsole, focusTerminal, openSettings, openHome, marks, openManager, bookmarkPage, coverPage = () => {} }) {
     this.api = api;
+    /** Agent sessions running at the last load; undefined until the first (HOU-UX-007). @type {number | undefined} */
+    this.agentsRunning = undefined;
     /** Houston's bookmarks, shared with the ☆ and the manager page. */
     this.marks = marks;
     this.openManager = openManager;
@@ -410,7 +412,7 @@ export class Sidebar {
     try {
       await this.api.workspace.add({ folder: path.replaceAll('/', '\\'), name: node.name, hubId: node.id });
     } catch (err) {
-      toast(errText(err));
+      toast(errText(err), null, { error: true });
     }
   }
 
@@ -425,7 +427,7 @@ export class Sidebar {
       const node = this.scan ? nodeAt(folder, this.scan) : null;
       await this.api.workspace.add({ folder, name: node?.name || baseName(folder), hubId: node?.id || '' });
     } catch (err) {
-      toast(errText(err));
+      toast(errText(err), null, { error: true });
     }
   }
 
@@ -449,7 +451,7 @@ export class Sidebar {
     try {
       await this.api.hub.open(node.id, how, node.name);
     } catch (err) {
-      toast(errText(err));
+      toast(errText(err), null, { error: true });
     }
   }
 
@@ -868,11 +870,11 @@ export class Sidebar {
           [i.title, i.summary, i.url, i.advisory ? `Advisory (${i.advisory.severity}) for ${i.advisory.tool}: ${i.advisory.summary}` : '', i.mcp ? `MCP server ${i.mcp.name}: ${i.mcp.command}` : ''].filter(Boolean).join('\n'));
         row.addEventListener('click', (e) => { if (!(/** @type {HTMLElement} */ (e.target)).closest('button')) this.openUrl(i.url); });
         q(row, '.acts').append(button(i.bookmarked ? '★' : '☆', i.bookmarked ? 'Remove the bookmark' : 'Bookmark it', () => {
-          this.api.feed.bookmark(i.id).then(() => this.loadFeed(), (/** @type {unknown} */ err) => toast(errText(err)));
+          this.api.feed.bookmark(i.id).then(() => this.loadFeed(), (/** @type {unknown} */ err) => toast(errText(err), null, { error: true }));
         }));
         if (i.mcp) {
           q(row, '.acts').append(button('Add as discovered', `Register ${i.mcp.name} with the Core, discovered: nothing runs until you install and pin it in Integrations`, () => {
-            this.api.feed.discover(i.id).then((/** @type {string} */ name) => toast(`${name} is registered, discovered. Install and pin it in Integrations.`), (/** @type {unknown} */ err) => toast(errText(err)));
+            this.api.feed.discover(i.id).then((/** @type {string} */ name) => toast(`${name} is registered, discovered. Install and pin it in Integrations.`), (/** @type {unknown} */ err) => toast(errText(err), null, { error: true }));
           }));
         }
         return row;
@@ -948,9 +950,9 @@ export class Sidebar {
   openRecent(r) {
     if (r.type === 'url') this.openUrl(r.target);
     if (r.type === 'terminal' || r.type === 'folder') this.openTerminal(r.target);
-    if (r.type === 'file') this.api.hub.open(r.target, 'code', r.label).catch((/** @type {unknown} */ err) => toast(errText(err)));
+    if (r.type === 'file') this.api.hub.open(r.target, 'code', r.label).catch((/** @type {unknown} */ err) => toast(errText(err), null, { error: true }));
     // Never opened: a downloaded file could be anything. Explorer shows it, selected.
-    if (r.type === 'download') this.api.downloads.show(r.target).catch((/** @type {unknown} */ err) => toast(errText(err)));
+    if (r.type === 'download') this.api.downloads.show(r.target).catch((/** @type {unknown} */ err) => toast(errText(err), null, { error: true }));
   }
 
   /** @param {{ type: 'url' | 'file' | 'folder' | 'terminal', target: string, label: string, at: number }} r */
@@ -1181,7 +1183,7 @@ export class Sidebar {
     q(row, '.sub').textContent = s ? s.text : '';
     row.title = s ? [`${s.manager} run ${script}`, s.folder, s.text, s.pid && `pid ${s.pid}`].filter(Boolean).join('\n') : `Start: run ${script}`;
     /** @param {Promise<unknown>} p */
-    const act = (p) => p.catch((err) => toast(errText(err)));
+    const act = (p) => p.catch((err) => toast(errText(err), null, { error: true }));
     /** @type {[string, () => void][]} */
     const buttons = [];
     if (s?.url && s.state === 'ready') buttons.push(['Open', () => this.openUrl(s.url)]);
@@ -1221,13 +1223,17 @@ export class Sidebar {
     this.el.agentsFolder.textContent = info.folder ? baseName(info.folder) : '';
     this.el.agentsFolder.title = info.folder ? `Sessions start in ${info.folder}` : '';
     if (info.error) { host.append(note(info.error, true)); return; }
+    // The list isn't a live region (HOU-UX-007): a change in how many run is said once instead.
+    const running = info.rows.reduce((/** @type {number} */ n, /** @type {any} */ r) => n + r.sessions.length, 0);
+    if (this.agentsRunning !== undefined && running !== this.agentsRunning) say(`Agents: ${running} running`);
+    this.agentsRunning = running;
     if (!info.rows.length) {
       host.append(note('No agent identities yet. Make one with npm run ctl -- identity.create (see core/README.md, Backends), give it a write grant on this folder, and activate it.'));
       return;
     }
     if (!info.folder) host.append(note('This workspace has no folder, so no session can start here.'), chooseWorkspace());
     /** @param {Promise<unknown>} p */
-    const act = (p) => p.catch((err) => toast(errText(err)));
+    const act = (p) => p.catch((err) => toast(errText(err), null, { error: true }));
     const open = (/** @type {Promise<{ terminal: number }>} */ p) => act(p.then((r) => this.focusTerminal(r.terminal)));
     for (const r of /** @type {import('./shared/agents.js').AgentRow[]} */ (info.rows)) {
       const row = document.createElement('div');
@@ -1339,7 +1345,7 @@ export class Sidebar {
           all.forEach((b) => { b.disabled = true; });
           if (a.act === 'install') toast(`Reading ${r.name}'s tools…`);
           const call = a.act === 'pin' ? this.api.integrations.pin(r.name, r.hash) : this.api.integrations[a.act](r.name);
-          call.then(() => this.loadIntegrations(), (/** @type {unknown} */ err) => { toast(errText(err)); all.forEach((b) => { b.disabled = false; }); });
+          call.then(() => this.loadIntegrations(), (/** @type {unknown} */ err) => { toast(errText(err), null, { error: true }); all.forEach((b) => { b.disabled = false; }); });
         }));
       }
       host.append(row);
@@ -1380,7 +1386,7 @@ export class Sidebar {
     for (const s of info.secrets) {
       const row = line('idle', '10px', '🔑', s.name, s.sub, `${s.name}\nA server gets it only with a secret:${s.name} use grant.`);
       q(row, '.acts').append(confirmButton('Delete', `Delete ${s.name} from the vault for good; a server that names it gets nothing until it's set again`, () => {
-        this.api.integrations.deleteSecret(s.name).then(() => this.loadIntegrations(), (/** @type {unknown} */ err) => toast(errText(err)));
+        this.api.integrations.deleteSecret(s.name).then(() => this.loadIntegrations(), (/** @type {unknown} */ err) => toast(errText(err), null, { error: true }));
       }));
       host.append(row);
     }
@@ -1394,7 +1400,7 @@ export class Sidebar {
         for (const a of g.actions) {
           q(row, '.acts').append((a.act === 'revoke' ? confirmButton : button)(a.label, a.title, () => {
             const call = this.api.integrations[`${a.act}Grant`](g.id);
-            call.then(() => this.loadIntegrations(), (/** @type {unknown} */ err) => toast(errText(err)));
+            call.then(() => this.loadIntegrations(), (/** @type {unknown} */ err) => toast(errText(err), null, { error: true }));
           }));
         }
         host.append(row);
@@ -1409,7 +1415,7 @@ export class Sidebar {
         const row = line('idle', '10px', '🧠', m.text, m.sub, m.title);
         for (const [decision, label, title] of [['approve', 'Approve', 'Serve it to sessions with a memory read grant'], ['reject', 'Reject', 'Keep it out of every session']]) {
           q(row, '.acts').append(button(label, title, () => {
-            this.api.integrations.reviewMemory(m.id, decision).then(() => this.loadIntegrations(), (/** @type {unknown} */ err) => toast(errText(err)));
+            this.api.integrations.reviewMemory(m.id, decision).then(() => this.loadIntegrations(), (/** @type {unknown} */ err) => toast(errText(err), null, { error: true }));
           }));
         }
         host.append(row);
@@ -1842,7 +1848,7 @@ function button(label, title, fn) {
  * @param {string} label @param {string} title @param {() => void} fn
  */
 /** Say something through the window's status region. @param {string} text */
-function say(text) {
+export function say(text) {
   const live = document.getElementById('sr-status');
   if (live) live.textContent = text;
 }
@@ -1894,21 +1900,22 @@ function ago(at) {
 /** @param {string} text */
 /**
  * A note in the bottom left; several stack instead of covering each other. An action adds
- * one button (Show in folder) and keeps the note up a little longer.
+ * one button (Show in folder) and keeps the note up a little longer. The stack (index.html) is
+ * a polite status region from load; an error is said at once through the alert region instead
+ * (HOU-UX-007), and its note is hidden from screen readers so it isn't read twice.
  * @param {string} text
- * @param {{ label: string, run: () => void }} [action]
+ * @param {{ label: string, run: () => void } | null} [action]
+ * @param {{ error?: boolean }} [opts]
  */
-export function toast(text, action) {
-  let stack = document.getElementById('toasts');
-  if (!stack) {
-    stack = document.createElement('div');
-    stack.id = 'toasts';
-    stack.setAttribute('role', 'status');
-    Object.assign(stack.style, { position: 'fixed', left: '12px', bottom: '12px', zIndex: '10', display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'flex-start' });
-    document.body.append(stack);
-  }
+export function toast(text, action, { error = false } = {}) {
+  const stack = /** @type {HTMLElement} */ (document.getElementById('toasts'));
   const t = document.createElement('div');
   t.textContent = text;
+  if (error) {
+    t.setAttribute('aria-hidden', 'true');
+    const alert = document.getElementById('sr-alert');
+    if (alert) alert.textContent = text;
+  }
   Object.assign(t.style, {
     maxWidth: '420px', padding: '10px 12px',
     background: '#1f2937', border: '1px solid #374151', borderRadius: '8px', color: '#f4f4f5', whiteSpace: 'pre-line',

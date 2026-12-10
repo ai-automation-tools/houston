@@ -65,7 +65,7 @@
         <div class="panel-tools">
           <input id="runs-search" type="search" placeholder="Search past runs: command, folder, output, files" aria-label="Search past runs" autocomplete="off" spellcheck="false">
         </div>
-        <div id="mcp-list" aria-live="polite"></div>
+        <div id="mcp-list"></div>
       </section>
       <section id="panel-cron" class="panel" role="tabpanel" aria-labelledby="tab-cron" hidden>
         <div class="panel-tools cron-tools">
@@ -88,14 +88,14 @@
         </div>
         <div id="git-list"></div>
       </section>
-      <section id="panel-dev" class="panel" role="tabpanel" aria-labelledby="tab-dev" aria-live="polite" hidden>
+      <section id="panel-dev" class="panel" role="tabpanel" aria-labelledby="tab-dev" hidden>
         <div class="panel-tools git-tools">
           <span id="dev-folder" class="git-branch"></span>
           <button id="dev-refresh" title="Read package.json again">Refresh</button>
         </div>
         <div id="dev-list"></div>
       </section>
-      <section id="panel-agents" class="panel" role="tabpanel" aria-labelledby="tab-agents" aria-live="polite" hidden>
+      <section id="panel-agents" class="panel" role="tabpanel" aria-labelledby="tab-agents" hidden>
         <div class="panel-tools git-tools">
           <span id="agents-folder" class="git-branch"></span>
           <button id="agents-identities" title="Every identity: attributes, grants, sessions, review dates and what it can reach">Identities</button>
@@ -114,9 +114,9 @@
           <select id="logs-result" aria-label="Decision"><option value="">Every decision</option><option value="allow">Allowed</option><option value="ask">Asked</option><option value="deny">Denied</option></select>
           <button id="logs-refresh" title="Read the audit log again">Refresh</button>
         </div>
-        <div id="logs-list" aria-live="polite"></div>
+        <div id="logs-list"></div>
       </section>
-      <section id="panel-integrations" class="panel" role="tabpanel" aria-labelledby="tab-integrations" aria-live="polite" hidden>
+      <section id="panel-integrations" class="panel" role="tabpanel" aria-labelledby="tab-integrations" hidden>
         <div class="panel-tools git-tools">
           <span class="git-branch">Core gateway</span>
           <button id="integrations-refresh" title="Ask the Core again">Refresh</button>
@@ -225,10 +225,12 @@
           <span id="approval-note"></span>
           <span id="approval-live" class="sr-only" aria-live="polite"></span>
           <span id="sr-status" class="sr-only" role="status" aria-live="polite"></span>
+          <span id="sr-alert" class="sr-only" role="alert"></span>
         </div>
         <div id="term-host"></div>
       </section>
     </main>
+    <div id="toasts" role="status" aria-live="polite"></div>
 
     <div id="chat-split" class="splitter vertical" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize chat"></div>
 
