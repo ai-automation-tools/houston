@@ -252,6 +252,8 @@ test('start refuses, and writes a session.start deny, for each thing that would 
     [{}, { workspace: 'D:\\not-granted' }, /no write grant on the workspace/],
     [{ grants: [['env', 'file:D:/x/**/.env', 'read', 'deny']] }, {}, /can't be enforced by the container/],
     [{ grants: [['ssh', 'file:C:/Users/nobody-here/.ssh/**', 'read']] }, {}, /overlaps a global deny/],
+    [{ grants: [['no-cmd', 'command:cmd.exe*', 'run', 'deny']] }, {}, /a command grant denies cmd\.exe/],
+    [{ grants: [['pwsh', 'command:pwsh*', 'run']] }, {}, /no command grant allows cmd\.exe/],
   ];
   for (const [shape, change, want] of cases) {
     const s = setup(t, shape);
@@ -264,6 +266,15 @@ test('start refuses, and writes a session.start deny, for each thing that would 
     assert.ok(!fs.existsSync(path.join(s.root, 'sessions')) || fs.readdirSync(path.join(s.root, 'sessions')).length === 0, 'temp left behind');
   }
   await assert.rejects(setup(t).runner.start({ identity: '', workspace: 'D:\\w', command: 'x' }), /identity is an id/);
+});
+
+test('command grants: an identity with none starts any command; with an allow, a matching command starts', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
+  for (const grants of [[], [['cmd', 'command:cmd.exe*', 'run']], [['all', 'command:*', 'run'], ['git', 'command:git push*', 'run', 'deny']]]) {
+    const s = setup(t, { grants });
+    const started = await s.runner.start({ identity: 'local:dev', workspace: s.ws, command: 'cmd.exe /d', attended: true });
+    assert.ok(started.id, JSON.stringify(grants));
+    await started.stop();
+  }
 });
 
 test('a backend identity runs its manifest: command, its own home, the program, and the hosts it lacks', { skip: !WIN && 'the Core is Windows only' }, async (t) => {

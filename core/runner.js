@@ -214,6 +214,15 @@ export function createRunner({
       ({ principal: { type: 'Identity', id: identity }, action, resource: { type, id: rid }, context: { session_id: id, attended } });
     const onWs = decide(request('file.write', 'File', ws), policy);
     if (onWs.decision !== 'allow') throw refuse(`the identity has no write grant on the workspace (${onWs.reasons.join('; ')})`);
+    // Command grants are checked against the command the Core starts (D-09): a matching deny refuses it, and an
+    // identity with any allow or ask command grant may start only what one of them covers. With none, any command
+    // starts, as before command grants were enforced. What the agent runs inside its session is out of the Core's
+    // sight: file and net grants bound that.
+    const cmd = decide(request('command.run', 'Command', command), policy);
+    if (cmd.decision === 'deny' && cmd.reasons.includes('explicit deny')) throw refuse(`a command grant denies ${command} (${cmd.determining_policies.join(', ')})`);
+    if (cmd.decision === 'deny' && grants.some((g) => g.resource.startsWith('command:') && g.effect !== 'deny' && !(g.expires_at != null && !(Date.parse(g.expires_at) > now().getTime())))) {
+      throw refuse(`no command grant allows ${command} (${cmd.reasons.join('; ')})`);
+    }
     // A local model runtime: granted by its port, spoken by the CLI, and relayed through the gateway's port.
     const local = runtime ? backend ? BACKEND_LOCAL(/** @type {string} */ (who.backend)) : null : null;
     if (runtime) {
