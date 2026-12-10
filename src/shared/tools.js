@@ -18,7 +18,8 @@ import { fillTextArg, refArg } from './pageactions.js';
 
 const MAX_LIMIT = 100;
 const MAX_QUERY = 500;
-const MAX_URL = 8192;
+// ponytail: about 2 KB is enough for a real page address and keeps what one URL can carry out small (HOU-SEC-001).
+const MAX_URL = 2048;
 const MAX_ID = 1024;
 const MAX_COMMAND = 4096;
 const READ_LINES_DEFAULT = 50;
@@ -56,7 +57,7 @@ const NOT_ATTACHED = "The user attaches one tab with 'Let agents click and type 
  *   bookmarks: () => Promise<{ roots?: any[] }>,
  *   recent: () => RecentItem[],
  *   readTab: (id?: number) => Promise<{ id: number, url: string, title: string, text: string }>,
- *   openTab: (url: string, activate: boolean) => { id: number },
+ *   openTab: (url: string, activate: boolean, signal?: AbortSignal) => Promise<{ id: number } | null> | { id: number } | null,
  *   openFile: (id: string, how: 'code' | 'reveal') => Promise<void>,
  *   runCommand: (command: string, cwd?: string, signal?: AbortSignal) => Promise<{ run: number, terminal: number, cwd: string } | null>,
  *   runStatus: (run?: number) => { info: ReturnType<typeof import('./runs.js').runInfo>, raw: string } | undefined,
@@ -231,7 +232,7 @@ export function readOnlyTools(src) {
 export function navigationTools(src) {
   return new Map([
     ['open_tab', {
-      description: 'Open a browser tab in Houston. Takes what the address bar takes: a URL, localhost:<port>, a host name, or words to search for. http and https pages only; for a file in Project Hub use open_file.',
+      description: 'Open a browser tab in Houston. Takes what the address bar takes: a URL, localhost:<port>, a host name, or words to search for. http and https pages only; for a file in Project Hub use open_file. The first time for each host since Houston started, the app shows the address and waits for the user to click Run, so this can take minutes; it fails if they deny it or don\'t answer in 5 minutes.',
       annotations: { ...OPENS, openWorldHint: true },
       inputSchema: {
         type: 'object',
@@ -242,10 +243,12 @@ export function navigationTools(src) {
         required: ['url'],
         additionalProperties: false,
       },
-      run: (/** @type {any} */ args) => {
+      run: async (/** @type {any} */ args, /** @type {{ signal?: AbortSignal }} */ ctx = {}) => {
         const url = tabUrlArg(args.url);
         if (args.background !== undefined && typeof args.background !== 'boolean') throw new Error('background must be true or false');
-        return { id: src.openTab(url, !args.background).id, url };
+        const opened = await src.openTab(url, !args.background, ctx.signal);
+        if (!opened) throw new Error('Not opened: the user denied the page or did not answer');
+        return { id: opened.id, url };
       },
     }],
     ['open_file', {

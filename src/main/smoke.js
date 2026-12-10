@@ -267,9 +267,19 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         headers: { Authorization: `Bearer ${token}` },
         body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } }),
       }).then((r) => r.json()).then((r) => r.result?.structuredContent ?? r);
-      const opened = await call('open_tab', { url: 'example.org', background: true });
-      console.log(`[smoke] mcp open_tab=${JSON.stringify(opened)}`);
-      check('open_tab opens a tab', Number.isInteger(opened?.id) && /example\.org/.test(opened?.url), opened);
+      // open_tab waits on the bar the first time for a host; Run allows it until restart, so the second doesn't ask.
+      const opening = call('open_tab', { url: 'example.org', background: true });
+      await wait(500);
+      const openBar = await wc.executeJavaScript(`(() => {
+        const bar = document.getElementById('confirm-bar');
+        const text = bar.hidden ? null : document.getElementById('confirm-cmd').textContent;
+        document.getElementById('confirm-run').click();
+        return text;
+      })()`);
+      const opened = await opening;
+      const again = await call('open_tab', { url: 'https://example.org/again', background: true });
+      console.log(`[smoke] mcp open_tab bar=${JSON.stringify(openBar)} opened=${JSON.stringify(opened)} again=${JSON.stringify(again)}`);
+      check('open_tab shows the address on the bar, opens on Run, and opens that host again without asking', openBar === 'https://example.org' && Number.isInteger(opened?.id) && /example\.org/.test(opened?.url) && Number.isInteger(again?.id), { openBar, opened, again });
       const listed = await call('list_tabs', {});
       const found = await call('sidebar_search', { query: 'README', limit: 5 });
       const recent = await call('recent', { limit: 3 });

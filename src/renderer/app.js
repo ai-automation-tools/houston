@@ -150,7 +150,7 @@ $('term-shells').addEventListener('click', async () => {
 // command and folder; Run answers true, and main opens the run's own terminal, which
 // arrives here through term:opened.
 
-/** @type {{ id: number, command?: string, cwd?: string, task?: string, action?: string, page?: string }[]} */
+/** @type {{ id: number, command?: string, cwd?: string, task?: string, action?: string, page?: string, open?: string }[]} */
 const asks = [];
 
 function showAsk() {
@@ -160,8 +160,9 @@ function showAsk() {
   if (mainEl.classList.contains('no-terminal')) setTerminalOpen(true);
   // A command names the terminal it goes to; a Cronsole task (cron_run) names Cronsole; a
   // click or typing (tab_click, tab_fill) names the attached tab's host.
-  $('confirm-cmd').textContent = ask.task ?? ask.action ?? ask.command ?? '';
+  $('confirm-cmd').textContent = ask.task ?? ask.open ?? ask.action ?? ask.command ?? '';
   $('confirm-where').textContent = ask.task !== undefined ? 'Cronsole'
+    : ask.open !== undefined ? `a new browser tab on ${ask.page} (Run allows ${ask.page} until Houston restarts)`
     : ask.page !== undefined ? `the tab attached for agents, at ${ask.page}`
       : `its own PowerShell terminal in ${ask.cwd ?? 'your home folder'}, which ends with the command`;
   // Deny takes focus, so an Enter meant for the terminal can't run the command.
@@ -244,7 +245,7 @@ api.term.onOpened((/** @type {any} */ t) => {
 
 $('confirm-run').addEventListener('click', () => answerAsk(true));
 $('confirm-deny').addEventListener('click', () => answerAsk(false));
-api.mcp.onConfirm((/** @type {{ id: number, command?: string, task?: string }} */ ask) => {
+api.mcp.onConfirm((/** @type {{ id: number, command?: string, task?: string, open?: string }} */ ask) => {
   asks.push(ask);
   if (asks.length === 1) showAsk();
 });

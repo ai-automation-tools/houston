@@ -140,6 +140,14 @@ test('open_tab refuses local files, extension and about: pages, blank or huge in
   assert.equal(calls.length, 1);
 });
 
+test('open_tab caps the URL at 2,048 characters and fails when the user denies it', async () => {
+  const { t, calls } = nav();
+  assert.equal((await call(t, 'open_tab', { url: `https://x.dev/?q=${'a'.repeat(2048)}` })).isError, true);
+  assert.equal(calls.length, 0);
+  const denied = nav({ openTab: async () => null }).t;
+  assert.match((await call(denied, 'open_tab', { url: 'https://x.dev' })).content[0].text, /Not opened/);
+});
+
 test('open_file passes a Hub node id to Hub, in VS Code by default or revealed', async () => {
   const { t, calls } = nav();
   assert.deepEqual((await call(t, 'open_file', { id: 'app/docs/guide.md' })).structuredContent, { opened: 'app/docs/guide.md', in: 'code' });

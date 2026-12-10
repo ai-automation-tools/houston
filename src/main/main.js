@@ -669,6 +669,8 @@ async function createWindow() {
     workChanged();
     return answer === true ? w : null;
   };
+  /** Hosts the user let MCP clients open tabs on, until Houston restarts. */
+  const openHosts = new Set();
   /** @param {number} id @param {'started' | 'succeeded' | 'failed'} state @param {unknown} [err] */
   const workEnded = (id, state, err) => {
     activity.settle(id, state, err === undefined ? null : err instanceof Error ? err.message : String(err));
@@ -692,7 +694,19 @@ async function createWindow() {
     recent: () => store.recent(),
     listTerminals: () => terminals.listSessions(),
     readTerminal: (id) => terminals.read(id),
-    openTab: (url, activate) => tabs.create(url, { activate }),
+    // An MCP client's first tab on a host waits for Run, so an agent can't load a logged-in page and
+    // read it back, or carry what it read out in a URL, without the user seeing where (HOU-SEC-001).
+    // Run allows the host until Houston restarts.
+    openTab: async (url, activate, signal) => {
+      const host = new URL(url).host;
+      if (!openHosts.has(host)) {
+        const w = await askFor({ kind: 'page', asked: `open ${url}`, target: host }, { open: url, page: host }, signal);
+        if (!w) return null;
+        workEnded(w.id, 'succeeded');
+        openHosts.add(host);
+      }
+      return tabs.create(url, { activate });
+    },
     openFile: (id, how) => openInHub(id, how, id.split('/').pop() || id),
     // The command and folder are fixed here, before the bar shows them. On Run this opens
     // the run's own PowerShell session there, which runs exactly that and ends; the shell
