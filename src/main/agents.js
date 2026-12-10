@@ -115,6 +115,8 @@ export const integrations = {
   // Longer than the gateway's own start timeout, so its reason comes back rather than ours.
   /** @param {unknown} name */
   install: (name) => core.call('mcp.install', { name: serverName(name) }, 180_000).then(() => true),
+  /** mcp.get's answer, for the confirm before a first install. @param {unknown} name */
+  get: (name) => core.call('mcp.get', { name: serverName(name) }),
   /** @param {unknown} name @param {unknown} hash */
   pin: (name, hash) => core.call('mcp.pin', { name: serverName(name), hash: toolsHashArg(hash) }).then(() => true),
   /** @param {unknown} name */

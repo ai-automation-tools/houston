@@ -47,6 +47,7 @@ import { addWorkspace, drivePath, removeWorkspace, saveWorkspace, workspaceSumma
 import { chatRow, coreRow, cronsoleRow, hubRow, mcpRow, shellRows } from '../shared/connections.js';
 import { core } from './core.js';
 import { coreSettings, createAgents, identitiesPage, integrations, transcriptPage } from './agents.js';
+import { unconfinedInstallWarning } from '../shared/integrations.js';
 import { feed, homeInfo } from './feed.js';
 import { controls, settingsBody } from '../shared/scopes.js';
 import { PANE_ROWS, layoutPatch, prefChange, terminalStart } from '../shared/prefs.js';
@@ -1097,7 +1098,12 @@ async function createWindow() {
   handle('agents:stopAll', () => stopAllSessions());
   handle('logs:query', (filter) => agents.logs(filter));
   handle('integrations:info', () => integrations.info());
-  handle('integrations:install', (name) => integrations.install(name));
+  handle('integrations:install', async (name) => {
+    // A server that will run as you is confirmed on its own, Cancel first (HOU-SEC-004).
+    const warn = unconfinedInstallWarning(await integrations.get(name));
+    if (warn && (await dialog.showMessageBox(/** @type {any} */ (win), { type: 'warning', ...warn, buttons: ['Cancel', 'Run it outside a container'], defaultId: 0, cancelId: 0, noLink: true })).response !== 1) return false;
+    return integrations.install(name);
+  });
   handle('integrations:pin', (name, hash) => integrations.pin(name, hash));
   handle('integrations:disable', (name) => integrations.disable(name));
   handle('integrations:remove', (name) => integrations.remove(name));

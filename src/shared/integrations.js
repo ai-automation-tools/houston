@@ -32,6 +32,22 @@ export function diffSummary(diff) {
   return `${parts.join('; ')}${diff.newHints.length ? `. ⚠ Newly claims: ${diff.newHints.join('; ')}` : ''}`;
 }
 
+/**
+ * What to confirm before a server first runs outside a container (HOU-SEC-004): a host or http
+ * server runs as you, so it can read the Core's control token and drive the Core. Null for a
+ * contained one, one already read, and Houston's own (the app itself).
+ * @param {Pick<Server, 'name' | 'transport' | 'state' | 'command' | 'url'>} s mcp.get's answer
+ * @returns {{ message: string, detail: string } | null}
+ */
+export function unconfinedInstallWarning(s) {
+  if (s.transport === 'container' || s.state !== 'discovered' || s.name === 'houston') return null;
+  const what = s.transport === 'http' ? `connects to ${s.url}` : `runs ${s.command} on this PC`;
+  return {
+    message: `Run ${s.name} outside a container?`,
+    detail: `It ${what} with your permissions, not in a container. A program running as you can read the Core's control token and drive the Core: answer approval cards, add grants, stop sessions and prune the audit log. Install it only if you trust it as you would any program you install.`,
+  };
+}
+
 /** A server's name, as core/gateway.js SERVER_NAME. */
 const NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 

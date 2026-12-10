@@ -94,7 +94,7 @@ Precedence: global deny, then any explicit deny, then the narrowest matching all
 | SEC-06 | Secrets management | Must | MVP; vault built (H3) | A Core vault; credentials reach MCP servers, never an agent |
 | SEC-07 | Audit logs | Must | MVP | An append-only, hash-chained event log |
 | SEC-08 | Governance | Should | Expiry, lifecycle states and review dates built (H5); export built with profile export (H7) | Policy versions, expiry, grant review, lifecycle states, export |
-| SEC-09 | Controls enforced at execution boundaries | Must | MVP | Container policy and gateway checks. A prompt or a UI toggle is never the control |
+| SEC-09 | Controls enforced at execution boundaries | Must | MVP | Container policy and gateway checks. A prompt or a UI toggle is never the control. Holds for contained sessions: a host or http MCP server or a broad-access identity runs as the operator and can read the Control API token (HOU-SEC-004; split before a launch post, D-03) |
 | SEC-10 | Emergency stop | Must | MVP; sessions (H2), gateway tokens (H3) and pausing standing grants (H4) built | Stop All: end every session tree, revoke tokens, pause standing grants |
 
 ### News feed
