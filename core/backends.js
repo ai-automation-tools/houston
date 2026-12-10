@@ -11,6 +11,7 @@
 // unattended run (a standing grant's prompt, `headless`) turns them off, since nobody can answer.
 // Network needs are declared, not granted: the identity still needs a `net:` grant for each.
 
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -36,6 +37,8 @@ export class BackendError extends Error {
  * @property {boolean} gitBash  Claude Code on Windows runs its shell commands in Git Bash
  * @property {string[]} hosts  `host:port` it talks to; each needs a net: connect grant
  * @property {string} signIn
+ * @property {{ args: string[], flags: string[] }[]} contract  the help commands to read and the flags each must list: what
+ *   the arguments above and below rely on, so a CLI update that drops one shows before a run fails on it (HOU-AIMCP-003)
  * @property {(prompt: string) => string[]} [headless]  the arguments for one unattended run of a prompt (a standing
  *   grant's, H4), last on the command line, after the gateway's: no prompts of the CLI's own, since nobody is there
  *   to answer them; the container and the identity's grants are the boundary (ADR-004). A backend without it can't
@@ -60,6 +63,7 @@ export const BACKENDS = {
     // The model, and the sign-in's token exchange and refresh. The sign-in page itself opens in the operator's browser.
     hosts: ['api.anthropic.com:443', 'platform.claude.com:443'],
     signIn: 'Run /login in the session and paste the code from the browser.',
+    contract: [{ args: ['--help'], flags: ['--strict-mcp-config', '--mcp-config', '--print', '--dangerously-skip-permissions'] }],
     // Print mode, one prompt and out; its permission prompts off (the operator's choice, 2026-11-13).
     headless: (prompt) => ['-p', prompt, '--dangerously-skip-permissions'],
     // Anthropic's Messages API at the runtime (Ollama 0.14 and later serve it); the token as its key.
@@ -83,6 +87,8 @@ export const BACKENDS = {
     // ChatGPT sign-in (chatgpt.com, auth.openai.com) or an API key (api.openai.com).
     hosts: ['chatgpt.com:443', 'auth.openai.com:443', 'api.openai.com:443'],
     signIn: 'Choose device sign-in in the session (or run `codex login --device-auth`) and enter the code in the browser.',
+    // The mcp_servers.* and model_providers.* keys aren't in its help; a change there shows as the gateway missing in a session.
+    contract: [{ args: ['--help'], flags: ['--sandbox', '--config', '--model'] }, { args: ['exec', '--help'], flags: ['--skip-git-repo-check'] }],
     // exec: one prompt and out, never asking (its approval policy is "never"); the options before it carry over, the
     // sandbox among them. A workspace needn't be a git repo; `--` so a prompt starting with - is still the prompt.
     headless: (prompt) => ['exec', '--skip-git-repo-check', '--', prompt],
@@ -95,6 +101,58 @@ export const BACKENDS = {
     },
   },
 };
+
+/** The flags a contract wants that the help texts don't list, in order. @param {Manifest['contract']} contract @param {string[]} helps one per entry */
+export const contractMissing = (contract, helps) =>
+  contract.flatMap((c, i) => c.flags.filter((f) => !new RegExp(`(^|[\\s,])${f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[\\s,=<\\[]|$)`, 'm').test(helps[i] ?? '')));
+
+/** The first x.y.z in a --version line. @param {string} text */
+export const parseVersion = (text) => text.match(/\d+\.\d+\.\d+/)?.[0] ?? null;
+
+/** @param {string} file @param {string[]} args @returns {Promise<string>} what it printed, both streams */
+const runHelp = (file, args) => new Promise((resolve, reject) => {
+  execFile(file, args, { timeout: 20_000, windowsHide: true, maxBuffer: 1 << 20 }, (err, stdout, stderr) => {
+    // Some CLIs print help to stderr or exit non-zero after it; the text is what counts.
+    const out = `${stdout}${stderr}`;
+    if (err && !out.trim()) reject(err); else resolve(out);
+  });
+});
+
+/** @typedef {{ name: string, ok: boolean, program: string | null, version: string | null, missing: string[], error?: string, checkedAt: string }} BackendCheck */
+
+/** Checks by program file and its modification time: a CLI update is a new key. @type {Map<string, BackendCheck>} */
+const checks = new Map();
+
+/**
+ * Read a backend's version and its help on the host, and say which contract flags are missing.
+ * Runs `--version` and `--help` only, never a prompt. Cached until the program file changes.
+ * `ok` is false only for a known break (a missing flag) or no program; a check that couldn't run says so in `error`.
+ * @param {string} name a key of BACKENDS
+ * @param {Where} where
+ * @param {{ isFile?: (p: string) => boolean, run?: (file: string, args: string[]) => Promise<string>, stamp?: (p: string) => string, now?: () => Date }} [opts]
+ * @returns {Promise<BackendCheck>}
+ */
+export async function checkBackend(name, where, { isFile = exists, run = runHelp, stamp = (p) => String(fs.statSync(p).mtimeMs), now = () => new Date() } = {}) {
+  const m = Object.hasOwn(BACKENDS, name) ? BACKENDS[name] : null;
+  if (!m) throw new BackendError(`unknown backend '${name}'; one of ${Object.keys(BACKENDS).join(', ')}`);
+  const program = m.programs(where).find(isFile) ?? null;
+  if (!program) return { name, ok: false, program, version: null, missing: [], error: `${m.displayName} is not installed`, checkedAt: now().toISOString() };
+  let key = '';
+  try { key = `${program}|${stamp(program)}`; } catch { /* unstatable: don't cache */ }
+  const hit = key && checks.get(key);
+  if (hit) return hit;
+  /** @type {BackendCheck} */
+  let result;
+  try {
+    const [version, ...helps] = await Promise.all([run(program, ['--version']), ...m.contract.map((c) => run(program, c.args))]);
+    const missing = contractMissing(m.contract, helps);
+    result = { name, ok: missing.length === 0, program, version: parseVersion(version), missing, checkedAt: now().toISOString() };
+  } catch (e) {
+    result = { name, ok: true, program, version: null, missing: [], error: `couldn't read its help: ${/** @type {Error} */ (e).message}`, checkedAt: now().toISOString() };
+  }
+  if (key) checks.set(key, result);
+  return result;
+}
 
 /** @param {string} p */
 const exists = (p) => { try { return fs.statSync(p).isFile(); } catch { return false; } };

@@ -19,7 +19,7 @@ import { cleanOutput } from '../shared/output.js';
 import { docsTasks } from '../shared/cronsole.js';
 import { HOME_SECTIONS } from '../shared/home.js';
 import { store } from './store.js';
-import { smokeMenus } from './smokemenus.js';
+import { smokeDialogs, smokeMenus } from './smokemenus.js';
 import { savePage } from './downloads.js';
 
 /** @typedef {import('./tabs.js').Tabs} Tabs */
@@ -1462,6 +1462,8 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         Boolean(ig?.before?.buttons.join() === 'Install,Remove' && ig.before.runs.includes('stub-mcp-server.js') && ig.read.tools.join() === 'big,echo,env'
           && ig.read.expanded === 'true' && /^Echo the text back\.\n\nInput schema: \{[\s\S]*"text"/.test(ig.read.detail ?? '')
           && ig.read.buttons[0] === 'Pin 3 tools' && ig.pinned === '3 tools served' && ig.state === 'pinned'
+          // Install asked first: the server runs as you (HOU-SEC-004).
+          && smokeDialogs.includes('Run smoke-stub outside a container?')
           // Local models depend on the machine, so that group is left out of the comparison.
           && ig.sections.filter((x) => !x.startsWith('Local models')).join() === 'MCP servers (1, ⚠ 1 unconfined),Secrets (0),Standing grants (1),Memory (0 waiting, 1 approved),Agent backends (2)'), ig);
       const fd = agentRun?.feed;

@@ -114,6 +114,17 @@ export const store = {
     writeJson('runs.json', list);
   },
 
+  /** What each extension was allowed when it was added or last confirmed (extensions.js). @returns {Record<string, string[]>} */
+  extensionPermissions() {
+    const v = readJson('extension-permissions.json', {});
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  },
+
+  /** @param {string} id @param {string[]} perms */
+  saveExtensionPermissions(id, perms) {
+    writeJson('extension-permissions.json', { ...this.extensionPermissions(), [id]: perms });
+  },
+
   /** The Feed's bookmarked item ids (H6). @returns {string[]} */
   /** bookmarks.json as saved, or null before the first save (src/main/bookmarks.js checks it). */
   rawBookmarks() {

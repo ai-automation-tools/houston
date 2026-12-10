@@ -70,7 +70,7 @@ function fakeSdk({ fail } = {}) {
 }
 
 /** A Core-shaped setup in a scratch folder: database, audit log, operator, one agent. */
-function setup(t, { status = 'active', containment = 'container', grants = [], backend = null, isFile } = {}) {
+function setup(t, { status = 'active', containment = 'container', grants = [], backend = null, isFile, missing = /** @type {string[]} */ ([]) } = {}) {
   fs.mkdirSync(SCRATCH, { recursive: true });
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(SCRATCH, 'runner-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -92,6 +92,8 @@ function setup(t, { status = 'active', containment = 'container', grants = [], b
     // A broad-access identity's terminal: the same fake, its request the host spawn's options.
     hostPty: (o) => sdk.spawnWithPty({ host: o }, undefined),
     where: { home: 'C:\\Users\\nobody-here', appData: 'C:\\Users\\nobody-here\\AppData\\Roaming', PATH: 'C:\\Program Files\\Git\\cmd' },
+    // The fake programs aren't run: their check is given.
+    backendCheck: async (name) => ({ name, ok: !missing.length, program: 'x', version: '9.9.9', missing, checkedAt: at }),
   });
   const events = () => [...audit.events()].map((e) => e);
   return { root, db, audit, ws, sdk, runner, events };
@@ -293,7 +295,7 @@ test('a backend identity runs its manifest: command, its own home, the program, 
   assert.equal(request.environment.EXTRA, '1');
   assert.match(request.environment.PATH, /\\\.local\\bin;C:\\Program Files\\Git\\cmd$/);
   const { launch } = s.events()[0];
-  assert.deepEqual([launch.backend.name, launch.backend.missingHosts], ['claude-code', ['platform.claude.com:443']]);
+  assert.deepEqual([launch.backend.name, launch.backend.missingHosts, launch.backend.version], ['claude-code', ['platform.claude.com:443'], '9.9.9']);
   await session.stop();
   // The home outlives the session: it holds the identity's sign-in.
   assert.ok(fs.existsSync(home));
@@ -510,4 +512,14 @@ test('containmentCheck: the SDK probe\'s tier, or why there is none (HOU-DOCS-00
   assert.deepEqual(await containmentCheck(async () => ({ probe: () => ({ tier: 'base-container' }) })), { ok: true, tier: 'base-container' });
   assert.deepEqual(await containmentCheck(async () => ({ probe: () => ({ error: 'no PSEC' }) })), { ok: false, error: 'no PSEC' });
   assert.deepEqual(await containmentCheck(async () => ({ probe: () => { throw new Error('boom'); } })), { ok: false, error: 'boom' });
+});
+
+test('an unattended run refuses early when its CLI no longer lists a flag it relies on; an attended one still starts (HOU-AIMCP-003)', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
+  const claude = 'C:\\Users\\nobody-here\\.local\\bin\\claude.exe';
+  const isFile = (/** @type {string} */ p) => [claude, 'C:\\Program Files\\Git\\cmd\\git.exe', 'C:\\Program Files\\Git\\bin\\bash.exe'].includes(p);
+  const s = setup(t, { backend: 'claude-code', isFile, missing: ['--dangerously-skip-permissions'] });
+  await assert.rejects(s.runner.start({ identity: 'local:dev', workspace: s.ws, prompt: 'tidy the repo', attended: false }), /backend contract failed: Claude Code 9\.9\.9 no longer lists --dangerously-skip-permissions/);
+  assert.equal(s.sdk.calls.length, 0, 'nothing started');
+  const session = await s.runner.start({ identity: 'local:dev', workspace: s.ws });
+  await session.stop();
 });

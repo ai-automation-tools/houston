@@ -95,3 +95,26 @@ test('quote: every argument comes back as it went in, through a real Windows pro
     assert.equal(r.stdout.trim(), JSON.stringify(c), `${JSON.stringify(c)} quoted as ${quote(c)}`);
   }
 });
+
+test('a backend check reads the version and names a contract flag the help no longer lists, once per program file (HOU-AIMCP-003)', async () => {
+  const { checkBackend, contractMissing, parseVersion, BACKENDS } = await import('../../core/backends.js');
+  const where = { home: 'C:\\Users\\me', appData: 'C:\\Users\\me\\AppData\\Roaming', PATH: '' };
+  const help = '  -p, --print  one prompt\n  --mcp-config <configs...>\n  --strict-mcp-config\n';
+  /** @type {string[][]} */
+  const ran = [];
+  const run = async (/** @type {string} */ _f, /** @type {string[]} */ args) => { ran.push(args); return args[0] === '--version' ? '2.1.341 (Claude Code)\n' : help; };
+  const c = await checkBackend('claude-code', where, { isFile: () => true, run, stamp: () => 'v1' });
+  assert.deepEqual([c.ok, c.version, c.missing], [false, '2.1.341', ['--dangerously-skip-permissions']]);
+  await checkBackend('claude-code', where, { isFile: () => true, run, stamp: () => 'v1' });
+  assert.equal(ran.length, 2, 'the same program file is not read again');
+  const fixed = await checkBackend('claude-code', where, { isFile: () => true, run: async (_f, a) => (a[0] === '--version' ? '2.2.0' : `${help}  --dangerously-skip-permissions\n`), stamp: () => 'v2' });
+  assert.deepEqual([fixed.ok, fixed.version], [true, '2.2.0'], 'an update is a new check');
+  const none = await checkBackend('codex', where, { isFile: () => false });
+  assert.deepEqual([none.ok, none.error], [false, 'Codex is not installed']);
+  const broken = await checkBackend('codex', where, { isFile: () => true, run: async () => { throw new Error('spawn EPERM'); }, stamp: () => 'x' });
+  assert.deepEqual([broken.ok, broken.missing], [true, []], 'a check that could not run is not a known break');
+  assert.match(broken.error ?? '', /EPERM/);
+  assert.deepEqual(contractMissing(BACKENDS.codex.contract, ['--sandbox <MODE>\n-c, --config <key=value>\n-m, --model <MODEL>', 'no flags here']), ['--skip-git-repo-check']);
+  assert.equal(parseVersion('codex-cli 0.174.0'), '0.174.0');
+  assert.equal(parseVersion('nothing'), null);
+});

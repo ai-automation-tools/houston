@@ -1,0 +1,40 @@
+# A GitHub Release for a pushed version tag (audit 2026-12-09, HOU-RELEASE-002): lint and tests
+# again, the tag must match package.json's version, and the notes are that version's section of
+# docs/CHANGELOG.md. Source only: no binaries until the installer (ROADMAP). The abuse gate isn't
+# run here (it needs a desktop and real containers): `npm run gate` passes locally before the tag.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm test
+      - name: Tag matches package.json
+        run: |
+          v="$(node -p "require('./package.json').version")"
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "::error::tag $GITHUB_REF_NAME but package.json says $v"; exit 1; }
+      - name: Notes from the changelog
+        run: |
+          # The lines under "## <version>" up to the next "## ".
+          awk -v h="## ${GITHUB_REF_NAME#v}" 'index($0, h) == 1 { on = 1; next } on && /^## / { exit } on' docs/CHANGELOG.md > notes.md
+          [ -s notes.md ] || { echo "::error::docs/CHANGELOG.md has no section headed ## ${GITHUB_REF_NAME#v}"; exit 1; }
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --title "Houston $GITHUB_REF_NAME" --notes-file notes.md --verify-tag

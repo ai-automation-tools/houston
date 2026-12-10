@@ -22,7 +22,7 @@ import { setupDownloads, showDownload } from './downloads.js';
 import { Terminals, ptyDrainMs } from './terminal.js';
 import { extensionsMenu, listExtensions, setupExtensions } from './extensions.js';
 import { loadBlocker } from './adblock.js';
-import { smokeMenus } from './smokemenus.js';
+import { smokeDialogs, smokeMenus } from './smokemenus.js';
 import { serveDocs, invalidateDocsIndex } from './docs.js';
 import { diffPage as gitDiff, status as gitStatus } from './git.js';
 import { DevServers } from './devservers.js';
@@ -47,6 +47,7 @@ import { addWorkspace, drivePath, removeWorkspace, saveWorkspace, workspaceSumma
 import { chatRow, coreRow, cronsoleRow, hubRow, mcpRow, shellRows } from '../shared/connections.js';
 import { core } from './core.js';
 import { coreSettings, createAgents, identitiesPage, integrations, transcriptPage } from './agents.js';
+import { unconfinedInstallWarning } from '../shared/integrations.js';
 import { feed, homeInfo } from './feed.js';
 import { controls, settingsBody } from '../shared/scopes.js';
 import { PANE_ROWS, layoutPatch, prefChange, terminalStart } from '../shared/prefs.js';
@@ -961,10 +962,13 @@ async function createWindow() {
   const coreHealth = (log = 0) => (process.platform !== 'win32' ? Promise.resolve(null)
     : core.call('core.health', { log }, 30_000).catch((/** @type {Error & { code?: string }} */ e) => ({ error: e.message, code: e.code })));
   /** @param {number} [log] */
+  // The commit it runs from: there are no tagged versions yet, so the version alone says little (HOU-RELEASE-002).
+  const commit = () => execFileAsync('git', ['-C', ROOT, 'rev-parse', '--short', 'HEAD'], { env: childEnv(process.env), windowsHide: true, timeout: 5000 })
+    .then(({ stdout }) => stdout.trim(), () => 'unknown');
   const healthSnapshot = async (log = 0) => {
-    const [rows, h] = await Promise.all([connectionRows(), coreHealth(log)]);
+    const [rows, h, sha] = await Promise.all([connectionRows(), coreHealth(log), commit()]);
     const info = {
-      Houston: app.getVersion(), Electron: process.versions.electron, Chromium: process.versions.chrome, Node: process.versions.node,
+      Houston: `${app.getVersion()} (${sha})`, Electron: process.versions.electron, Chromium: process.versions.chrome, Node: process.versions.node,
       Windows: `${os.version()} (${os.release()})`, Profile: activeProfile(), 'Data folder': app.getPath('userData'),
     };
     return { app: info, rows: [...rows, ...coreHealthRows(h)], core: h };
@@ -1097,7 +1101,16 @@ async function createWindow() {
   handle('agents:stopAll', () => stopAllSessions());
   handle('logs:query', (filter) => agents.logs(filter));
   handle('integrations:info', () => integrations.info());
-  handle('integrations:install', (name) => integrations.install(name));
+  handle('integrations:install', async (name) => {
+    // A server that will run as you is confirmed on its own, Cancel first (HOU-SEC-004).
+    const warn = unconfinedInstallWarning(await integrations.get(name));
+    const buttons = ['Cancel', 'Run it outside a container'];
+    // A smoke run records it and answers Run, instead of drawing a box nothing could click.
+    const answer = !warn ? 1 : process.env.ACC_SMOKE_DIR ? (smokeDialogs.push(warn.message), 1)
+      : (await dialog.showMessageBox(/** @type {any} */ (win), { type: 'warning', ...warn, buttons, defaultId: 0, cancelId: 0, noLink: true })).response;
+    if (answer !== 1) return false;
+    return integrations.install(name);
+  });
   handle('integrations:pin', (name, hash) => integrations.pin(name, hash));
   handle('integrations:disable', (name) => integrations.disable(name));
   handle('integrations:remove', (name) => integrations.remove(name));

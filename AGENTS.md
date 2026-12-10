@@ -20,7 +20,7 @@ Project Hub's engine, built into Houston since ADR-005 (`src/main/projecthub/`):
 | Part | What |
 |:---|:---|
 | Runtime | Electron 45, one `BaseWindow`: a shell `WebContentsView` plus one sandboxed `WebContentsView` per browser tab |
-| Extensions | electron-chrome-extensions 4.9 (GPL-3.0) + electron-chrome-web-store 0.13 |
+| Extensions | electron-chrome-extensions 4.10 + electron-chrome-web-store 0.13 (both MIT) |
 | Ad blocking | @ghostery/adblocker-electron 2.20 (MPL-2.0), owns the browse session's `webRequest` `onBeforeRequest`/`onHeadersReceived` |
 | Terminal | node-pty 1.1 (prebuilt N-API binaries, bundled ConPTY) + xterm.js 6 |
 | Code | Plain JavaScript ES modules with JSDoc types. No bundler, no TypeScript build, no framework. The preload is CommonJS. |
@@ -40,8 +40,9 @@ runs both on every push; the org PR sweep won't merge a PR with a red check, and
 Graduate stage needs a green run on `main`. Run `npm run smoke` when you touch `src/main/`, `src/preload/`
 or `src/renderer/` and you have a desktop session. `npm run scan:secrets` (gitleaks)
 before anything goes public, and `npm run gate` before a release: it passes only if the newest
-saved abuse run (`node abuse/run.js`, all tests, on this machine) covered this exact code and the
-installed Electron is the lockfile's (`npm run smoke` warns when it isn't).
+saved abuse run (`node abuse/run.js`, all tests, on this machine, not elevated) covered this exact code,
+the same native packages, Node major and Windows build, with every inconclusive attempt waived in
+`abuse/gate.js`, and the installed Electron is the lockfile's (`npm run smoke` warns when it isn't).
 
 ## Standards
 

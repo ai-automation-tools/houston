@@ -74,9 +74,11 @@ button.brand:hover, button.brand:focus-visible { background: var(--panel-2); }
 .sm-foot { padding: 8px 10px 2px; font-size: 11.5px; color: var(--text-3); }
 button.brand::after { content: '⌄'; margin-left: 6px; color: var(--text-3); font-weight: 400; position: relative; top: -3px; }
 button.brand:hover::after { color: var(--text); }
-.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--text-3); }
-.dot.ok { background: var(--ok); }
-.dot.bad { background: var(--bad); }
+.dot { width: 9px; height: 9px; border-radius: 50%; background-color: var(--text-3); }
+/* The sidebar's dot is a button: a 9px dot in a 24px target (WCAG 2.5.8, HOU-UX-008); the padding clicks, only the content box is coloured. */
+#hub-status.dot { padding: 7.5px; box-sizing: content-box; background-clip: content-box; cursor: pointer; }
+.dot.ok { background-color: var(--ok); }
+.dot.bad { background-color: var(--bad); }
 .tab-badge { margin-left: 4px; padding: 0 5px; border-radius: 8px; background: var(--bad); color: #fff; font-size: 10px; line-height: 15px; display: inline-block; vertical-align: 1px; }
 .search-wrap { padding: 4px 10px 8px; }
 #search, #address, #runs-search, #cron-filter, select {
@@ -268,7 +270,7 @@ details.fold > summary:focus-visible { outline: 1px solid var(--accent); outline
 .tab.active { background: var(--bg); color: var(--text); border-color: var(--line-2); }
 .tab img { width: 14px; height: 14px; flex: none; }
 .tab .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-.tab .close { background: none; border: 0; color: var(--text-3); cursor: pointer; padding: 0 2px; border-radius: 3px; }
+.tab .close { background: none; border: 0; color: var(--text-3); cursor: pointer; padding: 0 2px; border-radius: 3px; min-width: 24px; min-height: 24px; }
 .tab .close:hover { color: var(--text); background: var(--line); }
 .tab.pinned { min-width: 0; max-width: 140px; border-top: 2px solid var(--accent); }
 .tab.pinned .close { display: none; }
@@ -368,14 +370,14 @@ button.home-open { cursor: pointer; }
 .split-btn { display: flex; flex: none; border: 1px solid var(--line-2); border-radius: 5px; }
 .split-btn .icon-btn { height: 24px; padding: 0; border-radius: 0; display: grid; place-items: center; }
 .split-btn .icon-btn:first-child { border-radius: 4px 0 0 4px; }
-#term-shells { width: 18px; border-left: 1px solid var(--line-2); border-radius: 0 4px 4px 0; }
+#term-shells { width: 24px; border-left: 1px solid var(--line-2); border-radius: 0 4px 4px 0; }
 #term-tabs { display: flex; gap: 2px; flex: 1; overflow-x: auto; }
 .term-tab { display: flex; align-items: center; gap: 6px; background: none; border: 1px solid transparent; border-radius: 5px; padding: 2px 6px 2px 9px; color: var(--text-2); cursor: pointer; max-width: 260px; }
 .term-tab.active { border-color: var(--line-2); color: var(--text); background: var(--panel-2); }
 .term-tab .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .term-tab .term-name-edit { width: 16ch; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line-2); border-radius: 4px; padding: 0 4px; }
 .term-tab.exited .title { color: var(--text-3); text-decoration: line-through; }
-.term-tab .close { background: none; border: 0; color: var(--text-3); cursor: pointer; }
+.term-tab .close { background: none; border: 0; color: var(--text-3); cursor: pointer; min-width: 24px; min-height: 24px; }
 #term-host { position: relative; flex: 1; min-height: 0; }
 .term-pane { position: absolute; inset: 4px 0 0 8px; }
 #confirm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; background: var(--panel-2); border-bottom: 1px solid var(--warn); }

@@ -4,6 +4,7 @@
 import { Sidebar, rememberFavicon, toast } from './sidebar.js';
 import { startChat } from './chat.js';
 import { TerminalPanel } from './terminal.js';
+import { rovingTablist } from './tablist.js';
 import { createPalette } from './palette.js';
 import { createConnections } from './connections.js';
 import { defaultAction, flattenBookmarks, isContainer, search } from './shared/tree.js';
@@ -119,6 +120,8 @@ $('chat-hide').addEventListener('click', () => setChatOpen(false));
 // ---- terminals ---------------------------------------------------------------
 
 const terminals = new TerminalPanel({ host: $('term-host'), tabs: $('term-tabs'), api, openLink: (url) => openUrl(url), prefs: layout, windowsPty: info.windowsPty });
+// The sidebar, browser and terminal strips: one Tab stop each, arrows inside (HOU-UX-004).
+for (const list of [/** @type {HTMLElement} */ (document.querySelector('.side-tabs')), $('tabstrip'), $('term-tabs')]) rovingTablist(list);
 
 /** @param {boolean} open */
 function setTerminalOpen(open) {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backendRows, diffSummary, toolDetail, secretName, secretRows, serverName, serverRows, standingId, standingRows, toolsHashArg, memoryDecision, memoryId, memoryRows, runtimeRows } from '../src/shared/integrations.js';
+import { backendCheckText, backendRows, diffSummary, unconfinedInstallWarning, toolDetail, secretName, secretRows, serverName, serverRows, standingId, standingRows, toolsHashArg, memoryDecision, memoryId, memoryRows, runtimeRows } from '../src/shared/integrations.js';
 
 const tools = [{ name: 'echo', description: 'Echo it.\nSecond line.' }, { name: 'env' }];
 /** @param {object} o */
@@ -130,4 +130,22 @@ test('a server needing review says what changed since the pin, and a changed too
   const [row] = serverRows([{ name: 'x', identity: 'local:mcp/x', transport: 'container', command: 'x', env: {}, pathDirs: [], state: 'needs_review', tools: [{ name: 'a', description: 'New' }], toolsHash: 'h2', pinnedHash: 'h1', diff }]);
   assert.match(row.sub, /since you pinned them: added c; removed b; changed a \(description\)/);
   assert.match(toolDetail(row.tools[0]), /^New\n\nWhen you pinned it, the description was:\nOld\n/);
+});
+
+test('a host or http server is confirmed before it first runs as you; a contained one, one already read, and Houston\'s own are not (HOU-SEC-004)', () => {
+  const s = { name: 'gh', transport: /** @type {const} */ ('host'), state: 'discovered', command: 'npx gh-mcp', url: undefined };
+  assert.match(unconfinedInstallWarning(s)?.detail ?? '', /runs npx gh-mcp on this PC.*answer approval cards/);
+  assert.match(unconfinedInstallWarning({ ...s, transport: 'http', url: 'http://127.0.0.1:9/mcp', command: null })?.detail ?? '', /connects to http:\/\/127\.0\.0\.1:9\/mcp/);
+  assert.equal(unconfinedInstallWarning({ ...s, transport: 'container' }), null);
+  assert.equal(unconfinedInstallWarning({ ...s, state: 'pinned' }), null);
+  assert.equal(unconfinedInstallWarning({ ...s, name: 'houston', transport: 'http' }), null);
+});
+
+test('an installed backend says its version and whether its flags still hold (HOU-AIMCP-003)', () => {
+  const at = '2026-12-10T00:00:00Z';
+  assert.equal(backendCheckText({ version: '2.1.341', missing: [], checkedAt: at }), '2.1.341 · flags checked ✓');
+  assert.match(backendCheckText({ version: '2.2.0', missing: ['--print'], checkedAt: at }), /^2\.2\.0 · ⚠ no longer lists --print: unattended runs are refused/);
+  assert.match(backendCheckText({ version: null, missing: [], error: 'spawn EPERM', checkedAt: at }), /weren't checked \(spawn EPERM\)/);
+  assert.equal(backendCheckText(null), 'installed');
+  assert.equal(backendRows([{ name: 'codex', displayName: 'Codex', hosts: [], signIn: '', installed: false }])[0].sub, 'not installed on this machine');
 });

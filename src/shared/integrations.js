@@ -32,6 +32,22 @@ export function diffSummary(diff) {
   return `${parts.join('; ')}${diff.newHints.length ? `. ⚠ Newly claims: ${diff.newHints.join('; ')}` : ''}`;
 }
 
+/**
+ * What to confirm before a server first runs outside a container (HOU-SEC-004): a host or http
+ * server runs as you, so it can read the Core's control token and drive the Core. Null for a
+ * contained one, one already read, and Houston's own (the app itself).
+ * @param {Pick<Server, 'name' | 'transport' | 'state' | 'command' | 'url'>} s mcp.get's answer
+ * @returns {{ message: string, detail: string } | null}
+ */
+export function unconfinedInstallWarning(s) {
+  if (s.transport === 'container' || s.state !== 'discovered' || s.name === 'houston') return null;
+  const what = s.transport === 'http' ? `connects to ${s.url}` : `runs ${s.command} on this PC`;
+  return {
+    message: `Run ${s.name} outside a container?`,
+    detail: `It ${what} with your permissions, not in a container. A program running as you can read the Core's control token and drive the Core: answer approval cards, add grants, stop sessions and prune the audit log. Install it only if you trust it as you would any program you install.`,
+  };
+}
+
 /** A server's name, as core/gateway.js SERVER_NAME. */
 const NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 
@@ -116,9 +132,22 @@ export function secretRows(secrets, date = (iso) => new Date(iso).toLocaleDateSt
 /** @param {{ name: string, displayName: string, installed: boolean, signIn: string, hosts?: string[] }[]} backends backend.list's answer */
 export function backendRows(backends) {
   return backends.map((b) => ({
-    name: b.displayName, installed: b.installed, sub: b.installed ? 'installed' : 'not installed on this machine',
+    name: b.displayName, installed: b.installed, sub: !b.installed ? 'not installed on this machine' : backendCheckText(b.check),
     title: [b.name, b.hosts?.length ? `Reaches ${b.hosts.join(', ')}` : '', b.signIn && `First time: ${b.signIn}`].filter(Boolean).join('\n'),
   }));
+}
+
+/**
+ * An installed backend's line from its check (backend.check, HOU-AIMCP-003): its version, and whether
+ * its CLI still lists the flags Houston starts it with.
+ * @param {{ version: string | null, missing: string[], error?: string, checkedAt: string } | null | undefined} c
+ */
+export function backendCheckText(c) {
+  if (!c) return 'installed';
+  const v = c.version ? `${c.version} · ` : '';
+  if (c.missing.length) return `${v}⚠ no longer lists ${c.missing.join(', ')}: unattended runs are refused until it does`;
+  if (c.error) return `${v}installed; its flags weren't checked (${c.error})`;
+  return `${v}flags checked ✓`;
 }
 
 /** A memory item's id: a UUID (core/memory.js). @param {unknown} id */

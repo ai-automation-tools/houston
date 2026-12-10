@@ -39,7 +39,7 @@
 
 ---
 
-Houston is a Windows desktop app and an agent harness. Claude Code and Codex run as named identities inside Windows process containers, reach tools and credentials only through a local gateway, and leave an audit trail; you approve, watch and stop them from one window that also holds your browser, PowerShell terminals and project folders.
+Houston is a local control plane for coding agents on Windows. Claude Code and Codex run as named identities with least-privilege grants inside Windows process containers, reach tools and credentials only through a local gateway, and leave a hash-chained audit trail; you approve, watch and stop them from one window, which also holds a browser, PowerShell terminals and your project folders. No cloud, no accounts, no telemetry from Houston.
 
 | Part | Status |
 |:---|:---|
@@ -52,7 +52,7 @@ Houston is a Windows desktop app and an agent harness. Claude Code and Codex run
 Milestones and history are on the [roadmap](docs/ROADMAP.md); the browser demo, on made-up data, is at <https://houston-demo.ai-automation-tools.dev/>.
 
 > [!WARNING]
-> Only supported Chrome extensions install or load: LastPass and Rakuten. MV3 ad blockers don't work, and Houston blocks ads itself. [Details](https://houston.ai-automation-tools.dev/docs/browser.html#extensions).
+> Only supported Chrome extensions install or load: LastPass and Rakuten. Adding one shows what it can do and asks first; an update that wants more is held until you allow it. MV3 ad blockers don't work, and Houston blocks ads itself. [Details](https://houston.ai-automation-tools.dev/docs/browser.html#extensions).
 
 ## ✨ Features
 

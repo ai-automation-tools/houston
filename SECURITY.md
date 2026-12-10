@@ -42,6 +42,10 @@ model is [harness-requirements.md](docs/product/harness-requirements.md). In sho
   shell UI's IPC, navigate to `javascript:`, `data:` or the app's own `acc://` pages, and every
   permission request (camera, microphone, location, notifications, devices) is denied unless it
   is on a short allowlist.
+- **Extensions install only from a short supported list, and only once you agree.** Adding one
+  shows what it will be able to do (every site, cookies, tabs), with Cancel as the default. An
+  update that asks for more is turned off until you allow it. An extension you allowed runs in
+  every browse tab, including one an agent is attached to, and can read what those pages show.
 - **A contained agent reaches only what its grants allow.** Each session runs in a process
   container with default-deny file and network policy; where containers aren't available,
   sessions don't start. Its network goes through its own proxy and its MCP tools through its

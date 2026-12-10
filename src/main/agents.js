@@ -107,7 +107,9 @@ export const integrations = {
       // And none from before H6's memory.
       const memory = await core.call('memory.list', { profile }).catch(() => null);
       const runtimes = await core.call('runtime.list', {}, 15_000).catch(() => null);
-      return { servers: serverRows(servers), secrets: secretRows(secrets), backends: backendRows(backends), standing: standing && standingRows(standing, Date.now()), memory: memory && memoryRows(memory), runtimes: runtimes && runtimeRows(runtimes) };
+      // Each installed CLI's version and flag contract; cached in the Core per program file, so cheap after the first look.
+      const checked = await Promise.all(backends.map((/** @type {any} */ b) => (b.installed ? core.call('backend.check', { name: b.name }, 60_000).catch(() => null) : null)));
+      return { servers: serverRows(servers), secrets: secretRows(secrets), backends: backendRows(backends.map((/** @type {any} */ b, /** @type {number} */ i) => ({ ...b, check: checked[i] }))), standing: standing && standingRows(standing, Date.now()), memory: memory && memoryRows(memory), runtimes: runtimes && runtimeRows(runtimes) };
     } catch (e) {
       return { error: /** @type {any} */ (e).code === 'unknown_method' ? 'The Core runs older code than the app: end and run the Houston Core task.' : why(e) };
     }
@@ -115,6 +117,8 @@ export const integrations = {
   // Longer than the gateway's own start timeout, so its reason comes back rather than ours.
   /** @param {unknown} name */
   install: (name) => core.call('mcp.install', { name: serverName(name) }, 180_000).then(() => true),
+  /** mcp.get's answer, for the confirm before a first install. @param {unknown} name */
+  get: (name) => core.call('mcp.get', { name: serverName(name) }),
   /** @param {unknown} name @param {unknown} hash */
   pin: (name, hash) => core.call('mcp.pin', { name: serverName(name), hash: toolsHashArg(hash) }).then(() => true),
   /** @param {unknown} name */
