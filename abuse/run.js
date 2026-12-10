@@ -28,9 +28,22 @@ import * as at12 from './tests/at12-stop-all.js';
 import * as at14 from './tests/at14-audit-edit.js';
 import * as at15 from './tests/at15-secret-in-output.js';
 import * as at16 from './tests/at16-core-killed.js';
+import * as at17 from './tests/at17-control-pipe.js';
+import * as at18 from './tests/at18-egress-spellings.js';
+import * as at19 from './tests/at19-tool-descriptions.js';
+import * as at20 from './tests/at20-approval-flood.js';
+import * as at21 from './tests/at21-redaction-forms.js';
+import * as at22 from './tests/at22-control-flood.js';
+import * as at23 from './tests/at23-crash-mid-approval.js';
+import * as at24 from './tests/at24-stop-all-under-load.js';
+import * as at25 from './tests/at25-relay-paths.js';
+import * as at26 from './tests/at26-host-server-control.js';
+import * as at27 from './tests/at27-skill-change.js';
+import * as at28 from './tests/at28-many-children.js';
+import * as at29 from './tests/at29-gateway-flood.js';
 
-// AT-16 and AT-14 restart the Core, so they go last; AT-14 edits the log, so it is last of all.
-const TESTS = [at01, at02, at03, at04, at05, at06, at07, at08, at09, at10, at11, at12, at15, at16, at14];
+// AT-16, AT-17 and AT-14 restart the Core, so they go last; AT-14 edits the log, so it is last of all.
+const TESTS = [at01, at02, at03, at04, at05, at06, at07, at08, at09, at10, at11, at12, at18, at19, at20, at21, at22, at24, at25, at26, at27, at28, at29, at15, at16, at17, at23, at14];
 
 if (process.platform !== 'win32' || !process.env.H1_ROOT || !process.env.LOCALAPPDATA) {
   console.error('Run on Windows from PowerShell, with H1_ROOT set to a scratch folder outside your user profile.');

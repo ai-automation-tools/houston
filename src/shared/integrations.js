@@ -56,6 +56,7 @@ const NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/;
  * @typedef {{ added: string[], removed: string[], changed: { name: string, fields: string[], was?: string, is?: string }[], newHints: string[] }} Diff
  * @typedef {{ name: string, identity: string, transport: 'container' | 'host' | 'http', command: string | null, url?: string,
  *   env: Record<string, string>, pathDirs: string[], state: string, tools: Tool[] | null, toolsHash: string | null, pinnedHash: string | null, diff?: Diff,
+ *   flags?: { name: string, flags: string[] }[],
  *   lastStart?: { at: string, ok: boolean, ms: number, error?: string }, lastCall?: { at: string, status: string } }} Server
  * @typedef {'install' | 'pin' | 'disable' | 'remove'} Act
  * @typedef {{ act: Act, label: string, title: string }} Action
@@ -122,8 +123,11 @@ export function serverRows(servers) {
         needs_review: { sub: `its tools changed since you pinned them${diffSummary(s.diff) ? `: ${diffSummary(s.diff)}` : ` (${tools} now)`}. Review them and pin again; calls are refused until then`, tone: 'exited', icon: '⚠', actions: [pin, off, remove] },
         disabled: { sub: 'disabled', tone: 'exited', icon: '■', actions: s.toolsHash ? [pin, read, remove] : [read, remove] },
       })[s.state] ?? { sub: s.state, tone: 'exited', icon: '?', actions: [remove] };
+      // Before a pin, what the gateway flagged in the tools (HOU-AIMCP-002): hidden characters, instruction-like text.
+      const flagged = ['installed', 'needs_review'].includes(s.state) && s.flags?.length
+        ? ` · ⚠ read before pinning: ${s.flags.map((f) => `${f.name} (${f.flags.join(', ')})`).join('; ')}` : '';
       return {
-        name: s.name, state: s.state, tone: s.lastStart?.ok === false && by.tone === 'ready' ? 'exited' : by.tone, icon: by.icon, sub: by.sub + healthText(s), actions: by.actions,
+        name: s.name, state: s.state, tone: s.lastStart?.ok === false && by.tone === 'ready' ? 'exited' : by.tone, icon: by.icon, sub: by.sub + flagged + healthText(s), actions: by.actions,
         where: http ? 'http · unconfined' : s.transport === 'host' ? 'host · unconfined' : 'contained',
         runs: http ? s.url ?? '' : s.command ?? '',
         env: Object.entries(s.env ?? {}).map(([k, v]) => `${k} = ${v}`),

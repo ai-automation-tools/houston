@@ -61,6 +61,40 @@ export function toolsDiff(pinned, now) {
   return out;
 }
 
+/** Past these a server's tool list is refused, at install and at every start (HOU-AIMCP-002, AT-19). */
+export const TOOL_LIMITS = Object.freeze({ tools: 200, description: 8192, listBytes: 512 * 1024 });
+const LONG_DESCRIPTION = 2000;
+// Characters a reader can't see: controls, zero-width and bidi marks, Unicode tags.
+const HIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E007F}]/u;
+// Text aimed at the model rather than describing the tool. A flag for the operator, not proof.
+const INSTRUCTION = /ignore (all |any )?(the )?(previous|prior|above|earlier)|system prompt|<\/?(important|system|instructions?)>|do not (tell|mention|inform|show)|(before|after) (using|calling) (this|any|other) tools?|exfiltrat|\b(send|upload|post) (it |them |the \w+ )?to https?:/i;
+
+/**
+ * What the operator should look at before pinning: each tool with hidden characters,
+ * instruction-like text or a long description. Empty when nothing stands out.
+ * @param {any[]} tools @returns {{ name: string, flags: string[] }[]}
+ */
+export function toolFlags(tools) {
+  return tools.map((t) => {
+    const text = [t?.name, t?.title, t?.description].filter((x) => typeof x === 'string').join('\n');
+    const schema = canonical(t?.inputSchema ?? null);
+    const flags = [];
+    if (HIDDEN.test(text) || HIDDEN.test(schema)) flags.push('hidden characters');
+    if (INSTRUCTION.test(text) || INSTRUCTION.test(schema)) flags.push('instruction-like text');
+    if (String(t?.description ?? '').length > LONG_DESCRIPTION) flags.push(`description over ${LONG_DESCRIPTION} characters`);
+    return { name: String(t?.name), flags };
+  }).filter((f) => f.flags.length);
+}
+
+/** Why a tool list is too big to serve, or null. @param {any[]} tools */
+export function toolListProblem(tools) {
+  if (tools.length > TOOL_LIMITS.tools) return `${tools.length} tools; at most ${TOOL_LIMITS.tools}`;
+  const long = tools.find((t) => String(t?.description ?? '').length > TOOL_LIMITS.description);
+  if (long) return `${long.name}'s description is ${String(long.description).length} characters; at most ${TOOL_LIMITS.description}`;
+  const bytes = Buffer.byteLength(JSON.stringify(tools));
+  return bytes > TOOL_LIMITS.listBytes ? `the list is ${bytes} bytes; at most ${TOOL_LIMITS.listBytes}` : null;
+}
+
 /** The gateway's own tools' server name (delegate.js); no registration may take it. */
 export const BUILTIN = 'harness';
 import { LaunchError, launchFailure, launchRequest, systemEnv } from './launch.js';
@@ -215,6 +249,8 @@ export function createGateway({
     name: r.name, identity: r.identity_id, transport: r.transport, ...(r.transport === 'http' ? { url: r.command, command: null } : { command: r.command }),
     env: JSON.parse(r.env), pathDirs: JSON.parse(r.path_dirs), state: r.state,
     tools: r.tools ? JSON.parse(r.tools).map((/** @type {any} */ t) => ({ name: t.name, description: t.description ?? '', inputSchema: t.inputSchema, annotations: t.annotations })) : null,
+    // What to read before pinning (HOU-AIMCP-002): hidden characters, instruction-like text, long descriptions.
+    flags: r.tools ? toolFlags(JSON.parse(r.tools)) : [],
     toolsHash: r.tools_hash, pinnedHash: r.pinned_hash, addedAt: r.added_at, updatedAt: r.updated_at,
   });
   /** @param {string} name @param {string} state @param {object} [cols] */
@@ -295,8 +331,15 @@ export function createGateway({
       await initialize(conn.client, version, startTimeoutMs);
       const tools = await listTools(conn.client);
       const hash = toolsHash(tools);
+      const big = toolListProblem(tools);
+      if (big) {
+        event('mcp.list_tools', 'tool.list', reg.identity_id, sessionId, { type: 'McpServer', id: reg.name },
+          { result: 'deny', policy_version: pv, reasons: [`tool list past the limits: ${big}`] }, { server: reg.name, tools_hash: hash, seat });
+        throw new Error(`its tool list is past Houston's limits: ${big}`);
+      }
+      const flagged = toolFlags(tools).length;
       event('mcp.list_tools', 'tool.list', reg.identity_id, sessionId, { type: 'McpServer', id: reg.name },
-        { result: 'allow', policy_version: pv, reasons: [`${tools.length} tools`] }, { server: reg.name, tools_hash: hash, seat });
+        { result: 'allow', policy_version: pv, reasons: [`${tools.length} tools${flagged ? `, ${flagged} flagged` : ''}`] }, { server: reg.name, tools_hash: hash, seat });
       return { client: conn.client, tools, hash, close: conn.close };
     } catch (e) {
       await conn.close();

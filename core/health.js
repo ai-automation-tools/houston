@@ -52,11 +52,14 @@ export function tailLines(file, n) {
  * `core.health`: what the window's health screen and diagnostics bundle need from the Core.
  * ponytail: the chain check reads every audit segment on each call; fine at the 5 GB log
  * target, cache it by segment if the screen ever polls.
- * @param {{ dir: string, audit: { verify: () => { events: number, breaks: { segment: string, line: number, reason: string }[], head: { seq: number, hash: string } | null } }, redact?: (text: string) => string }} core
+ * The chain check runs on a worker thread when the audit log offers one (verifyAsync), so a long
+ * check doesn't hold up Stop All (HOU-SEC-005).
+ * @typedef {{ events: number, breaks: { segment: string, line: number, reason: string }[], head: { seq: number, hash: string } | null }} Verified
+ * @param {{ dir: string, audit: { verify: () => Verified, verifyAsync?: () => Promise<Verified> }, redact?: (text: string) => string }} core
  * @param {{ log?: unknown }} [p] log: how many core.log lines to return (0 to MAX_LOG_LINES)
  */
-export function coreHealth({ dir, audit, redact = (t) => t }, p = {}) {
-  const { events, breaks, head } = audit.verify();
+export async function coreHealth({ dir, audit, redact = (t) => t }, p = {}) {
+  const { events, breaks, head } = audit.verifyAsync ? await audit.verifyAsync() : audit.verify();
   const n = Number.isInteger(p.log) ? Math.min(Math.max(/** @type {number} */ (p.log), 0), MAX_LOG_LINES) : 0;
   return {
     audit: { events, breaks: breaks.length, firstBreak: breaks[0] ?? null, head },
