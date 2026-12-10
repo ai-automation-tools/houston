@@ -390,6 +390,21 @@ From the 2026-10-05 review.
 - [ ] Decide whether the data folder moves from `%APPDATA%\ai-command-center` (it comes from `package.json`'s `name`, so moving it needs a migration) or stays as a deliberate legacy path 🔒 Needs owner
 - [x] Decide `sandbox: false`, the empty-referrer check and `file:` navigation (security sweep, 2026-11-10, carried items that await a design call) 🔒 Needs owner — decided 2026-11-27 (option A for all three, [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md)): `sandbox: false` stays, documented in ADR-004 and `AGENTS.md`; app pages keep accepting an empty referrer and now send `Cross-Origin-Resource-Policy: same-origin`; `file:` is drive-letter paths only (`isLocalFileUrl()` in `src/shared/url.js`), and the browse session's `file:` handler refuses one with a host for every request, which closes an NTLM hash leak to a remote SMB host, with a plain listing for folders
 
+### 🔎 Audit 2026-12-09
+
+From the comprehensive review; decisions in [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md). Stage 0 shipped in #141.
+
+- [x] Stage 0 pilot: `command:` grants labelled, the app folder's ACL, contained sessions out of `terminal_read`, `open_tab` asks per host, the bar names who asked, runtime dependencies, `SECURITY.md` — 2026-12-09, #141
+- [x] `command:` grants enforced against the command a session starts (D-09): a matching deny refuses the start, and allow grants make a list — 2026-12-10, runner tests
+- [ ] Command grants inside a Claude Code session: a `PreToolUse` hook in its Core-managed home that asks the Core before a Bash command. Best effort, since the agent runs it; say so where it shows (D-09)
+- [x] Supported Chrome extensions only: a list of extension ids in the repo (`src/shared/extensionlist.js`); the Web Store install and the load at start refuse the rest, and the Extensions menu shows the list (D-02) — 2026-12-10
+- [x] DCO sign-off: the site's Contributing page says so, and CI's `dco` job fails a pull request from a fork with a commit not signed off; branches in this repo and bots are exempt (D-05) — 2026-12-10
+- [ ] Approval cards show every argument, and "Allow for this session" covers only identical arguments (HOU-SEC-003)
+- [ ] Stop All works when the Core is busy: a way to end every container that doesn't wait on its event loop (HOU-SEC-005)
+- [ ] "Your first contained agent (10 minutes)" guide, and troubleshooting by symptom (HOU-DOCS-008)
+- [ ] Tag v0.2.0 with its abuse-gate record and gitleaks result in the release notes 🔒 Needs owner (the gate run)
+- [ ] Split the operator token: host-run MCP servers and broad-access identities get a token that can't answer approvals or change grants, before any public launch post (D-03, HOU-SEC-004)
+
 ### Distribution and promotion
 
 - [ ] Windows installer with electron-builder, published as a GitHub release, with a profile backup before an upgrade and a way back

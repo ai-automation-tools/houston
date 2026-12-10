@@ -178,7 +178,7 @@ An unattended run (`attended: false`) turns every `ask` into `deny`. An expired 
 | `file:` | An absolute path. `*` is one name, `**` any depth; `dir/**` also covers `dir`. Case-insensitive | `file:D:/work/**`, `file:D:/work/**/.env` |
 | `net:` | `host:port`. `*` is any run of labels or any port; `*.example.com` is not `example.com` | `net:api.openai.com:443` |
 | `tool:`, `secret:`, `session:` | `*` is one `/` part, `**` anything. Case-sensitive | `tool:github/*` |
-| `command:` | `*` is anything. Case-sensitive. **Not enforced yet:** nothing checks a command grant, so `grant.add` returns a `warning` and `identity.reach` lists it under `notApplied`. Limit an agent with `file:` and `net:` grants | `command:git push*` |
+| `command:` | `*` is anything. Case-sensitive. Checked against the command a session starts (`runner.js`): a matching deny refuses it, and an identity with any allow or ask command grant may start only what one covers; with none, any command starts. Nothing sees what the agent runs inside its session, so `grant.add` returns a `warning` and `identity.reach` lists command grants under `notApplied`. Limit that with `file:` and `net:` grants | `command:git push*` |
 
 The permission must match the action exactly: `file.read` needs a `read` grant, and `write` does not imply `read`.
 

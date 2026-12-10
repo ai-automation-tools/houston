@@ -46,8 +46,8 @@ model is [harness-requirements.md](docs/product/harness-requirements.md). In sho
   container with default-deny file and network policy; where containers aren't available,
   sessions don't start. Its network goes through its own proxy and its MCP tools through its
   own gateway. A grant that says *ask* waits for your answer, and no answer is a deny. Stop All
-  ends every session. `command:` grants are stored but **not enforced yet**: `grant.add` and the
-  Identity Center say so.
+  ends every session. `command:` grants are checked against the command a session starts;
+  nothing checks what the agent runs inside it, and `grant.add` and the Identity Center say so.
 - **Secrets stay out of agents, the repo and the renderer.** Stored secrets are in the Core's
   vault (Windows DPAPI plus a key only the Core holds). An agent never gets a value; an MCP
   server gets one in its environment only with a `secret:` grant. Transcripts, and the window's

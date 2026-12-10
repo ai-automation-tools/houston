@@ -157,11 +157,11 @@ test('reach groups live grants by type and effect, leaves out expired ones, and 
   assert.throws(() => s.reg.reach('local:nobody'), fails('not_found'));
 });
 
-test('a command grant is stored but named as not enforced, at add and in reach', (t) => {
+test('a command grant says it covers only the command a session starts, at add and in reach', (t) => {
   const s = setup(t);
   s.agent('local:dev-shell');
   const g = s.reg.addGrant({ identity: 'local:dev-shell', resource: 'command:git push*', permission: 'run', effect: 'deny' }, OPERATOR);
-  assert.match(g.warning, /not enforced/);
+  assert.match(g.warning, /only against the command a session starts/);
   assert.equal(s.reg.addGrant({ identity: 'local:dev-shell', resource: 'file:D:/work/**', permission: 'write' }, OPERATOR).warning, undefined);
   const r = s.reg.reach('local:dev-shell');
   assert.deepEqual(r.types.command.deny, [{ resource: 'git push*', permission: 'run' }]);
