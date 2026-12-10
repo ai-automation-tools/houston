@@ -726,6 +726,7 @@ const sidebar = new Sidebar({
   // An agent session's tab: main opened it (term:opened) or it was already open.
   focusTerminal: (id) => { setTerminalOpen(true); terminals.activate(id); },
 });
+sidebar.setSchedule(Boolean(cron.configured));
 
 // ---- address-bar suggestions -------------------------------------------------
 // Pages from Recent, Houston's bookmarks and the browser bookmarks the sidebar shows that match

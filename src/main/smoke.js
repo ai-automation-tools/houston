@@ -807,6 +807,18 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       return { names, missing };
     })()`);
     check('Ctrl+K has a Show action for every sidebar tab, first for its name (Show Agents too)', shows.names.length >= 12 && !shows.missing.length, shows);
+    // One section at a time (HOU-UX-014): Agents holds its four tabs, and returns to the one it showed last.
+    const sections = await wc.executeJavaScript(`(() => {
+      const press = (g) => document.querySelector('.side-groups [data-group="' + g + '"]').click();
+      press('agents');
+      const inRow = [...document.querySelectorAll('.side-tabs [role="tab"]')].filter((b) => !b.hasAttribute('data-out')).map((b) => b.dataset.panel);
+      const selected = document.querySelector('.side-tabs [aria-selected="true"]')?.dataset.panel;
+      const pressed = document.querySelector('.side-groups [aria-pressed="true"]')?.dataset.group;
+      press('work');
+      return { inRow, selected, pressed, back: document.querySelector('.side-tabs [aria-selected="true"]')?.dataset.panel };
+    })()`);
+    check('The sidebar shows one section at a time, Agents with Agents, Activity, Logs and Integrations', sections.inRow.join() === 'agents,mcp,logs,integrations'
+      && ['agents', 'mcp', 'logs', 'integrations'].includes(sections.selected) && sections.pressed === 'agents' && ['files', 'git', 'dev'].includes(sections.back), sections);
     // Address-bar suggestions: example.com is in Recent by now; typing lists it, the
     // arrow highlights it, Escape closes the list without navigating.
     if (!process.env.ACC_SMOKE_URL) {
@@ -1127,8 +1139,10 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           await window.acc.workspace.add({ folder: ${JSON.stringify(ws)}, name: 'Agents smoke' });
           await pause(1500);
           document.querySelector('.side-tabs [data-panel="agents"]').click();
-          for (let i = 0; i < 50 && !document.querySelector('#agents-list .dev-server'); i++) await pause(100);
-          const row = document.querySelector('#agents-list .dev-server');
+          // Its own row: the list can still hold the real Core's rows from an earlier load until this one answers.
+          const own = () => [...document.querySelectorAll('#agents-list .dev-server')].find((r) => r.querySelector('.name')?.textContent === 'Smoke shell');
+          for (let i = 0; i < 100 && !own(); i++) await pause(100);
+          const row = own();
           const before = { name: row?.querySelector('.name').textContent, sub: row?.querySelector('.sub').textContent, buttons: [...(row?.querySelectorAll('.acts button') ?? [])].map((b) => b.textContent),
             // Without hover or focus, Start is in view and the rest wait (HOU-UX-006).
             shown: [...(row?.querySelectorAll('.acts button') ?? [])].filter((b) => b.offsetParent).map((b) => b.textContent) };

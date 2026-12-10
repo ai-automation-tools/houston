@@ -8,6 +8,7 @@ import { diffAreas, gitUrl } from './shared/git.js';
 import { devUrl } from './shared/devservers.js';
 import { runLogUrl, runStateText } from './shared/runs.js';
 import { recentIcon } from './shared/recent.js';
+import { SIDE_GROUPS, groupOf } from './shared/sidegroups.js';
 import { isBrowserSource } from './shared/bookmarks.js';
 import { dragRow, dropArea, editInPlace, mk, placesIn, popHead, popMenu, popRow, sourceOf } from './bookmarks.js';
 import { pushEntry } from './shared/mcplog.js';
@@ -130,13 +131,20 @@ export class Sidebar {
       status: /** @type {HTMLElement} */ (document.getElementById('hub-status')),
     };
     this.current = 'files';
+    // The section shown (HOU-UX-014), and the tab each section showed last, so going back to one returns to it.
+    this.group = 'work';
+    /** @type {Record<string, string>} */
+    this.lastTab = Object.fromEntries(SIDE_GROUPS.map((g) => [g.id, g.tabs[0]]));
 
     for (const btn of this.tabButtons()) {
       btn.addEventListener('click', () => this.show(btn.dataset.panel || 'files'));
     }
+    for (const btn of this.groupButtons()) {
+      btn.addEventListener('click', () => this.show(this.lastTab[btn.dataset.group || 'work']));
+    }
     // One row of icon tabs; what doesn't fit goes behind », a native menu so it draws over the browser view.
     /** @type {HTMLElement} */ (document.getElementById('side-more')).addEventListener('click', async () => {
-      const hidden = this.tabButtons().filter((b) => b.hidden);
+      const hidden = this.tabButtons().filter((b) => b.hidden && !b.hasAttribute('data-out'));
       const picked = await this.api.menu(hidden.map((b) => {
         const count = b.querySelector('.tab-badge')?.textContent;
         return { id: b.dataset.panel || 'files', label: `${b.dataset.panel === this.current ? '✓ ' : ''}${b.getAttribute('aria-label')}${count ? ` (${count})` : ''}` };
@@ -246,21 +254,21 @@ export class Sidebar {
     }
   }
 
-  /** The MCP tab's count of agent work waiting for a click or still running. */
+  /** The Activity tab's count of agent work waiting for a click or still running (the MCP tab until HOU-UX-014). */
   showWorkCount() {
     const btn = /** @type {HTMLElement | null} */ (document.querySelector('.side-tabs [data-panel="mcp"]'));
     if (!btn) return;
     const open = this.work.filter((w) => w.open);
     btn.querySelector('.tab-badge')?.remove();
-    btn.title = "MCP: calls agents made to the app's MCP server, and the commands and tasks they asked to run";
+    btn.title = "Activity: calls agents made to the app's MCP server, and the commands and tasks they asked to run";
     if (open.length) {
       const badge = document.createElement('span');
       badge.className = 'tab-badge work';
       badge.textContent = String(open.length);
       btn.append(badge);
-      btn.title = `MCP:\n${open.slice(0, 10).map((w) => `${w.label}: ${w.text}`).join('\n')}`;
+      btn.title = `Activity:\n${open.slice(0, 10).map((w) => `${w.label}: ${w.text}`).join('\n')}`;
     }
-    btn.setAttribute('aria-label', tabLabel('MCP', open.length, 'call waiting or running', 'calls waiting or running'));
+    btn.setAttribute('aria-label', tabLabel('Activity', open.length, 'call waiting or running', 'calls waiting or running'));
     this.markMore();
   }
 
@@ -1729,12 +1737,36 @@ export class Sidebar {
     return [...document.querySelectorAll('.side-tabs [role="tab"]')].map((b) => /** @type {HTMLElement} */ (b));
   }
 
-  /** As many tabs as fit in one row, the rest behind », and the current one always in view. */
+  /** The section buttons above the tab row. @returns {HTMLElement[]} */
+  groupButtons() {
+    return [...document.querySelectorAll('.side-groups [data-group]')].map((b) => /** @type {HTMLElement} */ (b));
+  }
+
+  /**
+   * Hide the Schedule section while Cronsole isn't set up (its tab is still a Ctrl+K "Show Cron" away).
+   * @param {boolean} on
+   */
+  setSchedule(on) {
+    this.scheduleOn = on;
+    this.markGroups();
+  }
+
+  /** Which section is pressed, and only its tabs in the row (the others are out, not overflowed). */
+  markGroups() {
+    for (const g of this.groupButtons()) {
+      g.setAttribute('aria-pressed', String(g.dataset.group === this.group));
+      g.hidden = g.dataset.group === 'schedule' && this.scheduleOn === false && this.group !== 'schedule';
+    }
+    for (const b of this.tabButtons()) b.toggleAttribute('data-out', b.dataset.group !== this.group);
+  }
+
+  /** As many of the section's tabs as fit in one row, the rest behind », and the current one always in view. */
   fitTabs() {
     const nav = /** @type {HTMLElement} */ (document.querySelector('.side-tabs'));
     const more = /** @type {HTMLElement} */ (document.getElementById('side-more'));
-    const btns = this.tabButtons();
-    for (const b of btns) b.hidden = false;
+    this.markGroups();
+    for (const b of this.tabButtons()) b.hidden = false;
+    const btns = this.tabButtons().filter((b) => !b.hasAttribute('data-out'));
     more.hidden = true;
     if (nav.scrollWidth > nav.clientWidth) {
       more.hidden = false;
@@ -1750,7 +1782,7 @@ export class Sidebar {
   markMore() {
     const more = document.getElementById('side-more');
     if (!more) return;
-    const hidden = this.tabButtons().filter((b) => b.hidden);
+    const hidden = this.tabButtons().filter((b) => b.hidden && !b.hasAttribute('data-out'));
     more.classList.toggle('has-current', hidden.some((b) => b.dataset.panel === this.current));
     more.querySelector('.tab-badge')?.remove();
     const badged = hidden.filter((b) => b.querySelector('.tab-badge'));
@@ -1766,10 +1798,14 @@ export class Sidebar {
   /** @param {string} name */
   show(name) {
     this.current = name;
+    const group = groupOf(name);
+    this.lastTab[group] = name;
+    const moved = group !== this.group;
+    this.group = group;
     for (const btn of this.tabButtons()) {
       btn.setAttribute('aria-selected', String(btn.dataset.panel === name));
     }
-    if (this.tabButtons().find((b) => b.dataset.panel === name)?.hidden) this.fitTabs();
+    if (moved || this.tabButtons().find((b) => b.dataset.panel === name)?.hidden) this.fitTabs();
     else this.markMore();
     if (this.el.search.value.trim()) return;
     this.el.files.hidden = name !== 'files';

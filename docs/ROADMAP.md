@@ -446,6 +446,7 @@ From the comprehensive review; decisions in [OPEN-QUESTIONS.md](OPEN-QUESTIONS.m
 - [x] One naming scheme: `HOUSTON_*` variables with the old `ACC_*` read for one release, productName Houston, data folders unchanged (HOU-DEVEX-002) — 2026-12-10. Open 🔒 owner: move the data folders to `Houston` before the installer, or keep them
 - [x] Third-party notices on each release and in Health (HOU-RELEASE-008) — 2026-12-10; `scripts/third-party-notices.mjs`. The About dialog comes with the installer
 - [x] Core records its Node version; `engine-strict`; ADR-006 drafted (HOU-RELEASE-004) — 2026-12-10. Open 🔒 owner: accept or replace ADR-006 before any packager PR
+- [x] Sidebar tabs in four sections (Work, Browse, Agents, Schedule), MCP renamed Activity, Schedule hidden without Cronsole (HOU-UX-014) — 2026-12-10; `src/shared/sidegroups.js`, smoke checks it. Open 🔒 owner: the audit's 5-user test of time-to-first-agent and time-to-find-a-denial, before and after. Not done: News and Feed hidden when they have no sources, and opening on Agents when an agent exists
 - [ ] Tag v0.2.0 with its abuse-gate record and gitleaks result in the release notes 🔒 Needs owner (the go to tag: `npm run gate` passes on the 2026-12-10 run)
 - [ ] Split the operator token: host-run MCP servers and broad-access identities get a token that can't answer approvals or change grants, before any public launch post (D-03, HOU-SEC-004)
 
