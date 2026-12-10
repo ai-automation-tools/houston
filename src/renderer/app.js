@@ -150,20 +150,31 @@ $('term-shells').addEventListener('click', async () => {
 // command and folder; Run answers true, and main opens the run's own terminal, which
 // arrives here through term:opened.
 
-/** @type {{ id: number, command?: string, cwd?: string, task?: string, action?: string, page?: string }[]} */
+/** @type {{ id: number, command?: string, cwd?: string, task?: string, action?: string, page?: string, open?: string, client?: string }[]} */
 const asks = [];
+/** What had focus before the bar took it, given back once the last ask is answered. @type {Element | null} */
+let focusBeforeAsk = null;
 
 function showAsk() {
   const ask = asks[0];
   $('confirm-bar').hidden = !ask;
-  if (!ask) return;
+  if (!ask) {
+    if (focusBeforeAsk instanceof HTMLElement && focusBeforeAsk.isConnected) focusBeforeAsk.focus();
+    focusBeforeAsk = null;
+    return;
+  }
+  focusBeforeAsk ??= document.activeElement;
+  // The name is the client's own (MCP clientInfo), so it says who asked, not who it is: no name
+  // gets a friendlier label, since any client holding the token could give it (the chat is houston-chat).
+  $('confirm-who').textContent = ask.client ? `"${ask.client}" (its own name for itself)` : 'An MCP client that gave no name';
   if (mainEl.classList.contains('no-terminal')) setTerminalOpen(true);
   // A command names the terminal it goes to; a Cronsole task (cron_run) names Cronsole; a
   // click or typing (tab_click, tab_fill) names the attached tab's host.
-  $('confirm-cmd').textContent = ask.task ?? ask.action ?? ask.command ?? '';
+  $('confirm-cmd').textContent = ask.task ?? ask.open ?? ask.action ?? ask.command ?? '';
   $('confirm-where').textContent = ask.task !== undefined ? 'Cronsole'
+    : ask.open !== undefined ? `a new browser tab on ${ask.page} (Run allows ${ask.page} until Houston restarts)`
     : ask.page !== undefined ? `the tab attached for agents, at ${ask.page}`
-      : `its own PowerShell terminal in ${ask.cwd ?? 'your home folder'}, which ends with the command`;
+      : `its own PowerShell terminal in ${ask.cwd ?? 'your home folder'}, which ends with the command. It runs as you, with no container`;
   // Deny takes focus, so an Enter meant for the terminal can't run the command.
   $('confirm-deny').focus();
 }
@@ -244,7 +255,7 @@ api.term.onOpened((/** @type {any} */ t) => {
 
 $('confirm-run').addEventListener('click', () => answerAsk(true));
 $('confirm-deny').addEventListener('click', () => answerAsk(false));
-api.mcp.onConfirm((/** @type {{ id: number, command?: string, task?: string }} */ ask) => {
+api.mcp.onConfirm((/** @type {{ id: number, command?: string, task?: string, open?: string }} */ ask) => {
   asks.push(ask);
   if (asks.length === 1) showAsk();
 });

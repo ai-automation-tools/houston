@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { installExtension } from 'electron-chrome-web-store';
 import { callControl, dataDir } from '../../core/client.js';
+import { hasInherited } from '../../core/acl.js';
 import { onPath } from './env.js';
 import { listExtensions } from './extensions.js';
 import { cleanOutput } from '../shared/output.js';
@@ -266,9 +267,19 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         headers: { Authorization: `Bearer ${token}` },
         body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } }),
       }).then((r) => r.json()).then((r) => r.result?.structuredContent ?? r);
-      const opened = await call('open_tab', { url: 'example.org', background: true });
-      console.log(`[smoke] mcp open_tab=${JSON.stringify(opened)}`);
-      check('open_tab opens a tab', Number.isInteger(opened?.id) && /example\.org/.test(opened?.url), opened);
+      // open_tab waits on the bar the first time for a host; Run allows it until restart, so the second doesn't ask.
+      const opening = call('open_tab', { url: 'example.org', background: true });
+      await wait(500);
+      const openBar = await wc.executeJavaScript(`(() => {
+        const bar = document.getElementById('confirm-bar');
+        const text = bar.hidden ? null : document.getElementById('confirm-cmd').textContent;
+        document.getElementById('confirm-run').click();
+        return text;
+      })()`);
+      const opened = await opening;
+      const again = await call('open_tab', { url: 'https://example.org/again', background: true });
+      console.log(`[smoke] mcp open_tab bar=${JSON.stringify(openBar)} opened=${JSON.stringify(opened)} again=${JSON.stringify(again)}`);
+      check('open_tab shows the address on the bar, opens on Run, and opens that host again without asking', openBar === 'https://example.org' && Number.isInteger(opened?.id) && /example\.org/.test(opened?.url) && Number.isInteger(again?.id), { openBar, opened, again });
       const listed = await call('list_tabs', {});
       const found = await call('sidebar_search', { query: 'README', limit: 5 });
       const recent = await call('recent', { limit: 3 });
@@ -285,12 +296,14 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       const shown = await wc.executeJavaScript(`(() => {
         const bar = document.getElementById('confirm-bar');
         const text = bar.hidden ? null : document.getElementById('confirm-cmd').textContent;
+        const who = document.getElementById('confirm-who').textContent;
+        const where = document.getElementById('confirm-where').textContent;
         document.getElementById('confirm-run').click();
-        return text;
+        return { text, who, where };
       })()`);
       const ranOut = await ran;
       console.log(`[smoke] mcp terminal_run bar=${JSON.stringify(shown)} result=${JSON.stringify(ranOut)}`);
-      check('terminal_run shows the exact command on the bar and runs on Run', shown === 'Write-Output "acc-smoke $env:ACC_MCP_URL"' && ranOut?.ran === true, { shown, ranOut });
+      check('terminal_run shows the exact command on the bar, who asked and that it runs uncontained, and runs on Run', shown?.text === 'Write-Output "acc-smoke $env:ACC_MCP_URL"' && shown.who === 'An MCP client that gave no name' && /runs as you, with no container/.test(shown.where) && ranOut?.ran === true, { shown, ranOut });
       // The loop closed: the terminal's output and the page's text, read back.
       // Wait for the output: a fresh PowerShell can take several seconds to print on a busy
       // machine. Polled from the buffer directly, so the MCP log gets one terminal_read.
@@ -547,6 +560,11 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       .map((l) => { const e = JSON.parse(l); return `${e.tool || e.method}:${e.ok ? 'ok' : e.status || 'err'}`; });
     console.log(`[smoke] mcp log panel=${JSON.stringify(panel)} file=${JSON.stringify(logged)}`);
     check('MCP calls show in the panel and in mcp.log', panel.includes('terminal_run') && logged.some((/** @type {string} */ l) => l.startsWith('terminal_run:')), { panel, logged });
+    // mcp.json holds the MCP token: the profile folder must have dropped %TEMP%'s / %APPDATA%'s inherited access (core/acl.js).
+    if (process.platform === 'win32') {
+      const acl = execFileSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'icacls.exe'), [app.getPath('userData')], { encoding: 'utf8', windowsHide: true });
+      check("the app's folder, where mcp.json is, is the operator's and SYSTEM's alone: nothing inherited", !hasInherited(acl), { acl: acl.split('\n').length });
+    }
     // The Chat tab: what it tells the user (model and missing variables only; the key never leaves main).
     // + page reads the active tab, so make that example.com rather than whatever an earlier check left.
     const example = tabs.list().find((t) => /^https:\/\/example\.com/.test(t.url));

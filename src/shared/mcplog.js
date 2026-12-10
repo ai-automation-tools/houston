@@ -22,8 +22,8 @@ const AT_REST_ONLY_LENGTH = { terminal_run: ['command'], tab_fill: ['text'] };
 /** @param {string} s @param {number} max */
 const clip = (s, max) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 
-/** A client's own words, without control characters, clipped. @param {unknown} v @param {number} max */
-const plain = (v, max) => (typeof v === 'string' ? clip(v.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim(), max) : '');
+/** A client's own words, without control, zero-width or direction-changing characters, clipped. @param {unknown} v @param {number} max */
+const plain = (v, max) => (typeof v === 'string' ? clip(v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').trim(), max) : '');
 
 /**
  * Web addresses with their query string and fragment cut, where tokens and session ids
@@ -40,6 +40,17 @@ export function stripQueries(text) {
  * @param {{ msg: any, out: any, ms: number, at?: number, client?: string }} call client: who the request's session belongs to, when it doesn't say
  * @returns {LogEntry}
  */
+/**
+ * The name and version a request gives for its client, '' for none: initialize's clientInfo, or a
+ * modern (2026-07-28) request's _meta. Self-reported: it names the client, it doesn't prove who it is.
+ * @param {any} msg
+ */
+export function callerName(msg) {
+  const info = (msg?.method === 'initialize' ? msg.params?.clientInfo : undefined) ?? msg?.params?._meta?.['io.modelcontextprotocol/clientInfo'];
+  const name = plain(info?.name, 60);
+  return name ? [name, plain(info.version, 30)].filter(Boolean).join(' ') : '';
+}
+
 export function describeCall({ msg, out, ms, at = Date.now(), client }) {
   const method = typeof msg?.method === 'string' ? clip(msg.method, 100) : '(invalid)';
   /** @type {LogEntry} */
@@ -47,9 +58,8 @@ export function describeCall({ msg, out, ms, at = Date.now(), client }) {
   // Self-reported, so it names the client, it doesn't prove who it is. A legacy client
   // names itself once, in initialize, and the server ties its later calls to that name by
   // session (`client`); a modern (2026-07-28) one names itself in every request's _meta.
-  const info = (method === 'initialize' ? msg.params?.clientInfo : undefined) ?? msg?.params?._meta?.['io.modelcontextprotocol/clientInfo'];
-  const name = plain(info?.name, 60);
-  if (name) entry.client = [name, plain(info.version, 30)].filter(Boolean).join(' ');
+  const named = callerName(msg);
+  if (named) entry.client = named;
   else if (client) entry.client = client;
   if (method === 'tools/call') {
     if (typeof msg.params?.name === 'string') entry.tool = clip(msg.params.name, 100);

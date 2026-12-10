@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SHELL_COMMAND, agentRows } from '../src/shared/agents.js';
+import { SHELL_COMMAND, agentRows, startTitle } from '../src/shared/agents.js';
 import { toolchainPath } from '../src/shared/toolchain.js';
 
 test('toolchainPath keeps absolute program folders outside the users and Windows folders', () => {
@@ -47,4 +47,9 @@ test('agentRows: no operator or retired identities, active first, and why a row 
 
 test('the shell an identity with no backend runs is fixed', () => {
   assert.equal(SHELL_COMMAND, 'cmd.exe /d /q /k');
+});
+
+test('the Start tooltip says contained for a contained identity and broad access for an unconfined one', () => {
+  assert.equal(startTitle({ name: 'Dev Claude', broad: false }, 'D:\\work\\app'), 'Start Dev Claude contained: it reaches only what its grants allow, in D:\\work\\app');
+  assert.equal(startTitle({ name: 'Dev Claude', broad: true }, 'D:\\work\\app'), 'Start Dev Claude with broad access: it runs on this PC as you and nothing contains it, in D:\\work\\app');
 });

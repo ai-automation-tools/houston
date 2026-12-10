@@ -50,6 +50,7 @@ import { controls, settingsBody } from '../shared/scopes.js';
 import { PANE_ROWS, prefChange, terminalStart } from '../shared/prefs.js';
 import { bundleName, coreHealthRows, diagnosticsBundle, healthBody } from '../shared/health.js';
 import { tailLines } from '../../core/health.js';
+import { secureDirOnce } from '../../core/acl.js';
 import { appSecretValues } from './env.js';
 import { watchApprovals } from './approvals.js';
 import { conversationText, isConversationId, removeConversation, renameConversation, searchConversations, titleFrom, touchConversation } from '../shared/conversations.js';
@@ -668,6 +669,8 @@ async function createWindow() {
     workChanged();
     return answer === true ? w : null;
   };
+  /** Hosts the user let MCP clients open tabs on, until Houston restarts. */
+  const openHosts = new Set();
   /** @param {number} id @param {'started' | 'succeeded' | 'failed'} state @param {unknown} [err] */
   const workEnded = (id, state, err) => {
     activity.settle(id, state, err === undefined ? null : err instanceof Error ? err.message : String(err));
@@ -691,15 +694,27 @@ async function createWindow() {
     recent: () => store.recent(),
     listTerminals: () => terminals.listSessions(),
     readTerminal: (id) => terminals.read(id),
-    openTab: (url, activate) => tabs.create(url, { activate }),
+    // An MCP client's first tab on a host waits for Run, so an agent can't load a logged-in page and
+    // read it back, or carry what it read out in a URL, without the user seeing where (HOU-SEC-001).
+    // Run allows the host until Houston restarts.
+    openTab: async (url, activate, signal, client) => {
+      const host = new URL(url).host;
+      if (!openHosts.has(host)) {
+        const w = await askFor({ kind: 'page', asked: `open ${url}`, target: host }, { open: url, page: host, client }, signal);
+        if (!w) return null;
+        workEnded(w.id, 'succeeded');
+        openHosts.add(host);
+      }
+      return tabs.create(url, { activate });
+    },
     openFile: (id, how) => openInHub(id, how, id.split('/').pop() || id),
     // The command and folder are fixed here, before the bar shows them. On Run this opens
     // the run's own PowerShell session there, which runs exactly that and ends; the shell
     // only attaches a tab to it.
-    runCommand: async (command, cwd, signal) => {
+    runCommand: async (command, cwd, signal, client) => {
       const dir = cwd ?? terminals.defaultFolder(current().folder);
       if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`cwd is not a folder: ${dir}`);
-      const w = await askFor({ kind: 'command', asked: command, target: dir }, { command, cwd: dir }, signal);
+      const w = await askFor({ kind: 'command', asked: command, target: dir }, { command, cwd: dir, client }, signal);
       if (!w) return null;
       // Read git status before the command can touch anything, to list what it changed.
       const before = gitFiles(dir);
@@ -725,10 +740,10 @@ async function createWindow() {
       return r && { info: runInfo(r), raw: r.state === 'running' ? terminals.read(r.terminal)?.raw ?? '' : r.output ?? '' };
     },
     listCronTasks: () => cron.tasks(),
-    runCronTask: async (id, signal) => {
+    runCronTask: async (id, signal, client) => {
       const task = (await cron.tasks()).find((t) => t.id === id);
       if (!task) throw new Error(`Cronsole has no task with id ${id}`);
-      const w = await askFor({ kind: 'task', asked: task.name, target: id }, { task: task.name }, signal);
+      const w = await askFor({ kind: 'task', asked: task.name, target: id }, { task: task.name, client }, signal);
       if (!w) return null;
       try {
         const out = await cron.run(id);
@@ -742,12 +757,12 @@ async function createWindow() {
     tabElements: () => tabs.elements(),
     tabScreenshot: () => tabs.screenshot(),
     // The element, the text and the host are fixed here from the last list, before the bar shows them.
-    tabAct: async (ref, text, signal) => {
+    tabAct: async (ref, text, signal, client) => {
       const { el, url } = tabs.listedElement(ref);
       if (text !== undefined && !el.fillable) throw new Error(`Element ${ref} is a ${elementLine(el)}, which doesn't take text`);
       const action = text === undefined ? `click ${elementLine(el)}` : `type "${text}" into ${elementLine(el)}`;
       const host = pageHost(url);
-      const w = await askFor({ kind: 'page', asked: action, target: host }, { action, page: host }, signal);
+      const w = await askFor({ kind: 'page', asked: action, target: host }, { action, page: host, client }, signal);
       if (!w) return null;
       try {
         const out = await tabs.act(el, text);
@@ -1173,6 +1188,12 @@ app.on('will-quit', (e) => {
 
 logCrashes();
 app.whenReady().then(() => {
+  // The MCP server's token goes in this folder (mcp.json), and its settings say what terminals run.
+  // It inherits %APPDATA%'s access, which can name other local accounts (a CodexSandboxUsers
+  // group on the dev machine), so it becomes the operator's alone, as the Core's folder is.
+  try {
+    if (secureDirOnce(app.getPath('userData'))) appendLog('app.log', `${new Date().toISOString()} acl restricted the app folder to the operator and SYSTEM\n`);
+  } catch (err) { logError('acl', err); }
   nativeTheme.themeSource = store.layout().theme;
   serveShell();
   buildMenu();

@@ -79,7 +79,7 @@ The folder holds `core.db` (plus its `-wal` file while the Core runs), `vault.ke
 
 Beside it are `houston-agents\` (each identity's CLI home, where it signs in) and `houston-profiles\` (a folder per [profile](#-profiles)). The profiles folder is a global deny: no grant opens it for any session. The CLI homes can't be one: every launch opens its own home there, and a launch refuses any folder that overlaps a global deny.
 
-**Only the operator can read it.** At every start the Core removes the folder's inherited access and grants full control to the operator and SYSTEM alone (`secureDir`, with `icacls`; `chmod 700` elsewhere). Inherited access can name other local accounts: on the dev machine, `%LOCALAPPDATA%` was readable by a `CodexSandboxUsers` group. Entries set directly on the folder are kept: one you chose with `HOUSTON_CORE_DATA` may have some on purpose, and a folder made by an elevated process carries one for Administrators, who are outside the threat model anyway ([ADR-004](../docs/decisions/adr-004-core-companion-process.md)).
+**Only the operator can read it.** At every start the Core removes the folder's inherited access and grants full control to the operator and SYSTEM alone (`secureDir`, with `icacls`; `chmod 700` elsewhere). Inherited access can name other local accounts: on the dev machine, `%LOCALAPPDATA%` was readable by a `CodexSandboxUsers` group. Entries set directly on the folder are kept: one you chose with `HOUSTON_CORE_DATA` may have some on purpose, and a folder made by an elevated process carries one for Administrators, who are outside the threat model anyway ([ADR-004](../docs/decisions/adr-004-core-companion-process.md)). `secureDir` lives in [`acl.js`](acl.js), and the app uses it on its own folder, which holds the MCP server's token: once, while the folder still inherits access (`secureDirOnce`), since that folder holds Chromium's caches and restricting it rewrites every file's access list.
 
 ## 🔒 Single-instance lock
 
@@ -178,7 +178,7 @@ An unattended run (`attended: false`) turns every `ask` into `deny`. An expired 
 | `file:` | An absolute path. `*` is one name, `**` any depth; `dir/**` also covers `dir`. Case-insensitive | `file:D:/work/**`, `file:D:/work/**/.env` |
 | `net:` | `host:port`. `*` is any run of labels or any port; `*.example.com` is not `example.com` | `net:api.openai.com:443` |
 | `tool:`, `secret:`, `session:` | `*` is one `/` part, `**` anything. Case-sensitive | `tool:github/*` |
-| `command:` | `*` is anything. Case-sensitive. Only as strong as whatever runs the command | `command:git push*` |
+| `command:` | `*` is anything. Case-sensitive. **Not enforced yet:** nothing checks a command grant, so `grant.add` returns a `warning` and `identity.reach` lists it under `notApplied`. Limit an agent with `file:` and `net:` grants | `command:git push*` |
 
 The permission must match the action exactly: `file.read` needs a `read` grant, and `write` does not imply `read`.
 

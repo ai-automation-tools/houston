@@ -13,7 +13,7 @@
 
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { describeCall, expectedCall, refusedCall } from './mcplog.js';
+import { callerName, describeCall, expectedCall, refusedCall } from './mcplog.js';
 import { LEGACY_VERSIONS, META, PROTOCOL_VERSIONS, bearerMatches, checkRequest, isLoopbackHost, isLoopbackOrigin, isObject, rpcError } from '../../core/mcp-protocol.js';
 
 export { MODERN_VERSIONS, LEGACY_VERSIONS, PROTOCOL_VERSIONS, bearerMatches, checkRequest, isLoopbackHost, isLoopbackOrigin } from '../../core/mcp-protocol.js';
@@ -22,7 +22,7 @@ const MAX_SESSIONS = 100;
 
 /**
  * @typedef {{ readOnlyHint?: boolean, destructiveHint?: boolean, idempotentHint?: boolean, openWorldHint?: boolean }} ToolAnnotations
- * @typedef {{ description: string, inputSchema: object, annotations?: ToolAnnotations, run: (args: any, ctx?: { signal?: AbortSignal }) => unknown }} Tool
+ * @typedef {{ description: string, inputSchema: object, annotations?: ToolAnnotations, run: (args: any, ctx?: { signal?: AbortSignal, client?: string }) => unknown }} Tool
  *   ctx.signal aborts when the client disconnects before the answer, so a tool waiting on the user can give up
  * @typedef {import('../../core/mcp-protocol.js').Response} Response
  */
@@ -35,16 +35,17 @@ const MAX_SESSIONS = 100;
  * @param {AbortSignal} [signal] the request's client went away
  * @param {boolean} [modern] a checked 2026-07-28 request (checkRequest): results carry
  *   `resultType` and the server's name in `_meta`, and `server/discover` answers
+ * @param {string} [client] the name the request's client gave (mcplog.js callerName), self-reported: tools put it on the confirm bar
  * @returns {Promise<Response | null>}
  */
-export async function handleMessage(msg, tools, version, signal, modern = false) {
-  const out = await answer(msg, tools, version, signal, modern);
+export async function handleMessage(msg, tools, version, signal, modern = false, client = '') {
+  const out = await answer(msg, tools, version, signal, modern, client);
   if (modern && out?.result) out.result = { resultType: 'complete', ...out.result, _meta: { [`${META}serverInfo`]: { name: 'houston', version } } };
   return out;
 }
 
 /** @param {any} msg @param {Map<string, Tool>} tools @param {string} version @param {AbortSignal | undefined} signal @param {boolean} modern @returns {Promise<Response | null>} */
-async function answer(msg, tools, version, signal, modern) {
+async function answer(msg, tools, version, signal, modern, client) {
   if (!isObject(msg) || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
     return rpcError(null, -32600, 'Invalid request');
   }
@@ -85,7 +86,7 @@ async function answer(msg, tools, version, signal, modern) {
     const args = params.arguments === undefined ? {} : params.arguments;
     if (!isObject(args)) return rpcError(id, -32602, 'arguments must be an object');
     try {
-      const out = await tool.run(args, { signal });
+      const out = await tool.run(args, { signal, client });
       // An `image` ({ data, mimeType }, as tab_screenshot gives) goes as an image block; the rest as JSON.
       if (isObject(out) && isObject(out.image) && typeof out.image.data === 'string' && typeof out.image.mimeType === 'string') {
         const { image, ...rest } = out;
@@ -199,7 +200,7 @@ export function createMcpServer({ token, tools, version, onCall = () => {} }) {
       /** @type {Response | null} */
       let out;
       try {
-        out = await handleMessage(msg, tools, version, gone.signal, modern);
+        out = await handleMessage(msg, tools, version, gone.signal, modern, callerName(msg) || client || '');
       } catch {
         // Nothing reaching here may leave the socket hanging or the rejection unhandled.
         out = rpcError(isObject(msg) && (typeof msg.id === 'string' || typeof msg.id === 'number') ? msg.id : null, -32603, 'Internal error');

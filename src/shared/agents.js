@@ -18,6 +18,16 @@ export const SHELL_COMMAND = 'cmd.exe /d /q /k';
  */
 
 /**
+ * The Start button's tooltip: what starting it means, which for a broad-access identity is no container at all.
+ * @param {{ name: string, broad: boolean }} r an agentRows row
+ * @param {string} folder where the session starts
+ */
+export function startTitle(r, folder) {
+  return r.broad ? `Start ${r.name} with broad access: it runs on this PC as you and nothing contains it, in ${folder}`
+    : `Start ${r.name} contained: it reaches only what its grants allow, in ${folder}`;
+}
+
+/**
  * One row per identity that could run: not the operator, not retired. Active ones first, then
  * by name. A row can start a session when the identity is active, contained, and its backend
  * (if any) is installed; otherwise `why` says what's missing. A broad-access (unconfined) identity starts
