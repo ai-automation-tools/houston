@@ -27,7 +27,7 @@ test('the 🧭 menu lists the profiles with the active one checked, and a missin
 
 test('Settings names the active profile on its table and counts the profiles', () => {
   const s = /** @type {any} */ ({
-    hubUrl: 'http://127.0.0.1:4273', hubToken: 'none', quickLinks: 0, newsSources: 0, bookmarkSource: '', adBlock: true, closeToTray: true,
+    quickLinks: 0, newsSources: 0, bookmarkSource: '', adBlock: true, closeToTray: true,
     chat: { model: '', missing: ['K'] }, cronsole: { configured: false, ui: '' }, mcpUrl: '', workspaces: 1,
     workspace: { name: 'w', folder: '', tabs: 0, terminals: 0 }, core: null,
     profile: { active: 'lab', name: 'Lab', list: [{ id: 'default', displayName: 'Default' }, { id: 'lab', displayName: 'Lab' }] },

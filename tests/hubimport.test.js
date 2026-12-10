@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { SERVER_KEYS, importedConfig, parseHubJson, projectFolder } from '../src/shared/hubimport.js';
-import { importHubConfig } from '../src/main/projecthub/import.js';
+import { hasOwnHub, importHubConfig } from '../src/main/projecthub/import.js';
 import { launchNative } from '../src/main/projecthub/open-native.mjs';
 import { browserDirs, listSources, readSource } from '../src/main/projecthub/webmarks.mjs';
 
@@ -47,6 +47,31 @@ test("importing a Hub copies its config, projects and favorites into the profile
     assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'profile', 'projecthub', 'projects', 'acme', 'hub.config.json'), 'utf8')).name, 'acme');
     const favs = JSON.parse(fs.readFileSync(path.join(path.dirname(target), 'favorites.json'), 'utf8'));
     assert.deepEqual(favs, [{ name: 'Favorites bar', children: [{ name: 'Ex', url: 'https://example.com/' }] }], 'only web links come in');
+    await assert.rejects(importHubConfig(from, target), /already has its own Project Hub/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the import goes over a new profile's empty config, never over folders or projects it already has", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'houston-import-own-'));
+  try {
+    const from = path.join(dir, 'Hub', 'hub.config.json');
+    fs.mkdirSync(path.dirname(from), { recursive: true });
+    fs.writeFileSync(from, JSON.stringify({ base: dir.replaceAll('\\', '/'), sharedRoots: [{ name: 'Here', dir: dir.replaceAll('\\', '/') }] }));
+    const target = path.join(dir, 'profile', 'projecthub', 'config', 'hub.config.json');
+    assert.equal(hasOwnHub(target), false, 'no config yet');
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, JSON.stringify({ base: 'C:/Users/dev' }));
+    assert.equal(hasOwnHub(target), false, 'the empty config a new profile starts with');
+    fs.mkdirSync(path.join(dir, 'profile', 'projecthub', 'projects', 'acme'), { recursive: true });
+    assert.equal(hasOwnHub(target), true, 'a project counts');
+    fs.rmSync(path.join(dir, 'profile', 'projecthub', 'projects'), { recursive: true });
+    fs.writeFileSync(target, '{ not json');
+    assert.equal(hasOwnHub(target), true, "a config that can't be read is never overwritten");
+    fs.writeFileSync(target, JSON.stringify({ base: 'C:/Users/dev' }));
+    assert.deepEqual(await importHubConfig(from, target), { folders: 1, projects: 0, favorites: false });
+    assert.equal(hasOwnHub(target), true);
     await assert.rejects(importHubConfig(from, target), /already has its own Project Hub/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

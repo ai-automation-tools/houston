@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TERM_DEFAULTS, layoutPrefs, prefChange, termOptions, terminalStart } from '../src/shared/prefs.js';
 
-const ctx = { shells: ['pwsh', 'cmd'], remoteHub: false };
+const ctx = { shells: ['pwsh', 'cmd'] };
 
 test('layoutPrefs falls back to the defaults for missing or hand-broken values', () => {
   assert.deepEqual(layoutPrefs({}), { theme: 'system', startTab: 'restore', startTerminal: true, defaultShell: '', tabLabels: 'both', menuBar: 'alt', terminalFolder: '', dotsFirst: false, browserBookmarks: true, homeSections: ['attention', 'links', 'recent', 'workspaces', 'agents', 'runs', 'feed', 'news'], ...TERM_DEFAULTS });
@@ -37,11 +37,8 @@ test('prefChange sends each window choice to layout.json, checked', () => {
 });
 
 test('prefChange checks sources the way settings.json is read, and empty means the default', () => {
-  assert.deepEqual(prefChange('hubUrl', 'http://localhost:4300/', ctx), { file: 'settings', key: 'hubUrl', value: 'http://localhost:4300' });
-  assert.deepEqual(prefChange('hubUrl', '', ctx), { file: 'settings', key: 'hubUrl', value: undefined });
-  assert.throws(() => prefChange('hubUrl', 'http://hub.example.com', ctx), /this machine/);
-  assert.equal(prefChange('hubUrl', 'https://hub.example.com', { ...ctx, remoteHub: true }).value, 'https://hub.example.com');
-  assert.throws(() => prefChange('hubUrl', 'file:///C:/x', ctx), /http or https/);
+  // Project Hub is built in (ADR-005): there is no address to set.
+  assert.throws(() => prefChange('hubUrl', 'http://localhost:4300/', ctx), /can't be changed/);
 
   assert.deepEqual(prefChange('quickLinks', [{ label: ' Docs ', url: 'https://example.com/docs/' }], ctx).value, [{ label: 'Docs', url: 'https://example.com/docs' }]);
   assert.throws(() => prefChange('quickLinks', [{ label: 'x', url: 'javascript:alert(1)' }], ctx), /Row 1's address/);

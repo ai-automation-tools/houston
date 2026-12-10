@@ -1,8 +1,8 @@
 // `npm run smoke`: the end-to-end run scripts/smoke.js drives. Kept out of main.js so
 // the main process stays thin; main.js calls it only when ACC_SMOKE_DIR is set.
-// Each observation is a named check. Checks that need Project Hub or Cronsole count only
-// with ACC_SMOKE_LIVE=1 (npm run smoke -- --live); without it they're reported, not
-// failed. The verdict goes to <dir>/summary.json and the process exit code.
+// Each observation is a named check. Checks that need Cronsole count only with
+// ACC_SMOKE_LIVE=1 (npm run smoke -- --live); without it they're reported, not failed.
+// Project Hub is built in: scripts/smoke.js gives the throwaway profile this repo's docs. The verdict goes to <dir>/summary.json and the process exit code.
 
 import { app, Menu } from 'electron';
 import fs from 'node:fs';
@@ -40,6 +40,8 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
   const live = process.env.ACC_SMOKE_LIVE === '1';
   /** @type {{ name: string, result: 'pass' | 'fail' | 'skip' | 'warn', detail?: string }[]} */
   const results = [];
+  /** Measurements that are noted, never passed or failed (the Cron list's timing). @type {Record<string, unknown>} */
+  const notes = {};
   /**
    * Write summary.json as it stands. After every check, with `complete: false`, so a run the
    * launcher's time limit kills still leaves each check it reached (AT-13 reads its own); at the end, `complete: true`.
@@ -47,7 +49,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
    */
   const writeSummary = (complete) => {
     const count = (/** @type {string} */ r) => results.filter((x) => x.result === r).length;
-    const summary = { live, complete, passed: count('pass'), failed: count('fail'), skipped: count('skip'), warnings: count('warn'), checks: results };
+    const summary = { live, complete, passed: count('pass'), failed: count('fail'), skipped: count('skip'), warnings: count('warn'), notes, checks: results };
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'summary.json'), JSON.stringify(summary, null, 2));
     return summary;
@@ -56,7 +58,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
    * @param {string} name
    * @param {unknown} ok
    * @param {unknown} [detail]
-   * @param {{ live?: boolean, warnOnly?: boolean }} [opts] live: needs Hub or Cronsole; warnOnly: flaky, never fails the run
+   * @param {{ live?: boolean, warnOnly?: boolean }} [opts] live: needs Cronsole; warnOnly: flaky, never fails the run
    */
   const check = (name, ok, detail, { live: needsLive = false, warnOnly = false } = {}) => {
     const result = ok ? 'pass' : warnOnly ? 'warn' : needsLive && !live ? 'skip' : 'fail';
@@ -189,8 +191,8 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
     })()`);
     console.log(`[smoke] shell checks=${JSON.stringify(checks)}`);
     check('a terminal opened at start', checks.terminals >= 1, checks);
-    check('Hub: the Files tree loads and expands', checks.expandedRows > 1 && /ok/.test(checks.hubDot), checks, { live: true });
-    check('Hub: the search box finds README files', checks.searchResults > 0, checks, { live: true });
+    check('Hub: the Files tree loads and expands', checks.expandedRows > 1 && /ok/.test(checks.hubDot), checks);
+    check('Hub: the search box finds README files', checks.searchResults > 0, checks);
     fs.mkdirSync(dir, { recursive: true });
     await shot('tab.png', tab.view.webContents);
     console.log(`[smoke] tab url=${tab.view.webContents.getURL()} title=${tab.view.webContents.getTitle()}`);
@@ -273,7 +275,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       console.log(`[smoke] mcp list_tabs=${JSON.stringify(listed)}`);
       check('list_tabs lists the opened tab', listed?.tabs?.some((/** @type {any} */ t) => t.id === opened?.id), listed);
       check('sidebar_search answers', Array.isArray(found?.bookmarks) && Array.isArray(found?.recent), found?.errors);
-      check('Hub: sidebar_search finds files', found?.files?.length > 0, found?.errors, { live: true });
+      check('Hub: sidebar_search finds files', found?.files?.length > 0, found?.errors);
       console.log(`[smoke] mcp sidebar_search files=${found.files?.length} bookmarks=${found.bookmarks?.length} recent=${found.recent?.length} errors=${JSON.stringify(found.errors)}`);
       console.log(`[smoke] mcp recent items=${recent.items?.length}`);
       // terminal_run waits on the confirm bar; click Run the way a person would.
@@ -454,7 +456,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       md?.click();
       return { shells, cmd: [cmd.shell, cmd.powershell], clicked: md?.querySelector('.name')?.textContent ?? null };
     })()`);
-    // Hub renders the file first; give it up to 10 s rather than a fixed wait.
+    // Project Hub renders the file first; give it up to 10 s rather than a fixed wait.
     for (let i = 0; i < 40 && !tabs.list().some((t) => t.url.startsWith('acc://doc/')); i++) await wait(250);
     await wait(1000);
     console.log(`[smoke] shells=${JSON.stringify(shellChecks)} tabs=${JSON.stringify(tabs.list().map((t) => t.url))}`);
@@ -465,26 +467,14 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       const page = await docTab.view.webContents.executeJavaScript(
         `({ title: document.title, headings: document.querySelectorAll('h1, h2').length, images: [...document.images].map((i) => [i.src.slice(0, 60), i.naturalWidth]).slice(0, 3), sidebar: Boolean(document.querySelector('aside, nav#sidebar')) })`);
       console.log(`[smoke] doc page=${JSON.stringify(page)}`);
-      check('Hub: a Markdown file opens as a document page without a second sidebar', page.headings > 0 && !page.sidebar, page, { live: true });
+      check('Hub: a Markdown file opens as a document page without a second sidebar', page.headings > 0 && !page.sidebar, page);
       await shot('doc.png', docTab.view.webContents);
     } else {
-      check('Hub: a Markdown file opens as a document page', false, 'no acc://doc tab', { live: true });
+      check('Hub: a Markdown file opens as a document page', false, 'no acc://doc tab');
     }
-    // Hub's own page in a tab shows no sidebar of its own: Houston's is the one.
-    const hubTab = tabs.create(store.settings().hubUrl);
-    for (let i = 0; i < 40 && !(await hubTab.view.webContents.executeJavaScript('Boolean(document.querySelector("main"))').catch(() => false)); i++) await wait(250);
-    await wait(500);
-    const hubPage = await hubTab.view.webContents.executeJavaScript(`(() => {
-      const side = document.querySelector('#sidebar'), main = document.querySelector('main');
-      return { sidebar: side ? getComputedStyle(side).display : null, main: main ? Math.round(main.getBoundingClientRect().width) : 0, width: innerWidth };
-    })()`).catch((/** @type {Error} */ err) => ({ error: err.message }));
-    console.log(`[smoke] hub page=${JSON.stringify(hubPage)}`);
-    check('Hub: its own page in a tab hides its sidebar and fills the tab', hubPage.sidebar === 'none' && hubPage.main >= hubPage.width - 2, hubPage, { live: true });
-    if (hubPage.main) await shot('hub.png', hubTab.view.webContents);
-    hubTab.view.webContents.close();
-    // Settings › Project Hub reads Hub's folders and scan depth, and refuses a network path
-    // before Hub hears of it; Settings › Files › Dot-folders first saves to layout.json. Nothing
-    // in Hub's config is changed.
+    // Settings › Project Hub reads the built-in engine's folders and scan depth, and refuses a
+    // network path before the scanner hears of it; Settings › Files › Dot-folders first saves
+    // to layout.json. Nothing in the profile's Project Hub config is changed.
     await wc.executeJavaScript(`document.getElementById('settings-open').click()`);
     for (let i = 0; i < 60 && !(await wc.executeJavaScript(`Boolean(document.querySelector('#prefs-hub .pref-folder, #prefs-hub .pref-depth, #prefs-hub .pref-error'))`)); i++) await wait(250);
     const hubPrefs = await wc.executeJavaScript(`(async () => {
@@ -507,8 +497,8 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
     })()`).catch((/** @type {Error} */ err) => ({ error: err.message }));
     await wc.executeJavaScript(`document.getElementById('prefs-close')?.click()`);
     console.log(`[smoke] hub settings=${JSON.stringify(hubPrefs)}`);
-    check("Settings shows Project Hub's folders and scan depth, and refuses a network folder before Hub hears of it",
-      hubPrefs.folders > 0 && hubPrefs.depth >= 1 && hubPrefs.depth <= 32 && /full path to a folder on this machine/.test(hubPrefs.refused), hubPrefs, { live: true });
+    check("Settings shows Project Hub's folders and scan depth, and refuses a network folder before the scanner hears of it",
+      hubPrefs.folders > 0 && hubPrefs.depth >= 1 && hubPrefs.depth <= 32 && /full path to a folder on this machine/.test(hubPrefs.refused), hubPrefs);
     check('Settings › Files › Dot-folders first saves and turns off again', hubPrefs.on === true && hubPrefs.off === true && store.layout().dotsFirst === false, hubPrefs);
     // A new tab shows Home, as a tab in the strip; its ⚙ opens Settings at Start and new tab, its first
     // section; a section turned off there leaves Home when Settings closes, and comes back when turned on.
@@ -651,7 +641,21 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
     // the first task with recorded runs unfolds them and its newest opens as an acc://run
     // page; then Open Cronsole twice: one pinned tab, first in the strip, reused.
     const cronPanel = await wc.executeJavaScript(`(async () => {
+      // Timing (a note, not a check): the click to the first rows on screen, then each filter keystroke to its redraw painted.
+      const painted = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+      const clicked = performance.now();
       document.querySelector('.side-tabs [data-panel="cron"]').click();
+      for (let i = 0; i < 1800 && !document.querySelector('#cron-list .row.task') && performance.now() - clicked < 30000; i++) await painted();
+      const openMs = document.querySelector('#cron-list .row.task') ? Math.round(performance.now() - clicked) : null;
+      const filter = document.getElementById('cron-filter');
+      const keys = [];
+      for (const typed of ['u', 'up', 'upd', 'upda', 'updat', 'update', 'updat', 'upda', 'upd', 'up', 'u', '']) {
+        const t = performance.now();
+        filter.value = typed;
+        filter.dispatchEvent(new Event('input'));
+        await painted();
+        keys.push(Math.round(performance.now() - t));
+      }
       for (let i = 0; i < 60 && /Asking/.test(document.getElementById('cron-list').textContent); i++) await new Promise((r) => setTimeout(r, 500));
       const docs = document.getElementById('cron-docs');
       docs.click();
@@ -689,8 +693,10 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         pinnedFirst: document.querySelector('#tab-list .tab') === pinned[0],
         badge: document.querySelector('.side-tabs [data-panel="cron"] .tab-badge')?.textContent ?? '0',
         failedActive: rows.filter((r) => r.classList.contains('failed') && /Status: ACTIVE/.test(r.title)).length,
+        timing: { tasks: rows.length, openMs, keyMs: keys, keyMaxMs: Math.max(...keys), keyMedianMs: keys.toSorted((a, b) => a - b)[keys.length >> 1] },
       };
     })()`);
+    notes.cronTiming = cronPanel.timing;
     console.log(`[smoke] cronsole=${JSON.stringify({ ...cronPanel, list: cronPanel.list.length })} tabs=${JSON.stringify(tabs.list().map((t) => t.url))}`);
     check('Cronsole: the Cron tab lists tasks and Open Cronsole keeps one pinned tab first', cronPanel.tasks > 0 && cronPanel.pinnedTabs === 1 && cronPanel.pinnedFirst, cronPanel.note ?? cronPanel.info, { live: true });
     const docsNames = docsTasks(cronPanel.list).map((t) => t.name);
@@ -725,6 +731,9 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       check('Cronsole: a run opens as a page', Boolean(page.title), page, { live: true });
     }
     // The command palette: Ctrl+K's menu action opens it, typing filters, Enter runs the pick.
+    // First the tab strip catches up with main: a tab opened just before (the News headline) reaches it a beat later.
+    const stripTabs = () => wc.executeJavaScript(`document.querySelectorAll('#tab-list .tab[data-id]').length`);
+    for (let i = 0; i < 40 && (await stripTabs()) !== tabs.list().length; i++) await wait(100);
     wc.send('shortcut', 'palette');
     await wait(500);
     await shot('palette.png', wc);
@@ -825,6 +834,30 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         && ['Open in new tab', 'Copy address', 'Rename…', 'Delete'].every((l) => markMenuShown?.includes(l))
         && ['Open in new tab', 'Copy address'].every((l) => recentMenu?.includes(l))
         && plain(editMenu).join() === 'cut,copy,paste,-,selectAll', menus);
+
+    // A terminal tab renamed in place: double-click, type, Enter; its own menu offers Rename… and the shell's title back.
+    smokeMenus.length = 0;
+    const termRename = await wc.executeJavaScript(`(async () => {
+      const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+      const tab = document.querySelector('#term-tabs .term-tab.active');
+      const title = () => tab.querySelector('.title').textContent;
+      const before = title();
+      tab.querySelector('.title').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      const box = tab.querySelector('.term-name-edit');
+      if (!box) return { before, box: false };
+      box.value = '  smoke\\tbuild  ';
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await pause(100);
+      const named = title();
+      tab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      await pause(300);
+      return { before, box: true, named, gone: !tab.querySelector('.term-name-edit') };
+    })()`);
+    const tabMenu = smokeMenus[0] ?? [];
+    console.log(`[smoke] term rename=${JSON.stringify(termRename)} menu=${JSON.stringify(tabMenu)}`);
+    check("a terminal tab is renamed in place with a double-click, and its menu offers Rename… and the shell's title back",
+      termRename.box && termRename.named === 'smoke build' && termRename.gone && termRename.before !== termRename.named
+        && tabMenu.join() === "Rename…,Use the shell's title,Close", { ...termRename, tabMenu });
 
     // Terminal search: with a terminal focused, Ctrl+F searches its buffer instead of the page.
     await wc.executeJavaScript(`document.querySelector('#term-host .term-pane:not([hidden]) textarea')?.focus()`);

@@ -19,7 +19,7 @@ export const SCOPES = {
  * What main knows when the page is asked for. Every field is plain data; a missing Core is
  * `core: { error }`, and off Windows `core: null`.
  * @typedef {{
- *   hubUrl: string, hubToken: 'none' | 'sent' | 'withheld', quickLinks: number, newsSources: number, feedIndex?: string | null, bookmarkSource: string,
+ *   quickLinks: number, newsSources: number, feedIndex?: string | null, bookmarkSource: string,
  *   adBlock: boolean, closeToTray: boolean,
  *   chat: { model: string, missing: string[] },
  *   cronsole: { configured: boolean, ui: string },
@@ -70,9 +70,7 @@ export function controls(s) {
     { label: 'Agent identities and grants', scope: 'profile', value: fromCore((c) => `${count(c.identities, 'identity', 'identities')}, ${count(c.grants, 'grant')} (${c.askGrants} ask)`), where: 'npm run ctl -- identity.create ... profile=<id> / grant.*; the Agents tab and the Identity Center list them' },
     { label: 'MCP servers (gateway)', scope: 'profile', value: fromCore((c) => (c.mcp ? `${count(c.mcp.servers, 'server')} registered, ${c.mcp.pinned} pinned${c.mcp.review ? `, ${c.mcp.review} need review` : ''}` : 'needs a newer Core')), where: 'npm run ctl -- mcp.add, then Install and Pin on the Integrations tab; each agent session reaches them through its own gateway, HOUSTON_MCP_URL' },
     { label: 'Secrets (vault)', scope: 'profile', value: fromCore((c) => (typeof c.secrets === 'number' ? `${count(c.secrets, 'secret')} stored; values are never shown` : 'needs a newer Core')), where: 'npm run ctl -- secret.set name=<name> (the value from stdin); only an MCP server with a secret: use grant receives one' },
-    s.hubUrl === 'built in'
-      ? { label: 'Project Hub', scope: 'profile', value: "built in, from this profile's projecthub folder", where: 'Imported once in Settings › Sources; its folders and scan depths in Settings › Project Hub' }
-      : { label: 'Project Hub', scope: 'profile', value: `${s.hubUrl}${s.hubToken === 'sent' ? ', with its access token' : s.hubToken === 'withheld' ? ', access token withheld (plain http to another machine)' : ''}`, where: 'settings.json hubUrl or ACC_HUB_URL in .env until Settings › Sources › Import folders and workspaces brings it in; its access token is ACC_HUB_TOKEN in .env' },
+    { label: 'Project Hub', scope: 'profile', value: "built in, from this profile's projecthub folder", where: 'Its folders and scan depths in Settings › Project Hub; a separate Hub\'s config can be imported once in Settings › Sources' },
     { label: 'Workspaces', scope: 'profile', value: count(s.workspaces, 'workspace'), where: 'The 🧭 Houston menu; add one by right-clicking a folder in Files' },
     { label: 'Bookmarks source', scope: 'profile', value: s.bookmarkSource || 'your first collection', where: 'The picker at the top of the Bookmarks tab' },
     { label: 'Quick links', scope: 'profile', value: count(s.quickLinks, 'link'), where: 'Settings › Browser (settings.json quickLinks)' },

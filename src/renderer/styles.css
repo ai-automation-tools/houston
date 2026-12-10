@@ -373,6 +373,7 @@ button.home-open { cursor: pointer; }
 .term-tab { display: flex; align-items: center; gap: 6px; background: none; border: 1px solid transparent; border-radius: 5px; padding: 2px 6px 2px 9px; color: var(--text-2); cursor: pointer; max-width: 260px; }
 .term-tab.active { border-color: var(--line-2); color: var(--text); background: var(--panel-2); }
 .term-tab .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term-tab .term-name-edit { width: 16ch; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line-2); border-radius: 4px; padding: 0 4px; }
 .term-tab.exited .title { color: var(--text-3); text-decoration: line-through; }
 .term-tab .close { background: none; border: 0; color: var(--text-3); cursor: pointer; }
 #term-host { position: relative; flex: 1; min-height: 0; }

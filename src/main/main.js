@@ -48,10 +48,9 @@ import { coreSettings, createAgents, identitiesPage, integrations, transcriptPag
 import { feed, homeInfo } from './feed.js';
 import { controls, settingsBody } from '../shared/scopes.js';
 import { PANE_ROWS, prefChange, terminalStart } from '../shared/prefs.js';
-import { DEFAULT_HUB_URL } from '../shared/settings.js';
 import { bundleName, coreHealthRows, diagnosticsBundle, healthBody } from '../shared/health.js';
 import { tailLines } from '../../core/health.js';
-import { appSecretValues, env } from './env.js';
+import { appSecretValues } from './env.js';
 import { watchApprovals } from './approvals.js';
 import { conversationText, isConversationId, removeConversation, renameConversation, searchConversations, titleFrom, touchConversation } from '../shared/conversations.js';
 
@@ -469,7 +468,6 @@ async function createWindow() {
     session: browseSession,
     send,
     onVisit: (url, title) => { const item = visitItem(url, title); if (item) send('recent:changed', store.addRecent(item)); },
-    hubUrl: () => hub.url,
   });
   const terminals = new Terminals(send);
   // terminal_run's runs: a run ends when its session exits, and that exit code is its result.
@@ -514,7 +512,7 @@ async function createWindow() {
     const layout = store.layout();
     const ws = current();
     return {
-      hubUrl: hub.url, hubToken: hub.token, quickLinks: settings.quickLinks.length, newsSources: settings.newsSources.length, feedIndex: settings.feedIndex, bookmarkSource: layout.bookmarkSource,
+      quickLinks: settings.quickLinks.length, newsSources: settings.newsSources.length, feedIndex: settings.feedIndex, bookmarkSource: layout.bookmarkSource,
       adBlock: layout.adBlock, closeToTray: layout.closeToTray,
       chat: conversation.info(), cronsole: cron.info(), mcpUrl: mcp?.url ?? '',
       workspaces: spaces.list.length,
@@ -874,7 +872,7 @@ async function createWindow() {
     };
     const groups = await Promise.all([
       want('core') ? core.status().then((s) => { if (s && !('error' in s)) offerMcp(); return [coreRow(s)]; }) : [],
-      want('hub') ? hub.health().then((h) => [hubRow(hub.url, h, hub.token)]) : [],
+      want('hub') ? hub.health().then((h) => [hubRow(h)]) : [],
       want('cronsole') ? cronRow().then((r) => [r]) : [],
       want('shells') ? shellRows(terminals.rescanShells()) : [],
       want('chat') ? [chatRow(conversation.info())] : [],
@@ -912,7 +910,6 @@ async function createWindow() {
   };
 
   handle('app:info', async () => (await terminals.ready, {
-    hubUrl: hub.url,
     quickLinks: store.settings().quickLinks,
     versions: { electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node },
     shell: terminals.shell,
@@ -1122,7 +1119,7 @@ async function createWindow() {
       defaultShell: terminals.list().some((t) => t.id === l.defaultShell) ? l.defaultShell : terminals.list()[0]?.id ?? '',
       shells: terminals.list(),
       terminalFolder: l.terminalFolder, terminalFolders: await sidebarFolders(), home: os.homedir(),
-      hubUrl: typeof raw.hubUrl === 'string' ? raw.hubUrl : '', hubDefault: DEFAULT_HUB_URL, hubFromEnv: Boolean(env.ACC_HUB_URL), hubNow: hub.url, hubBuiltIn: Boolean(builtIn()), hubFound: await hub.answers(),
+      hubImportable: await hub.importable(),
       quickLinks: Array.isArray(raw.quickLinks) ? s.quickLinks : [],
       quickLinksShown: s.quickLinks,
       newsSources: s.newsSources,
@@ -1132,7 +1129,7 @@ async function createWindow() {
   };
   handle('prefs:get', prefs);
   handle('prefs:set', async (key, value) => {
-    const c = prefChange(String(key), value, { shells: terminals.list().map((t) => t.id), remoteHub: env.ACC_HUB_REMOTE === '1' });
+    const c = prefChange(String(key), value, { shells: terminals.list().map((t) => t.id) });
     if (c.file === 'settings') store.saveSetting(c.key, c.value);
     else if (c.key === 'closeToTray') setCloseToTray(Boolean(c.value));
     else store.saveLayout({ [c.key]: c.value });
@@ -1146,8 +1143,7 @@ async function createWindow() {
     return prefs();
   });
   // Project Hub's own settings (its folders and scan depth), changed from here only, by the
-  // built-in engine or through a separate Hub's API; src/shared/hubsettings.js checks each
-  // request first, and the scanner checks it again.
+  // built-in engine; src/shared/hubsettings.js checks each request first, and the scanner checks it again.
   handle('prefs:hub', () => hub.settings());
   handle('prefs:hub-folder', (input) => hub.folder(input));
   handle('prefs:hub-depth', (input) => hub.scanDepth(input));
@@ -1197,7 +1193,7 @@ app.on('quit', () => {
   mcp?.close();
   cron.close();
   stopEvents?.();
-  builtIn()?.stop();
+  builtIn().stop();
   // process.exitCode: the smoke run's verdict; 0 otherwise.
   setImmediate(() => app.exit(Number(process.exitCode ?? 0)));
 });

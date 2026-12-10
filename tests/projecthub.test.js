@@ -88,8 +88,8 @@ test('a restart shows the last saved tree until its own first scan is in', async
 });
 
 test('Connections names the built-in Hub, and points at Settings when it fails', () => {
-  assert.match(hubRow('built in', { ok: true, state: 'ready' }).detail, /^built in · ready/);
-  const bad = hubRow('built in', { ok: false, state: 'stalled' });
+  assert.match(hubRow({ ok: true, state: 'ready' }).detail, /^built in · ready/);
+  const bad = hubRow({ ok: false, state: 'stalled' });
   assert.equal(bad.state, 'bad');
   assert.match(bad.fix ?? '', /Settings › Sources/);
 });

@@ -1,7 +1,8 @@
 // The one-time import of a separate Project Hub into a profile (ADR-005, Milestone E3): its
 // hub.config.json (all but the server's own keys), the projects beside it and its favorites,
-// each checked with Hub's own loaders as the worker will load them. The config is written
-// last, so a failed import leaves the profile as it was. src/main/hub.js calls this with the
+// each checked with Hub's own loaders as the worker will load them. It goes only over a
+// profile config with no folders and no projects (the empty one a new profile starts with);
+// the config is written last, so a failed import leaves the profile as it was. src/main/hub.js calls this with the
 // file the user picked in Windows' own dialog and the profile's config path.
 
 import fs from 'node:fs';
@@ -12,11 +13,11 @@ import { importedConfig, parseHubJson, projectFolder } from '../../shared/hubimp
 
 /**
  * @param {string} from a separate Hub's hub.config.json
- * @param {string} target the profile's projecthub/config/hub.config.json; must not exist yet
+ * @param {string} target the profile's projecthub/config/hub.config.json: missing, or with no folders and no projects
  * @returns {Promise<{ folders: number, projects: number, favorites: boolean }>}
  */
 export async function importHubConfig(from, target) {
-  if (fs.existsSync(target)) throw new Error('This profile already has its own Project Hub.');
+  if (hasOwnHub(target)) throw new Error('This profile already has its own Project Hub folders.');
   const read = (/** @type {string} */ file) => parseHubJson(fs.readFileSync(file, 'utf8'));
   const config = importedConfig(read(from));
   const configDir = path.dirname(target);
@@ -55,5 +56,25 @@ export async function importHubConfig(from, target) {
   } catch (err) {
     fs.rmSync(staged, { force: true });
     throw err;
+  }
+}
+
+/**
+ * Whether the profile's config already holds folders or the profile has projects: an import
+ * would replace them. A config that can't be read counts as one, so it is never overwritten.
+ * @param {string} target
+ */
+export function hasOwnHub(target) {
+  if (!fs.existsSync(target)) return false;
+  try {
+    const j = /** @type {any} */ (parseHubJson(fs.readFileSync(target, 'utf8')));
+    if (Array.isArray(j?.sharedRoots) && j.sharedRoots.length) return true;
+  } catch {
+    return true;
+  }
+  try {
+    return fs.readdirSync(projectsDir(path.dirname(path.dirname(target))), { withFileTypes: true }).some((d) => d.isDirectory());
+  } catch {
+    return false;
   }
 }

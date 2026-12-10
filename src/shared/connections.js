@@ -14,26 +14,13 @@ export const SHELLS = [
 ];
 
 /**
- * @param {string} url where the app looks for Project Hub
+ * The built-in Project Hub (ADR-005): its scanner's own state, from the engine's health().
  * @param {{ ok: boolean, state: string }} health
  * @returns {Connection}
  */
-export function hubRow(url, health, token = 'none') {
-  const tok = token === 'sent' ? ' · access token sent' : token === 'withheld' ? ' · access token withheld (plain http to another machine)' : '';
-  if (health.ok) return { id: 'hub', name: 'Project Hub', state: 'ok', detail: `${url} · ${health.state || 'ready'}${tok}` };
-  if (/ returned 401\b/.test(health.state)) {
-    return {
-      id: 'hub', name: 'Project Hub', state: 'bad', detail: `${url} · wants an access token${tok}`,
-      fix: token === 'sent' ? "Hub refused the token: set ACC_HUB_TOKEN in .env to the HUB_TOKEN Hub runs with, then restart the app." : 'Set ACC_HUB_TOKEN in .env to the HUB_TOKEN Hub runs with, then restart the app.',
-    };
-  }
-  if (url === 'built in') {
-    return { id: 'hub', name: 'Project Hub', state: 'bad', detail: `built in · ${health.state || 'not scanning'}`, fix: 'Check the folders in Settings › Sources, then press Refresh in Files.' };
-  }
-  return {
-    id: 'hub', name: 'Project Hub', state: 'bad', detail: `${url} · ${health.state || 'not answering'}${tok}`,
-    fix: 'Start Project Hub. If it runs elsewhere, set hubUrl in settings.json (or ACC_HUB_URL), then restart the app.',
-  };
+export function hubRow(health) {
+  if (health.ok) return { id: 'hub', name: 'Project Hub', state: 'ok', detail: `built in · ${health.state || 'ready'}` };
+  return { id: 'hub', name: 'Project Hub', state: 'bad', detail: `built in · ${health.state || 'not scanning'}`, fix: 'Check the folders in Settings › Sources, then press Refresh in Files.' };
 }
 
 /**
