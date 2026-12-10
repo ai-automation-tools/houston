@@ -1437,7 +1437,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           && agentRun.approvals.decided.join() === 'example.org:443 deny deny,example.com:443 session allow' && agentRun.barAfter === true), agentRun);
       check('Stop All on the navbar ends every running session within 5 s, says how many, and is audited; the menu gives it Ctrl+Shift+Backspace',
         Boolean(agentRun?.stopAll?.running === 2 && agentRun.stopAll.left === 0 && agentRun.stopAll.ms < 5000
-          && agentRun.stopAll.toast === 'Stop All: stopped 2 agent sessions' && agentRun.stopAll.audit?.join() === 'local:operator 2 running'
+          && agentRun.stopAll.toast === 'Stop All: stopped 2 agent sessions.' && agentRun.stopAll.audit?.join() === 'local:operator 2 running'
           && agentRun.stopAll.key === 'CmdOrCtrl+Shift+Backspace'), agentRun?.stopAll);
       const lg = agentRun?.logs;
       check('the Logs tab lists the audit log newest first, filters by decision and by session, and shows an event whole on a click',

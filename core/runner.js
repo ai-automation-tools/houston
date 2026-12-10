@@ -39,6 +39,8 @@ const win = (p) => p.replaceAll('/', '\\');
  * @param {string} sessionId
  */
 export const containerName = (sessionId) => sessionId.replaceAll('-', '');
+/** How long Stop All waits on one session's terminal before it ends the container's broker (SEC-10 wants all of it under 5 s). */
+export const STOP_DEADLINE_MS = 3000;
 
 /**
  * @typedef {import('./policy.js').Grant} Grant
@@ -140,6 +142,7 @@ export const CONTAINMENT = 'container';
 export function createRunner({
   db, audit, coreDir, tempRoot, agentsRoot, home = os.homedir(), sdk, now = () => new Date(), isFile, approvals, gateway, skills, hostPty = spawnHostPty,
   where = { home, appData: process.env.APPDATA ?? path.win32.join(home, 'AppData', 'Roaming'), PATH: process.env.PATH ?? '' },
+  brokers = listBrokers, kill = (/** @type {number} */ pid) => process.kill(pid), stopDeadlineMs = STOP_DEADLINE_MS,
 }) {
   const globals = globalDenies({ home, coreDir });
   /** @type {Map<string, Session>} */
@@ -451,7 +454,28 @@ export function createRunner({
     /** @param {string} id */
     get: (id) => live.get(id),
     list: () => [...live.values()].map(({ id, identity, workspace, startedAt, standingGrant, parent }) => ({ id, identity, workspace, startedAt, standingGrant, parent, containment: containmentOf(identity) })),
-    stopAll: () => Promise.all([...live.values()].map((s) => s.stop())),
+    /**
+     * Stop every session. One whose terminal hasn't ended within stopDeadlineMs has its container's
+     * broker ended by name, so a hung wait() can't hold Stop All (HOU-SEC-005).
+     * @returns {Promise<{ reason: string }[]>}
+     */
+    async stopAll() {
+      const all = [...live.values()];
+      const within = (/** @type {Session} */ s) => new Promise((resolve) => {
+        const t = setTimeout(() => resolve(null), stopDeadlineMs);
+        s.stop().then((r) => { clearTimeout(t); resolve(r); }, (e) => { clearTimeout(t); resolve({ reason: `stop failed: ${e.message}` }); });
+      });
+      const ends = /** @type {({ reason: string } | null)[]} */ (await Promise.all(all.map(within)));
+      const late = new Set(all.filter((_, i) => !ends[i]).map((s) => containerName(s.id)));
+      let why = 'its terminal did not end in time';
+      if (late.size) {
+        try {
+          for (const b of brokers()) if (b.containerId && late.has(b.containerId)) kill(b.pid);
+          why += '; ended its container';
+        } catch (e) { why += `; ending its container failed: ${/** @type {Error} */ (e).message}`; }
+      }
+      return ends.map((r) => r ?? { reason: why });
+    },
     /** The backend manifests, and whether each program is installed on this machine. */
     backends: () => listBackends(where, isFile),
   };

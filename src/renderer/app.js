@@ -14,6 +14,7 @@ import { isCronsoleUrl } from './shared/cronsole.js';
 import { findUrl, places } from './shared/bookmarks.js';
 import { createBookmarkManager, createMarks, errText as markError } from './bookmarks.js';
 import { ANNOUNCE_AT, argsTag, askNote, describeAsk, secondsLeft, sessionLabel } from './shared/approvals.js';
+import { stopAllText } from './shared/stopall.js';
 import { createPrefs } from './prefs.js';
 import { createHome } from './home.js';
 import { HEALTH_URL } from './shared/health.js';
@@ -256,12 +257,14 @@ api.approvals.list().then((/** @type {any[]} */ list) => { approvalCards = list;
 // same way for the button, the hotkey and the tray.
 $('settings-open').addEventListener('click', () => runAction('settings'));
 $('stop-all').addEventListener('click', () => { api.agents.stopAll().catch((/** @type {unknown} */ err) => toast(errText(err))); });
-api.agents.onStopped((/** @type {{ stopped?: number, paused?: number, error?: string }} */ r) => {
-  // Paused standing grants stay paused until the operator resumes each one, so say so.
-  const paused = r.paused ? `\nPaused ${r.paused} standing grant${r.paused === 1 ? '' : 's'}: no scheduled run starts until you resume it on the Integrations tab.` : '';
-  toast(r.error ? `Stop All: ${r.error}`
-    : `${r.stopped ? `Stop All: stopped ${r.stopped} agent session${r.stopped === 1 ? '' : 's'}` : 'Stop All: no agent session was running'}${paused}`);
+api.agents.onStopped((/** @type {import('./shared/stopall.js').StopAllResult} */ r) => {
+  const text = stopAllText(r);
+  toast(text);
+  // The result stays on the Agents tab until dismissed, so a missed toast isn't a missed stop (HOU-UX-011).
+  $('agents-stopped-text').textContent = text;
+  $('agents-stopped').hidden = false;
 });
+$('agents-stopped-close').addEventListener('click', () => { $('agents-stopped').hidden = true; });
 
 // A run's terminal, opened by main on Run: shown and brought forward.
 api.term.onOpened((/** @type {any} */ t) => {

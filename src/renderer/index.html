@@ -101,6 +101,10 @@
           <button id="agents-identities" title="Every identity: attributes, grants, sessions, review dates and what it can reach">Identities</button>
           <button id="agents-refresh" title="Ask the Core again">Refresh</button>
         </div>
+        <div id="agents-stopped" class="stopped-banner" role="status" hidden>
+          <span id="agents-stopped-text"></span>
+          <button id="agents-stopped-close" title="Hide this">Dismiss</button>
+        </div>
         <div id="agents-list"></div>
       </section>
       <section id="panel-logs" class="panel" role="tabpanel" hidden>
@@ -153,7 +157,8 @@
         <div id="actions-host"></div>
         <button id="open-external" class="icon-btn" title="Open in default browser" aria-label="Open in default browser">↗</button>
         <button id="chat-toggle" class="icon-btn" title="Chat (Ctrl+Shift+L)" aria-label="Chat" aria-pressed="false">💬</button>
-        <button id="stop-all" title="End every agent session the Core is running, at once (Ctrl+Shift+Backspace; also in the tray menu)">⏹ Stop All</button>
+        <button id="stop-all" aria-label="Stop all agent sessions" aria-describedby="stop-all-what" title="End every agent session the Core is running, at once, and pause standing grants (Ctrl+Shift+Backspace; also in the tray menu). Dev servers and your own terminals keep running."><span aria-hidden="true">⏹ </span>Stop All</button>
+        <span id="stop-all-what" class="sr-only">Ends every running agent session and pauses standing grants until you resume each one. Dev servers and your own terminals keep running.</span>
       </div>
       <div id="content">
         <section id="prefs" class="prefs" aria-labelledby="prefs-title" hidden>

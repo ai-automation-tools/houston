@@ -400,7 +400,7 @@ From the comprehensive review; decisions in [OPEN-QUESTIONS.md](OPEN-QUESTIONS.m
 - [x] Supported Chrome extensions only: a list of extension ids in the repo (`src/shared/extensionlist.js`); the Web Store install and the load at start refuse the rest, and the Extensions menu shows the list (D-02) — 2026-12-10
 - [x] DCO sign-off: the site's Contributing page says so, and CI's `dco` job fails a pull request from a fork with a commit not signed off; branches in this repo and bots are exempt (D-05) — 2026-12-10
 - [x] Approval cards show every argument, and "Allow for this session" covers only identical arguments (HOU-SEC-003) — 2026-12-10, with the card copy (HOU-UX-003) and focus and background signals (HOU-UX-002)
-- [ ] Stop All works when the Core is busy: a way to end every container that doesn't wait on its event loop (HOU-SEC-005)
+- [x] Stop All works when the Core is busy: a way to end every container that doesn't wait on its event loop (HOU-SEC-005) — 2026-12-10: the window ends a Core that doesn't answer in 5 s with its process tree, and the Core ends a hung session's broker after 3 s. Still open: moving `core.health`'s audit verify off the Core's loop, and an AT-12 variant under load
 - [ ] "Your first contained agent (10 minutes)" guide, and troubleshooting by symptom (HOU-DOCS-008)
 - [ ] Tag v0.2.0 with its abuse-gate record and gitleaks result in the release notes 🔒 Needs owner (the gate run)
 - [ ] Split the operator token: host-run MCP servers and broad-access identities get a token that can't answer approvals or change grants, before any public launch post (D-03, HOU-SEC-004)

@@ -380,6 +380,26 @@ test('stopAll stops every live session', { skip: !WIN && 'the Core is Windows on
   assert.deepEqual(s.runner.list(), []);
 });
 
+test('stopAll ends the container of a session whose terminal hangs (HOU-SEC-005)', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
+  const s = setup(t);
+  const killed = [];
+  const runner = createRunner({
+    db: s.db, audit: s.audit, coreDir: path.join(s.root, 'core'), tempRoot: path.join(s.root, 'sessions'), agentsRoot: path.join(s.root, 'agents'), home: 'C:\\Users\\nobody-here',
+    sdk: s.sdk, stopDeadlineMs: 50, kill: (pid) => killed.push(pid),
+    brokers: () => [{ pid: 7, containerId: containerName(hung.id) }, { pid: 8, containerId: 'someoneelses' }],
+  });
+  const hung = await runner.start({ identity: 'local:dev', workspace: s.ws, command: 'a' });
+  // This terminal ignores kill: its wait() hangs until the test lets it go.
+  const term = s.sdk.calls.at(-1).term;
+  const release = term.kill;
+  term.kill = () => {};
+  const ends = await runner.stopAll();
+  assert.match(ends[0].reason, /did not end in time; ended its container/);
+  assert.deepEqual(killed, [7], 'only its own broker');
+  release();
+  await hung.done;
+});
+
 /** A database with sessions in it, and an audit log. @param {import('node:test').TestContext} t @param {[string, string | null][]} sessions [id, end_reason] */
 function deadCore(t, sessions) {
   const db = openDb(':memory:');

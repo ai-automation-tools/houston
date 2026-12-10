@@ -87,7 +87,7 @@ export function callControl(dir, method, params = {}, { timeoutMs = 30_000 } = {
     const { pipe, token } = JSON.parse(fs.readFileSync(path.join(dir, 'control.json'), 'utf8'));
     const sock = net.connect(pipe);
     let buf = '';
-    const timer = setTimeout(() => { sock.destroy(); reject(new Error(`${method}: no answer in ${timeoutMs} ms`)); }, timeoutMs);
+    const timer = setTimeout(() => { sock.destroy(); reject(Object.assign(new Error(`${method}: no answer in ${timeoutMs} ms`), { code: 'ETIMEDOUT' })); }, timeoutMs);
     sock.setEncoding('utf8');
     sock.on('connect', () => sock.write(`${JSON.stringify({ id: 1, token, method, params })}\n`));
     sock.on('data', (c) => {
