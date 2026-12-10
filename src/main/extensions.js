@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appendLog } from './applog.js';
 import { manifestIconPath } from '../shared/extensionicon.js';
+import { SUPPORTED_EXTENSIONS, unsupportedExtensions } from '../shared/extensionlist.js';
 import { ElectronChromeExtensions } from 'electron-chrome-extensions';
 import { installChromeWebStore, uninstallExtension, updateExtensions } from 'electron-chrome-web-store';
 
@@ -80,8 +81,14 @@ export async function setupExtensions({ browseSession, shellSession, window, tab
   });
 
   // Loads everything previously installed from the Web Store, and makes the store's
-  // install button work inside a tab.
-  await installChromeWebStore({ session: browseSession });
+  // install button work inside a tab. The allowlist refuses an install of anything not
+  // supported (D-02); it doesn't stop the load at start, so an unsupported one already on
+  // disk is unloaded here and stays on disk until it is removed.
+  await installChromeWebStore({ session: browseSession, allowlist: [...SUPPORTED_EXTENSIONS.keys()] });
+  for (const ext of unsupportedExtensions(browseSession.extensions.getAllExtensions())) {
+    browseSession.extensions.removeExtension(ext.id);
+    log('unsupported', `${ext.id} ${ext.name} not loaded: it isn't on the supported list (src/shared/extensionlist.js)`);
+  }
   updateExtensions(browseSession).catch((err) => console.error('[extensions] update check failed:', err));
 
   return extensions;
@@ -102,6 +109,7 @@ export function extensionsMenu(browseSession, tabs, window) {
   const installed = browseSession.extensions.getAllExtensions().sort((a, b) => a.name.localeCompare(b.name));
   return [
     { label: 'Get extensions…', click: () => tabs.create(WEB_STORE) },
+    { label: `Supported: ${[...SUPPORTED_EXTENSIONS.values()].join(', ')}`, enabled: false },
     { type: 'separator' },
     ...(installed.length ? installed.map((ext) => {
       const options = ext.manifest.options_ui?.page || ext.manifest.options_page;
