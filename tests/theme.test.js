@@ -50,6 +50,26 @@ test('secondary and hint text reach WCAG AA (4.5:1) on every shell background, i
   }
 });
 
+test('state colours, field edges and badges reach their WCAG ratios in both themes (HOU-UX-010)', () => {
+  for (const [theme, from] of [['dark', 0], ['light', css.indexOf('@media (prefers-color-scheme: light)')]]) {
+    const v = { ...colorValues(0), ...colorValues(/** @type {number} */ (from)) };
+    for (const bg of ['--bg', '--panel', '--panel-2']) {
+      for (const fg of ['--bad', '--ok', '--warn', '--accent']) {
+        const ratio = contrast(v[fg], v[bg]);
+        assert.ok(ratio >= 4.5, `${theme}: ${fg} ${v[fg]} as text on ${bg} is ${ratio.toFixed(2)}:1`);
+      }
+    }
+    for (const bg of ['--bg', '--panel']) {
+      const ratio = contrast(v['--field-border'], v[bg]);
+      assert.ok(ratio >= 3, `${theme}: --field-border on ${bg} is ${ratio.toFixed(2)}:1`);
+    }
+    // Badges print --bg on their colour.
+    for (const badge of ['--bad', '--warn']) assert.ok(contrast(v['--bg'], v[badge]) >= 4.5, `${theme}: badge text on ${badge}`);
+  }
+  assert.match(css, /\.tab-badge \{[^}]*color: var\(--bg\)/);
+  assert.match(css, /@media \(forced-colors: active\)/);
+});
+
 /**
  * Runs the demo's src/demo/theme.js (a classic script) against a fake page: one
  * stylesheet with the light block and a print block, and a fake localStorage.
