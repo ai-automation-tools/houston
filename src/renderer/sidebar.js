@@ -1475,7 +1475,13 @@ export class Sidebar {
       q(row, '.icon').textContent = v.icon;
       q(row, '.icon').setAttribute('aria-hidden', 'true');
       q(row, '.name').textContent = v.name;
-      if (resultWord(v.result)) q(row, '.name').insertAdjacentHTML('afterbegin', `<span class="sr-only">${resultWord(v.result)}: </span>`);
+      if (resultWord(v.result)) {
+        // Beside the name, not in it: its text stays the event type.
+        const sr = document.createElement('span');
+        sr.className = 'sr-only';
+        sr.textContent = `${resultWord(v.result)}: `;
+        q(row, '.name').before(sr);
+      }
       q(row, '.sub').textContent = v.sub;
       row.title = v.title;
       if (e.session_id && (e.type === 'session.start' || e.type === 'session.end')) {

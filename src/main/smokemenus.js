@@ -3,3 +3,7 @@
 
 /** @type {string[][]} */
 export const smokeMenus = [];
+
+/** The message boxes it saw instead (their message), each answered with its last button. */
+/** @type {string[]} */
+export const smokeDialogs = [];

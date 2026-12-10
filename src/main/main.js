@@ -22,7 +22,7 @@ import { setupDownloads, showDownload } from './downloads.js';
 import { Terminals, ptyDrainMs } from './terminal.js';
 import { extensionsMenu, listExtensions, setupExtensions } from './extensions.js';
 import { loadBlocker } from './adblock.js';
-import { smokeMenus } from './smokemenus.js';
+import { smokeDialogs, smokeMenus } from './smokemenus.js';
 import { serveDocs, invalidateDocsIndex } from './docs.js';
 import { diffPage as gitDiff, status as gitStatus } from './git.js';
 import { DevServers } from './devservers.js';
@@ -1104,7 +1104,11 @@ async function createWindow() {
   handle('integrations:install', async (name) => {
     // A server that will run as you is confirmed on its own, Cancel first (HOU-SEC-004).
     const warn = unconfinedInstallWarning(await integrations.get(name));
-    if (warn && (await dialog.showMessageBox(/** @type {any} */ (win), { type: 'warning', ...warn, buttons: ['Cancel', 'Run it outside a container'], defaultId: 0, cancelId: 0, noLink: true })).response !== 1) return false;
+    const buttons = ['Cancel', 'Run it outside a container'];
+    // A smoke run records it and answers Run, instead of drawing a box nothing could click.
+    const answer = !warn ? 1 : process.env.ACC_SMOKE_DIR ? (smokeDialogs.push(warn.message), 1)
+      : (await dialog.showMessageBox(/** @type {any} */ (win), { type: 'warning', ...warn, buttons, defaultId: 0, cancelId: 0, noLink: true })).response;
+    if (answer !== 1) return false;
     return integrations.install(name);
   });
   handle('integrations:pin', (name, hash) => integrations.pin(name, hash));
