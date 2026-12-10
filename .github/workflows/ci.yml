@@ -28,6 +28,11 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm test
+        if: runner.os == 'Linux'
+      # Report-only (HOU-QUALITY-003): Node's own coverage, no dependency. It counts only the files
+      # the tests load, so src/main and src/renderer (smoke's) don't show in the total.
+      - run: npm run coverage
+        if: runner.os == 'Windows'
       # Warns, never fails: rebuilding needs Chrome + Archify, which CI doesn't have, and the
       # homepage copies live in another repo (--no-site). A warning means code cited by
       # docs/diagrams/app-architecture.json changed since its pinned commit;
@@ -35,6 +40,23 @@ jobs:
       - name: Diagram drift
         if: runner.os == 'Linux'
         run: node scripts/build-diagram.mjs --hook --no-site | sed 's/^ISSUE:/::warning title=Diagram drift::ISSUE:/'
+
+  # node-pty is native and the tests skip it (--ignore-scripts above). This installs it with its
+  # scripts and loads it, so a bump whose Windows prebuild is missing or broken fails here, not on
+  # a user's first terminal (HOU-QUALITY-003). Electron's own binary still isn't needed.
+  node-pty:
+    runs-on: windows-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: node-pty loads and spawns
+        run: node -e "const pty = require('node-pty'); const p = pty.spawn('cmd.exe', ['/c', 'echo pty-ok'], {}); let out = ''; p.onData((d) => { out += d; }); p.onExit(() => { if (!out.includes('pty-ok')) { console.error(out); process.exit(1); } console.log('node-pty ok'); process.exit(0); });"
 
   audit:
     runs-on: ubuntu-latest
