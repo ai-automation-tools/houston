@@ -8,7 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appendLog } from './applog.js';
 import { manifestIconPath } from '../shared/extensionicon.js';
-import { SUPPORTED_EXTENSIONS, unsupportedExtensions } from '../shared/extensionlist.js';
+import { SUPPORTED_EXTENSIONS, addedPermissions, extensionPermissions, permissionText, unsupportedExtensions } from '../shared/extensionlist.js';
+import { store } from './store.js';
 import { ElectronChromeExtensions } from 'electron-chrome-extensions';
 import { installChromeWebStore, uninstallExtension, updateExtensions } from 'electron-chrome-web-store';
 
@@ -83,7 +84,35 @@ export async function setupExtensions({ browseSession, shellSession, window, tab
   // install button work inside a tab. The allowlist refuses an install of anything not
   // supported (D-02); it doesn't stop the load at start, so an unsupported one already on
   // disk is unloaded here and stays on disk until it is removed.
-  await installChromeWebStore({ session: browseSession, allowlist: [...SUPPORTED_EXTENSIONS.keys()] });
+  // An install shows what the extension may do and defaults to Cancel (HOU-SEC-008).
+  const ask = async (/** @type {string} */ message, /** @type {string[]} */ perms, /** @type {string} */ yes) =>
+    (await dialog.showMessageBox(/** @type {any} */ (window), { type: 'warning', message, detail: `It will be able to:\n${permissionText(perms)}\n\nIt runs in every browse tab, including one an agent is attached to.`, buttons: ['Cancel', yes], defaultId: 0, cancelId: 0, noLink: true })).response === 1;
+  const beforeInstall = async (/** @type {{ id: string, localizedName: string, manifest: any }} */ d) => {
+    const perms = extensionPermissions(d.manifest);
+    if (!(await ask(`Add ${d.localizedName}?`, perms, 'Add extension'))) { log('install', `${d.id} ${d.localizedName} cancelled`); return { action: /** @type {const} */ ('deny') }; }
+    store.saveExtensionPermissions(d.id, perms);
+    return { action: /** @type {const} */ ('allow') };
+  };
+  // An update loads the new version in place. One that asks for more than was allowed is unloaded
+  // and held until it's confirmed; one seen for the first time (installed before this check, or by
+  // the smoke run) is recorded as it is.
+  // ponytail: held after it loads, so for a moment its new version runs; a pre-load hook needs the library's updater to call one.
+  browseSession.extensions.on('extension-loaded', (_e, ext) => {
+    const now = extensionPermissions(ext.manifest);
+    const was = store.extensionPermissions()[ext.id];
+    if (!was) { store.saveExtensionPermissions(ext.id, now); return; }
+    const more = addedPermissions(was, now);
+    if (!more.length) return;
+    // Out of the load event's own dispatch before unloading it.
+    setImmediate(() => browseSession.extensions.removeExtension(ext.id));
+    log('update', `${ext.id} ${ext.name} ${ext.version} held: it asks for ${more.join(', ')}`);
+    ask(`${ext.name} was updated and now asks for more`, more, 'Allow and turn it on').then(async (ok) => {
+      if (!ok) return;
+      store.saveExtensionPermissions(ext.id, now);
+      await browseSession.extensions.loadExtension(ext.path);
+    }).catch((err) => log('update', `${ext.id}: ${err instanceof Error ? err.message : err}`));
+  });
+  await installChromeWebStore({ session: browseSession, allowlist: [...SUPPORTED_EXTENSIONS.keys()], beforeInstall });
   for (const ext of unsupportedExtensions(browseSession.extensions.getAllExtensions())) {
     browseSession.extensions.removeExtension(ext.id);
     log('unsupported', `${ext.id} ${ext.name} not loaded: it isn't on the supported list (src/shared/extensionlist.js)`);
