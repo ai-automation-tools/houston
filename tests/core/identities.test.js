@@ -183,3 +183,20 @@ test('an identity belongs to one profile: made there, listed there with the oper
   assert.throws(() => s.reg.create({ id: 'local:sub', kind: 'sub-agent', displayName: 'S', parent: 'local:home-agent', profile: 'lab' }, OPERATOR), fails('bad_request', /not lab/));
   assert.equal(s.agent('local:z', { profile: 'lab', owner: OPERATOR }).profile, 'lab', 'the operator owns in every profile');
 });
+
+test('explain gives the decision, the grants that made it, and the line that would change it (HOU-AIMCP-006)', (t) => {
+  const { reg, agent } = setup(t);
+  agent();
+  const off = reg.explain({ identity: 'local:dev-shell', action: 'net.connect', resource: 'api.example.com:443' });
+  assert.equal(off.decision, 'deny');
+  assert.match(off.fix ?? '', /identity\.activate id=local:dev-shell/);
+  reg.setStatus('local:dev-shell', 'active', OPERATOR);
+  const none = reg.explain({ identity: 'local:dev-shell', action: 'net.connect', resource: 'api.example.com:443' });
+  assert.deepEqual([none.reasons, none.grants], [['no grant matches'], []]);
+  assert.match(none.fix ?? '', /grant\.add identity=local:dev-shell resource=net:api\.example\.com:443 permission=connect$/);
+  const g = reg.addGrant({ identity: 'local:dev-shell', resource: 'net:*.example.com:443', permission: 'connect', effect: 'ask' }, OPERATOR);
+  const ask = reg.explain({ identity: 'local:dev-shell', action: 'net.connect', resource: 'api.example.com:443', attended: false });
+  assert.deepEqual([ask.decision, ask.grants.map((x) => x.resource)], ['deny', ['net:*.example.com:443']]);
+  assert.match(ask.fix ?? '', new RegExp(`\\(${g.id}\\).*effect=allow$`));
+  assert.throws(() => reg.explain({ identity: 'local:dev-shell', action: 'net.jump', resource: 'x' }), /action is one of/);
+});

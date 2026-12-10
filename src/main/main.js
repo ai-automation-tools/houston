@@ -1108,6 +1108,7 @@ async function createWindow() {
   handle('agents:lifecycle', (identity, action) => agents.lifecycle(identity, action));
   handle('agents:stopAll', () => stopAllSessions());
   handle('logs:query', (filter) => agents.logs(filter));
+  handle('logs:explain', (req) => agents.explain(req));
   handle('integrations:info', () => integrations.info());
   handle('integrations:install', async (name) => {
     // A server that will run as you is confirmed on its own, Cancel first (HOU-SEC-004).

@@ -176,7 +176,7 @@ contextBridge.exposeInMainWorld('acc', {
   },
 
   /** The Core's audit log, filtered by identity, session and decision. */
-  logs: { query: invoke('logs:query') },
+  logs: { query: invoke('logs:query'), explain: invoke('logs:explain') },
 
   /** The Core's MCP servers, secret names, standing grants and backends; install, pin, disable and remove a server by name, delete a secret by name, pause, resume and revoke a standing grant by id, approve or reject a memory item. */
   integrations: {

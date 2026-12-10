@@ -36,6 +36,7 @@ export const METHODS = [
   'profile.list', 'profile.create', 'profile.export', 'profile.restore', 'skill.list', 'skill.install', 'skill.remove',
   'memory.list', 'memory.add', 'memory.review', 'memory.remove', 'runtime.list', 'identity.allowStanding',
   'identity.list', 'identity.get', 'identity.create', 'identity.activate', 'identity.suspend', 'identity.retire', 'identity.learn',
+  'identity.review', 'identity.reach', 'policy.explain',
   'grant.add', 'grant.remove', 'backend.list', 'backend.check', 'session.attach', 'approval.list', 'approval.decide', 'transcript.get',
   'transcript.delete', 'audit.prune', 'log.export',
   'mcp.list', 'mcp.get', 'mcp.add', 'mcp.update', 'mcp.install', 'mcp.pin', 'mcp.disable', 'mcp.remove', 'secret.list', 'secret.set', 'secret.delete',
@@ -301,6 +302,8 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
     'identity.retire': (p) => deactivate(str(p.id, 'id'), 'retired', p.reason),
     'identity.review': (p) => registry.review(str(p.id, 'id'), p.days, OPERATOR),
     'identity.reach': (p) => registry.reach(str(p.id, 'id')),
+    // Why a request is denied or asks, and the ctl line that would change it (HOU-AIMCP-006).
+    'policy.explain': (p) => registry.explain({ identity: str(p.identity, 'identity'), action: str(p.action, 'action'), resource: str(p.resource, 'resource'), attended: p.attended !== false }),
     'grant.add': (p) => withRunning(registry.addGrant(p, OPERATOR)),
     'grant.remove': (p) => withRunning(registry.removeGrant(str(p.id, 'id'), OPERATOR)),
 

@@ -1216,6 +1216,11 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           sel('result').dispatchEvent(new Event('change'));
           const denied = await settle(all.join());
           const deniedClasses = [...document.querySelectorAll('#logs-list .row.log')].map((r) => r.className);
+          // Why? on the denied example.org connect: the decision and the grant that would open it (HOU-AIMCP-006).
+          const whyRow = [...document.querySelectorAll('#logs-list .row.log')].find((r) => /example\.org:443/.test(r.querySelector('.name')?.textContent ?? '') && r.querySelector('.acts button')?.textContent === 'Why?');
+          whyRow?.querySelector('.acts button')?.click();
+          for (let i = 0; i < 50 && !document.querySelector('#logs-list .log-why'); i++) await new Promise((r) => setTimeout(r, 100));
+          const why = document.querySelector('#logs-list .log-why')?.textContent ?? '';
           sel('result').value = '';
           sel('result').dispatchEvent(new Event('change'));
           await settle(denied.join());
@@ -1225,7 +1230,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           const first = document.querySelector('#logs-list .row.log');
           first?.click();
           const detail = document.querySelector('#logs-list .log-detail')?.textContent ?? '';
-          return { all: all.length, stopAll: all.includes('stop.all sessions') && all[0] === 'session.end', identities, sessions, denied, deniedClasses, oneSession: sel('session').value !== '' && one.length > 0 && one.length < all.length, detail: detail.includes('"event_id"') };
+          return { all: all.length, stopAll: all.includes('stop.all sessions') && all[0] === 'session.end', identities, sessions, denied, deniedClasses, oneSession: sel('session').value !== '' && one.length > 0 && one.length < all.length, detail: detail.includes('"event_id"'), why };
         })()`);
         // The first session's transcript, from its session.start row's Transcript button.
         await wc.executeJavaScript(`(async () => {
@@ -1464,6 +1469,9 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         Boolean(lg?.all > 5 && lg.stopAll && lg.identities.includes('local:smoke-shell') && lg.sessions === 3
           && lg.denied.includes('egress.connect example.org:443') && lg.deniedClasses.every((/** @type {string} */ c) => c.endsWith(' deny'))
           && lg.oneSession && lg.detail), lg);
+      // The operator denied example.org at a card: Why? names the ask grant that put the card up.
+      check('Why? on a denied row says what decided it and what would change it (HOU-AIMCP-006)',
+        Boolean(/^ask: ask grant \(net:example\.org:443\)/.test(lg?.why ?? '') && /It asks: the operator answers a card/.test(lg.why)), lg?.why);
       const st = agentRun?.settings;
       const pn = agentRun?.pane;
       check('Settings opens a pane: a checkbox saves through main and a bad value is refused with the reason; the agent controls are read-only there',

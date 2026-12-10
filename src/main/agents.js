@@ -202,6 +202,13 @@ export function createAgents({ terminals, send, workspace }) {
       }
     },
 
+    /** Why a Logs row was decided as it was, and what would change it (HOU-AIMCP-006). @param {unknown} req explainRequest()'s */
+    explain(req) {
+      const r = /** @type {any} */ (req);
+      if (!r || typeof r !== 'object' || ![r.identity, r.action, r.resource].every((v) => typeof v === 'string' && v.length < 2000)) throw new Error('explain takes an identity, an action and a resource');
+      return core.call('policy.explain', { identity: r.identity, action: r.action, resource: r.resource, attended: r.attended !== false });
+    },
+
     /**
      * The Logs tab: the Core's audit events, newest first, filtered by identity, session and
      * decision, with the choices for those filters. @param {unknown} filter

@@ -11,7 +11,7 @@ import { recentIcon } from './shared/recent.js';
 import { isBrowserSource } from './shared/bookmarks.js';
 import { dragRow, dropArea, editInPlace, mk, placesIn, popHead, popMenu, popRow, sourceOf } from './bookmarks.js';
 import { pushEntry } from './shared/mcplog.js';
-import { logDay, logRow, transcriptUrl } from './shared/logs.js';
+import { explainRequest, logDay, logRow, transcriptUrl } from './shared/logs.js';
 import { hubLabel, resultWord, tabLabel } from './shared/labels.js';
 import { IDENTITIES_URL, identityAnchor } from './shared/identities.js';
 import { startTitle } from './shared/agents.js';
@@ -1508,6 +1508,23 @@ export class Sidebar {
         b.className = 'primary';
         b.title = 'What the session printed, secrets redacted, in a tab';
         b.addEventListener('click', (ev) => { ev.stopPropagation(); this.openUrl(transcriptUrl(e.session_id)); });
+        q(row, '.acts').append(b);
+      }
+      // Why it was denied or asked, and the grant that would change it, under the row (HOU-AIMCP-006).
+      const ask = explainRequest(e);
+      if (ask) {
+        const b = document.createElement('button');
+        b.textContent = 'Why?';
+        b.title = 'What decided this, and what grant would change it';
+        b.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          this.api.logs.explain(ask).then((/** @type {any} */ x) => {
+            const why = note([`${x.decision}: ${x.reasons.join('; ')}${x.grants.length ? ` (${x.grants.map((/** @type {any} */ g) => g.resource ?? g.id).join(', ')})` : ''}`, x.fix ?? ''].filter(Boolean).join('\n'));
+            why.classList.add('log-why');
+            row.nextElementSibling?.classList.contains('log-why') ? row.nextElementSibling.replaceWith(why) : row.after(why);
+            say(why.textContent ?? '');
+          }, (/** @type {unknown} */ err) => toast(errText(err), null, { error: true }));
+        });
         q(row, '.acts').append(b);
       }
       if (e.session_id && !filter.session) {

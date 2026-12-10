@@ -351,6 +351,8 @@ export function demoHarness({ now, emit, openTerminal, fallback, approvalAfterMs
     },
 
     logs: {
+      // The demo has no Core to decide with: Why? says what the real one would be asked.
+      explain: async (/** @type {any} */ r) => ({ decision: 'deny', reasons: ['no grant matches'], grants: [], fix: `In Houston, the Core answers policy.explain identity=${r.identity} action=${r.action} resource=${r.resource} with the grant that would open it.` }),
       query: async (/** @type {unknown} */ filter) => {
         const f = logFilter(filter);
         const found = events.filter((e) => (!f.identity || e.identity.subject === f.identity) && (!f.session_id || e.session_id === f.session_id) && (!f.result || e.decision.result === f.result));

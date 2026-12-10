@@ -504,15 +504,17 @@ export function createGateway({
         { result, policy_version: s.policy.policyVersion, ...(extra.live_policy_version ? { live_policy_version: extra.live_policy_version } : {}), policy_ids: extra.policy_ids ?? [], reasons: [reason] },
         { outcome: { status: extra.status ?? (result === 'allow' ? 'ok' : 'denied'), duration_ms: Date.now() - started, ...(extra.error_code ? { error_code: extra.error_code } : {}) } });
       /** @param {string} reason @param {object} [extra] */
-      const refuse = (reason, extra) => {
+      const refuse = (reason, extra, hint = '') => {
         record('deny', reason, extra);
-        return { content: [{ type: 'text', text: `Refused by Houston's gateway: ${reason}` }], isError: true };
+        return { content: [{ type: 'text', text: `Refused by Houston's gateway: ${reason}${hint ? `. ${hint}` : ''}` }], isError: true };
       };
+      /** What the agent can pass on: the operator's line that shows why and what would change it (HOU-AIMCP-006). @param {string} action @param {string} resource */
+      const explainHint = (action, resource) => `The operator can see why, and what grant would change it, with: npm run ctl -- policy.explain identity=${s.identity} action=${action} resource=${resource}`;
 
       if (!isObject(args)) return refuse('arguments must be an object');
       if (server === BUILTIN && memory && (tool === 'remember' || tool === 'recall')) {
         const d = memoryAccess(tool === 'remember' ? 'memory.write' : 'memory.read');
-        if (d.decision !== 'allow') return refuse(`not granted: ${tool} needs an allow grant on memory:${profile} (${tool === 'remember' ? 'write' : 'read'}); ${d.reasons.join('; ')}`, { ...basis(d) });
+        if (d.decision !== 'allow') return refuse(`not granted: ${tool} needs an allow grant on memory:${profile} (${tool === 'remember' ? 'write' : 'read'}); ${d.reasons.join('; ')}`, { ...basis(d) }, explainHint(`memory.${tool === 'remember' ? 'write' : 'read'}`, profile));
         try {
           const out = tool === 'remember' ? memory.propose({ id: s.id, identity: s.identity, profile }, args) : memory.recall({ profile }, args);
           record('allow', tool === 'remember' ? `proposed memory item ${/** @type {any} */ (out).id}, pending review` : `${/** @type {any} */ (out).items.length} approved items`, { ...basis(d) });
@@ -525,7 +527,7 @@ export function createGateway({
       }
       if (server === BUILTIN && delegation) {
         const d = spawn();
-        if (d.decision === 'deny') return refuse(`not granted: starting a sub-agent needs a session:${DELEGATE_RESOURCE} spawn grant (${d.reasons.join('; ')})`, { ...basis(d) });
+        if (d.decision === 'deny') return refuse(`not granted: starting a sub-agent needs a session:${DELEGATE_RESOURCE} spawn grant (${d.reasons.join('; ')})`, { ...basis(d) }, explainHint('session.spawn', DELEGATE_RESOURCE));
         if (tool === 'delegate' && d.decision === 'ask') {
           if (!approvals) return refuse('ask is deny without an approval inbox', { ...basis(d) });
           if (tooLong) return refuse(tooLong, { ...basis(d) });
@@ -554,7 +556,7 @@ export function createGateway({
       if (!JSON.parse(reg.tools ?? '[]').some((/** @type {any} */ t) => t?.name === tool)) return refuse(`${server} has no pinned tool '${tool.slice(0, 80)}'`);
 
       const d = check('tool.call', `${server}/${tool}`);
-      if (d.decision === 'deny') return refuse(`not granted (${d.reasons.join('; ')})`, { ...basis(d) });
+      if (d.decision === 'deny') return refuse(`not granted (${d.reasons.join('; ')})`, { ...basis(d) }, explainHint('tool.call', `${server}/${tool}`));
       if (d.decision === 'ask') {
         if (!approvals) return refuse('ask is deny without an approval inbox', { ...basis(d) });
         if (tooLong) return refuse(tooLong, { ...basis(d) });
