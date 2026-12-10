@@ -984,7 +984,7 @@ async function createWindow() {
     const info = {
       Houston: `${app.getVersion()} (${sha})`, Electron: process.versions.electron, Chromium: process.versions.chrome, Node: process.versions.node,
       Windows: `${os.version()} (${os.release()})`, Profile: activeProfile(), 'Data folder': app.getPath('userData'),
-      Licence: 'GPL-3.0-only; third-party licences in THIRD_PARTY_NOTICES.txt on each release, or npm run notices',
+      Licence: 'GPL-3.0-or-later; third-party licences in THIRD_PARTY_NOTICES.txt on each release, or npm run notices',
     };
     return { app: info, rows: [...rows, ...coreHealthRows(h)], core: h };
   };
