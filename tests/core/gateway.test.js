@@ -274,8 +274,9 @@ test('the gateway refuses a wrong or another session\'s token, a foreign Host or
   const b = await session('local:dev');
   assert.equal((await a.rpc('tools/list', {}, { token: b.gw.token })).status, 401);
   assert.equal((await a.rpc('tools/list', {}, { token: 'nope' })).status, 401);
+  // The same refusal twice in a minute is one event now; the count follows when the session closes (HOU-SEC-015).
   const denied = events().filter((e) => e.type === 'gateway.denied');
-  assert.equal(denied.length, 2);
+  assert.equal(denied.length, 1);
   assert.equal(denied[0].session_id, a.id);
   assert.equal(denied[0].identity.subject, 'local:dev');
 
@@ -287,6 +288,8 @@ test('the gateway refuses a wrong or another session\'s token, a foreign Host or
   assert.equal(await raw({ origin: 'https://evil.example' }), 403);
   assert.equal(await raw({}), 200);
   await a.gw.close();
+  const folded = events().filter((e) => e.type === 'gateway.denied' && e.repeated);
+  assert.deepEqual(folded.map((e) => [e.repeated, e.decision.reasons[0]]), [[1, 'Missing or wrong token']]);
   assert.equal((await a.rpc('ping')).status, 401, 'Stop All and session end kill the token');
 });
 

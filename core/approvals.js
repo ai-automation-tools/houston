@@ -7,9 +7,12 @@
 // rest of the session; `deny` refuses it. No answer by the
 // expiry is a deny. A session that ends denies whatever it still had waiting.
 //
-// Each ask is an `approval.requested` audit event and each outcome an `approval.decided`.
+// Each ask is an `approval.requested` audit event and each outcome an `approval.decided`. A
+// session can't flood the window: past PENDING_MAX an ask is denied at once, and those denials
+// are folded into one event a minute (throttle.js).
 
 import crypto from 'node:crypto';
+import { createThrottle } from './throttle.js';
 
 export const OPERATOR = 'local:operator';
 export const ANSWERS = ['once', 'session', 'deny'];
@@ -17,6 +20,8 @@ export const ANSWERS = ['once', 'session', 'deny'];
 export const TIMEOUT_MS = 120_000;
 /** The most argument text a card shows. A call whose arguments are longer is denied, never asked: the operator can't approve what the card can't show (HOU-SEC-003). */
 export const ARGS_SHOWN_MAX = 4000;
+/** Cards waiting at once, per session and in all (HOU-SEC-015). An ask past either is denied at once, and those denials are audited one a minute with a count. */
+export const PENDING_MAX = Object.freeze({ session: 10, total: 50 });
 
 export class ApprovalError extends Error {
   /** @param {string} code @param {string} message */
@@ -41,9 +46,10 @@ export class ApprovalError extends Error {
  */
 
 /**
- * @param {{ audit: ReturnType<typeof import('./audit.js').openAudit>, now?: () => Date, timeoutMs?: number, onChange?: () => void }} opts
+ * @param {{ audit: ReturnType<typeof import('./audit.js').openAudit>, now?: () => Date, timeoutMs?: number, onChange?: () => void, limits?: { session: number, total: number } }} opts
  */
-export function createApprovals({ audit, now = () => new Date(), timeoutMs = TIMEOUT_MS, onChange = () => {} }) {
+export function createApprovals({ audit, now = () => new Date(), timeoutMs = TIMEOUT_MS, onChange = () => {}, limits = PENDING_MAX }) {
+  const throttle = createThrottle(audit.append);
   /** @type {Map<string, Ask & { id: string, createdAt: string, expiresAt: string, settle: (o: Outcome) => void, timer: NodeJS.Timeout }>} */
   const pending = new Map();
   /** Requests allowed for the rest of a session: session id -> action + resource keys. @type {Map<string, Set<string>>} */
@@ -80,6 +86,16 @@ export function createApprovals({ audit, now = () => new Date(), timeoutMs = TIM
      */
     ask(ask) {
       if (allowed.get(ask.session_id)?.has(key(ask))) return Promise.resolve({ result: 'allow', reason: 'allowed for this session by the operator' });
+      const mine = [...pending.values()].filter((p) => p.session_id === ask.session_id).length;
+      if (mine >= limits.session || pending.size >= limits.total) {
+        const reason = mine >= limits.session ? `this session already has ${limits.session} approvals waiting` : `${limits.total} approvals are already waiting`;
+        throttle.event(`${ask.session_id}\0${reason}`, {
+          type: 'approval.decided', action: ask.action, identity: { subject: ask.identity, containment: 'container' }, session_id: ask.session_id,
+          resource: ask.resource, decision: { result: 'deny', policy_version: ask.policy_version, policy_ids: ask.policy_ids ?? [], reasons: [reason] },
+          approval: { id: null, answer: 'over cap', by: 'local:core' },
+        });
+        return Promise.resolve({ result: 'deny', reason });
+      }
       const id = crypto.randomUUID();
       const created = now();
       const a = { ...ask, id, createdAt: created.toISOString(), expiresAt: new Date(created.getTime() + timeoutMs).toISOString() };
@@ -122,6 +138,7 @@ export function createApprovals({ audit, now = () => new Date(), timeoutMs = TIM
     endSession(sessionId) {
       for (const a of [...pending.values()]) if (a.session_id === sessionId) settle(a.id, 'session ended', { result: 'deny', reason: 'the session ended' });
       allowed.delete(sessionId);
+      throttle.flush(`${sessionId}\0`);
     },
   };
 }

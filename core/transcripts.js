@@ -120,6 +120,8 @@ export function createTranscripts({ dir, audit, capBytes = LOG_CAP, sessionCapBy
     rotate,
     /** Bytes in every transcript. */
     bytes: () => list().reduce((n, f) => n + f.size, 0),
+    /** Bytes in finished transcripts: what retention may count against the audit log. */
+    finishedBytes: () => list().filter((f) => !open.has(f.id)).reduce((n, f) => n + f.size, 0),
 
     /**
      * The operator deletes finished transcripts: one by session id, or every one last written before

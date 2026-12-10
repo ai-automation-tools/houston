@@ -29,6 +29,7 @@ import { coreHealth } from './health.js';
 import { exportLogs } from './logs.js';
 import { VaultError } from './vault.js';
 import { BACKENDS } from './backends.js';
+import { createThrottle } from './throttle.js';
 
 export const METHODS = [
   'core.status', 'core.health', 'session.start', 'session.stop', 'session.list', 'stop.all', 'audit.query',
@@ -108,11 +109,14 @@ const address = (dir, name) => (process.platform === 'win32' ? `\\\\.\\pipe\\${n
  *
  * Every caller holds the operator's token, so every call acts as the operator.
  *
- * @param {{ dir: string, runner: ReturnType<typeof import('./runner.js').createRunner>, registry: ReturnType<typeof import('./identities.js').createRegistry>, audit: ReturnType<typeof import('./audit.js').openAudit>, schema?: number, approvals?: ReturnType<typeof import('./approvals.js').createApprovals>, transcripts?: ReturnType<typeof import('./transcripts.js').createTranscripts>, gateway?: ReturnType<typeof import('./gateway.js').createGateway>, vault?: Awaited<ReturnType<typeof import('./vault.js').openVault>>, standing?: ReturnType<typeof import('./standing.js').createStanding>, profiles?: ReturnType<typeof import('./profiles.js').createProfiles>, skills?: ReturnType<typeof import('./skills.js').createSkills>, memory?: ReturnType<typeof import('./memory.js').createMemory> }} opts
+ * @param {{ dir: string, runner: ReturnType<typeof import('./runner.js').createRunner>, registry: ReturnType<typeof import('./identities.js').createRegistry>, audit: ReturnType<typeof import('./audit.js').openAudit>, schema?: number, approvals?: ReturnType<typeof import('./approvals.js').createApprovals>, transcripts?: ReturnType<typeof import('./transcripts.js').createTranscripts>, gateway?: ReturnType<typeof import('./gateway.js').createGateway>, vault?: Awaited<ReturnType<typeof import('./vault.js').openVault>>, standing?: ReturnType<typeof import('./standing.js').createStanding>, profiles?: ReturnType<typeof import('./profiles.js').createProfiles>, skills?: ReturnType<typeof import('./skills.js').createSkills>, memory?: ReturnType<typeof import('./memory.js').createMemory>, onSessionEnd?: () => void }} opts
  *   schema: the database's schema version, for core.status
+ *   onSessionEnd: after a session's transcript is closed (main.js runs log retention)
  * @returns {Promise<{ pipe: string, file: string, close: () => Promise<void> }>}
  */
-export async function startControl({ dir, runner, registry, audit, schema = 0, approvals, transcripts, gateway, vault, standing, profiles, skills, memory, checkContainment = containmentCheck }) {
+export async function startControl({ dir, runner, registry, audit, schema = 0, approvals, transcripts, gateway, vault, standing, profiles, skills, memory, checkContainment = containmentCheck, onSessionEnd = () => {} }) {
+  /** Bad-token requests, one event a minute per reason (HOU-SEC-015). */
+  const refusals = createThrottle(audit.append);
   /** The containment probe, run once at the first core.status. @type {Promise<{ ok: boolean, tier?: string, error?: string }> | null} */
   let containmentProbe = null;
   const startedAt = new Date().toISOString();
@@ -156,6 +160,7 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
       if (script) safely(() => script?.close(end.reason));
       terms.delete(s.id);
       for (const sub of t.subs) { send(sub, { end }); sub.end(); }
+      onSessionEnd();
     });
   }
 
@@ -376,10 +381,11 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
     const id = typeof req.id === 'string' || typeof req.id === 'number' ? req.id : null;
     const given = typeof req.token === 'string' ? Buffer.from(req.token) : null;
     if (!given || given.length !== token.length || !crypto.timingSafeEqual(given, token)) {
-      audit.append({
+      const why = given ? 'wrong token' : 'no token';
+      refusals.event(why, {
         type: 'control.denied', action: 'control.call', identity: { subject: 'unknown' }, session_id: null,
         resource: { type: 'ControlMethod', id: String(req.method || '?').slice(0, 100) },
-        decision: { result: 'deny', policy_version: 'none', reasons: [given ? 'wrong token' : 'no token'] },
+        decision: { result: 'deny', policy_version: 'none', reasons: [why] },
       });
       send(sock, { id, error: { code: 'unauthorized', message: 'bad or missing token' } });
       return sock.end();

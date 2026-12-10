@@ -98,3 +98,23 @@ test('every ask and outcome is audited, with who answered', async (t) => {
   assert.equal(s.events()[0].approval.id, s.events()[1].approval.id);
   assert.deepEqual(s.events()[1].decision.policy_ids, ['g1']);
 });
+
+test('past the cap an ask is denied at once, and those denials are one event with a count (HOU-SEC-015)', async (t) => {
+  const s = setup(t, { limits: { session: 2, total: 3 } });
+  void s.approvals.ask(ask());
+  void s.approvals.ask(ask());
+  assert.deepEqual(await s.approvals.ask(ask()), { result: 'deny', reason: 'this session already has 2 approvals waiting' });
+  assert.deepEqual(await s.approvals.ask(ask()), { result: 'deny', reason: 'this session already has 2 approvals waiting' });
+  void s.approvals.ask(ask({ session_id: 's2' }));
+  assert.deepEqual(await s.approvals.ask(ask({ session_id: 's3' })), { result: 'deny', reason: '3 approvals are already waiting' });
+  assert.equal(s.approvals.list().length, 3, 'no card for a denied ask');
+  const over = () => s.events().filter((e) => e.type === 'approval.decided' && e.approval.answer === 'over cap');
+  assert.equal(over().length, 2, 'one per session and reason, however many');
+  s.approvals.endSession('s1');
+  const folded = over().filter((e) => e.repeated);
+  assert.deepEqual(folded.map((e) => [e.session_id, e.repeated]), [['s1', 1]]);
+  // Room again once the session's cards are gone.
+  void s.approvals.ask(ask({ session_id: 's3' }));
+  assert.equal(s.approvals.list().length, 2);
+  s.approvals.endSession('s2'); s.approvals.endSession('s3');
+});

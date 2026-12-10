@@ -35,6 +35,7 @@ import { DELEGATE_RESOURCE, DelegationError, TOOLS as HARNESS_TOOLS } from './de
 import { MemoryError, TOOLS as MEMORY_TOOLS } from './memory.js';
 import { QUARANTINE, presetOf } from './quarantine.js';
 import { SECRET_NAME, redact as redactShapes } from './redact.js';
+import { createThrottle } from './throttle.js';
 
 /**
  * What changed between the tool list the operator pinned and the one a server gives now, by tool
@@ -216,6 +217,8 @@ export function createGateway({
   const event = (type, action, subject, session, resource, decision, extra = {}) => audit.append({
     type, action, identity: { subject, containment: containmentOf(subject) }, session_id: session, resource, decision, ...extra,
   });
+  /** Refusals before a request is authenticated, folded per session and reason. */
+  const refusals = createThrottle(audit.append);
   /** @param {string} id */
   const containmentOf = (id) => /** @type {any} */ (db.prepare('SELECT containment FROM identities WHERE id = ?').get(id))?.containment ?? 'container';
 
@@ -618,8 +621,11 @@ export function createGateway({
       };
       /** @param {number} status @param {string} reason */
       const refuse = (status, reason) => {
-        event('gateway.denied', 'mcp.request', s.identity, s.id, { type: 'Gateway', id: String(req.url ?? '/').slice(0, 100) },
-          { result: 'deny', policy_version: s.policy.policyVersion, reasons: [reason] });
+        // Anything local can reach this port: one event a minute per reason, with a count (HOU-SEC-015).
+        refusals.event(`${s.id}\0${reason}`, {
+          type: 'gateway.denied', action: 'mcp.request', identity: { subject: s.identity, containment: containmentOf(s.identity) }, session_id: s.id, resource: { type: 'Gateway', id: String(req.url ?? '/').slice(0, 100) },
+          decision: { result: 'deny', policy_version: s.policy.policyVersion, reasons: [reason] },
+        });
         reply(status, { error: reason });
       };
       if (closed) return refuse(401, 'the session has ended');
@@ -659,6 +665,7 @@ export function createGateway({
       /** The session ended: its token stops working and its servers stop. */
       async close() {
         closed = true;
+        refusals.flush(`${s.id}\0`);
         await Promise.all([...running.values()].map((p) => p.then((i) => i.close(), () => {})));
         running.clear();
       },

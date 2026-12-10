@@ -155,7 +155,7 @@ if (import.meta.main) {
     const standing = runner ? createStanding({ db: core.db, audit: core.audit, runner }) : undefined;
     const profiles = createProfiles({ db: core.db, audit: core.audit, root: win32 ? profilesRoot(core.dir) : undefined, quarantine: win32 ? quarantineRoot(sessionTemp()) : undefined });
     const transcripts = runner ? createTranscripts({ dir: path.join(core.dir, 'transcripts'), audit: core.audit, exact: vault?.redact, reserve: () => core.audit.bytes() }) : undefined;
-    // The log cap (LOG-04): at start and hourly, transcripts first, then the oldest audit segments.
+    // The log cap (LOG-04): at start, hourly and after each session ends (HOU-SEC-015), transcripts first, then the oldest audit segments.
     const retain = () => {
       try { for (const s of retainLogs({ audit: core.audit, transcripts })) logLine(core.dir, { event: 'audit.pruned', segment: s }); } catch (e) { logLine(core.dir, { event: 'retention.error', error: /** @type {Error} */ (e).message }); }
     };
@@ -168,7 +168,7 @@ if (import.meta.main) {
     const memory = createMemory({ db: core.db, audit: core.audit, redact: vault?.redact });
     gateway?.useMemory(memory);
     if (gateway && runner && registry) gateway.useDelegation(createDelegation({ db: core.db, registry, runner, transcripts, tap: (s) => control?.tap(s) }));
-    control = runner && registry ? await startControl({ dir: core.dir, runner, audit: core.audit, schema: core.schema.to, approvals, transcripts, registry, gateway, vault, standing, profiles, skills, memory }) : null;
+    control = runner && registry ? await startControl({ dir: core.dir, runner, audit: core.audit, schema: core.schema.to, approvals, transcripts, registry, gateway, vault, standing, profiles, skills, memory, onSessionEnd: retain }) : null;
     if (!control) setInterval(() => {}, 2 ** 30);
     const line = { event: 'core.start', pid: process.pid, dir: core.dir, schema: core.schema, auditBreaks: core.audit.breaks.length, interrupted: core.interrupted.length, pipe: control?.pipe ?? null };
     console.log(JSON.stringify(line));

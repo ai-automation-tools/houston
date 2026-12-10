@@ -147,7 +147,7 @@ The claim is tamper-evident against an agent, not tamper-proof against the opera
 ### Segments, retention and export (LOG-04)
 
 - **Segments.** A file past 64 MB is closed and the next one starts with an `audit.segment` event chained to the last line before it; while both files are there, that link is checked too.
-- **One cap for the logs.** Transcripts and the audit log share 5 GB. At start and every hour the Core rotates transcripts first (oldest finished first), and only if they aren't enough deletes the oldest whole audit segments, never the open one. Each deleted segment is a `log.deleted` event (resource `AuditSegment`) carrying `pruned_through`, the highest segment number deleted so far, so a missing segment up to it isn't a break; one missing above it still is. The file is deleted first and the event written after, so a crash in between shows as a break, never as nothing. `core.log` keeps one old copy past 1 MB.
+- **One cap for the logs.** Transcripts and the audit log share 5 GB. At start, every hour and after each session ends the Core rotates transcripts first (oldest finished first), and only if they aren't enough deletes the oldest whole audit segments, never the open one. A running session's transcript doesn't count against the audit log, so a big one can't push evidence out; the logs can sit over the cap by what running transcripts hold until those sessions end. Each deleted segment is a `log.deleted` event (resource `AuditSegment`) carrying `pruned_through`, the highest segment number deleted so far, so a missing segment up to it isn't a break; one missing above it still is. The file is deleted first and the event written after, so a crash in between shows as a break, never as nothing. `core.log` keeps one old copy past 1 MB.
 - **Deleting by hand** (the operator, from `ctl`; the window has no way to). `transcript.delete id=<session>` or `before=<date>` deletes finished transcripts; `audit.prune before=<date>` deletes whole segments whose newest event is older, oldest first. Each is a `log.deleted` event by `local:operator`.
 - **Export.** `npm run ctl -- log.export` (optional `since=<date>`) writes `exports\logs-<time>\` in the data folder: `audit.jsonl` (every good event), `transcripts\` (copies, already redacted) and `manifest.json` (counts, breaks, `prunedThrough`). It's a `log.exported` event. Exports don't count against the cap; delete old ones by hand.
 
@@ -477,6 +477,7 @@ Checked on this machine on 2026-12-06 with [`spikes/h7-learn.mjs`](../spikes/h7-
 | `deny` | Refuses it |
 | no answer in 120 s | Denies it (`timeout`) |
 | the session ends | Denies whatever it still had waiting, and forgets its session allows |
+| 10 already waiting for this session, or 50 in all | Denies it at once, with no card (`over cap`): one `approval.decided` a minute per session and reason, with `repeated` counting the rest (HOU-SEC-015) |
 
 Each ask is an `approval.requested` audit event (decision `ask`, the approval id and when it expires) and each outcome an `approval.decided` (allow or deny, the answer, and who gave it: `local:operator`, or `local:core` for a timeout or a session's end). An unattended session never gets here: `check` turns its `ask` into `deny`.
 
@@ -793,7 +794,7 @@ Several connections can attach to one session; closing one detaches it and leave
 **Who can call it.** Three layers:
 
 1. **The pipe's ACL.** Node can't set one, so the pipe has Windows' default: full control for the operator, SYSTEM and administrators, and read-only for everyone else, which can't send a request. A contained process can't open a host pipe at all (spike S3).
-2. **The token.** Every request carries a 32-byte random token, new at every start, compared in constant time. A wrong or missing one gets `unauthorized`, a `control.denied` audit event, and a closed connection.
+2. **The token.** Every request carries a 32-byte random token, new at every start, compared in constant time. A wrong or missing one gets `unauthorized` and a closed connection, and a `control.denied` audit event: one a minute per reason, with `repeated` counting the rest, so a process hammering the pipe can't fill the log (HOU-SEC-015). The gateway's port folds its refusals before authentication (`gateway.denied`) the same way, per session.
 3. **The data folder.** The pipe name and the token are in `control.json` in the data folder, which the Core restricts to the operator and SYSTEM at every start ([below](#-data-folder)). Every session is denied that folder too.
 
 These hold against contained sessions. Anything that runs as the operator outside a container (a broad-access identity, a host or http MCP server, any program you run) can read the token and call every method; there is one token, not an approve-only one for the window (HOU-SEC-004, [SECURITY.md](../SECURITY.md)).

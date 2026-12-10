@@ -8,14 +8,17 @@ import path from 'node:path';
 import { LOG_CAP } from './transcripts.js';
 
 /**
- * Bring the logs under their cap: transcripts first, the audit log last.
- * @param {{ audit: { prune: (p: { bytes: number }) => string[] }, transcripts?: { capBytes: number, rotate: () => void, bytes: () => number } }} logs
+ * Bring the logs under their cap: transcripts first, the audit log last. Running sessions'
+ * transcripts don't count against the audit log, so a big one can't push evidence out, and the
+ * audit's budget is never below zero (HOU-SEC-015).
+ * ponytail: while running transcripts are large the logs can sit over the cap, by at most a session cap each.
+ * @param {{ audit: { prune: (p: { bytes: number }) => string[] }, transcripts?: { capBytes: number, rotate: () => void, finishedBytes: () => number } }} logs
  * @returns {string[]} audit segments deleted
  */
 export function retainLogs({ audit, transcripts }) {
   // The transcripts' rotate already keeps room for the audit log; what's left over the cap is the audit log's.
   transcripts?.rotate();
-  return audit.prune({ bytes: (transcripts?.capBytes ?? LOG_CAP) - (transcripts?.bytes() ?? 0) });
+  return audit.prune({ bytes: Math.max(0, (transcripts?.capBytes ?? LOG_CAP) - (transcripts?.finishedBytes() ?? 0)) });
 }
 
 /**
