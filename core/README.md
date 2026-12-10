@@ -468,14 +468,14 @@ Checked on this machine on 2026-12-06 with [`spikes/h7-learn.mjs`](../spikes/h7-
 | Answer | Does |
 |:---|:---|
 | `once` | Allows this one request |
-| `session` | Allows it, and every identical request (same action and resource) until the session ends |
+| `session` | Allows it, and every identical request (same action and resource, and for a tool call or a delegation the same arguments, by `args_hash`) until the session ends |
 | `deny` | Refuses it |
 | no answer in 120 s | Denies it (`timeout`) |
 | the session ends | Denies whatever it still had waiting, and forgets its session allows |
 
 Each ask is an `approval.requested` audit event (decision `ask`, the approval id and when it expires) and each outcome an `approval.decided` (allow or deny, the answer, and who gave it: `local:operator`, or `local:core` for a timeout or a session's end). An unattended session never gets here: `check` turns its `ask` into `deny`.
 
-**Who asks.** The egress proxy: an identity with an `ask` grant on `net:<host>:<port>` gets a proxy even with no `allow` grant, and a `CONNECT` or plain `GET` to that host is held, before any TLS, until the answer. `session.start`'s `launch.network.ask` lists those hosts. The MCP gateway (H3) asks the same way for a tool under an `ask` grant: the call is held, and the card shows the tool and its arguments (clipped, vault values redacted). The answer covers that one call; nothing the agent sends later can reuse it, unless the operator chose **Allow for this session**.
+**Who asks.** The egress proxy: an identity with an `ask` grant on `net:<host>:<port>` gets a proxy even with no `allow` grant, and a `CONNECT` or plain `GET` to that host is held, before any TLS, until the answer. `session.start`'s `launch.network.ask` lists those hosts. The MCP gateway (H3) asks the same way for a tool under an `ask` grant: the call is held, and the card shows the tool, every argument (vault values redacted, control and bidi characters shown as code points) and the first 8 characters of the arguments' hash, which the audit event carries whole. A call whose redacted arguments pass `ARGS_SHOWN_MAX` (4,000 characters) is denied without a card, *arguments too long to review*: nothing past what the card shows can run (HOU-SEC-003). The answer covers that one call; nothing the agent sends later can reuse it, unless the operator chose **Allow for this session**.
 
 Checked by `npm run smoke` against a throwaway Core on 2026-11-12: a contained `curl.exe` to an `ask` host showed a card with the identity, `connect to example.org:443` and the workspace; **Deny** gave curl a `403`. Two identical requests to another `ask` host asked once; **Allow for this session** let both through.
 

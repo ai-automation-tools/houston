@@ -13,7 +13,7 @@ import { cycleTab, pickTab, tabMenu } from './shared/session.js';
 import { isCronsoleUrl } from './shared/cronsole.js';
 import { findUrl, places } from './shared/bookmarks.js';
 import { createBookmarkManager, createMarks, errText as markError } from './bookmarks.js';
-import { describeAsk, secondsLeft } from './shared/approvals.js';
+import { ANNOUNCE_AT, argsTag, askNote, describeAsk, secondsLeft, sessionLabel } from './shared/approvals.js';
 import { createPrefs } from './prefs.js';
 import { createHome } from './home.js';
 import { HEALTH_URL } from './shared/health.js';
@@ -152,17 +152,20 @@ $('term-shells').addEventListener('click', async () => {
 
 /** @type {{ id: number, command?: string, cwd?: string, task?: string, action?: string, page?: string, open?: string, client?: string }[]} */
 const asks = [];
-/** What had focus before the bar took it, given back once the last ask is answered. @type {Element | null} */
+/** What had focus before a bar took it, given back once neither bar is waiting (HOU-UX-002). @type {Element | null} */
 let focusBeforeAsk = null;
+
+/** Called when a bar empties: give focus back once both bars are hidden. */
+function returnFocus() {
+  if (!$('confirm-bar').hidden || !$('approval-bar').hidden) return;
+  if (focusBeforeAsk instanceof HTMLElement && focusBeforeAsk.isConnected) focusBeforeAsk.focus();
+  focusBeforeAsk = null;
+}
 
 function showAsk() {
   const ask = asks[0];
   $('confirm-bar').hidden = !ask;
-  if (!ask) {
-    if (focusBeforeAsk instanceof HTMLElement && focusBeforeAsk.isConnected) focusBeforeAsk.focus();
-    focusBeforeAsk = null;
-    return;
-  }
+  if (!ask) { returnFocus(); return; }
   focusBeforeAsk ??= document.activeElement;
   // The name is the client's own (MCP clientInfo), so it says who asked, not who it is: no name
   // gets a friendlier label, since any client holding the token could give it (the chat is houston-chat).
@@ -175,8 +178,9 @@ function showAsk() {
     : ask.open !== undefined ? `a new browser tab on ${ask.page} (Run allows ${ask.page} until Houston restarts)`
     : ask.page !== undefined ? `the tab attached for agents, at ${ask.page}`
       : `its own PowerShell terminal in ${ask.cwd ?? 'your home folder'}, which ends with the command. It runs as you, with no container`;
-  // Deny takes focus, so an Enter meant for the terminal can't run the command.
-  $('confirm-deny').focus();
+  // Deny takes focus, so an Enter meant for the terminal can't run the command; unless the
+  // approval bar already holds it, so the later bar doesn't pull focus from the first.
+  if (!$('approval-bar').contains(document.activeElement)) $('confirm-deny').focus();
 }
 
 /** @param {boolean} run */
@@ -200,20 +204,32 @@ let shownApproval = '';
 function showApproval() {
   const card = approvalCards[0];
   $('approval-bar').hidden = !card;
-  if (!card) { shownApproval = ''; return; }
+  if (!card) { shownApproval = ''; returnFocus(); return; }
   if (mainEl.classList.contains('no-terminal')) setTerminalOpen(true);
   // A broad-access identity is marked wherever it appears (H5): nothing contains it.
   $('approval-who').textContent = card.containment === 'unconfined' ? `${card.identity} ⚠ broad access, unconfined` : card.identity;
   $('approval-what').textContent = describeAsk(card);
+  $('approval-args').textContent = argsTag(card.resource);
   $('approval-where').textContent = `in ${card.workspace}${approvalCards.length > 1 ? ` · 1 of ${approvalCards.length}` : ''}`;
+  $('approval-session').textContent = sessionLabel(card);
+  $('approval-note').textContent = askNote(card);
   tickApproval();
-  // Deny takes focus, so an Enter meant for a terminal can't allow anything.
-  if (shownApproval !== card.id) { shownApproval = card.id; $('approval-deny').focus(); }
+  // Deny takes focus, so an Enter meant for a terminal can't allow anything; unless the
+  // confirm bar already holds it, so the later bar doesn't pull focus from the first.
+  if (shownApproval !== card.id) {
+    shownApproval = card.id;
+    focusBeforeAsk ??= document.activeElement;
+    if (!$('confirm-bar').contains(document.activeElement)) $('approval-deny').focus();
+  }
 }
 
 function tickApproval() {
   const card = approvalCards[0];
-  if (card) $('approval-left').textContent = `denies in ${secondsLeft(card.expiresAt, Date.now())} s`;
+  if (!card) return;
+  const left = secondsLeft(card.expiresAt, Date.now());
+  $('approval-left').textContent = `denies in ${left} s`;
+  // Said aloud twice, not every second (HOU-UX-002).
+  if (ANNOUNCE_AT.includes(left)) $('approval-live').textContent = `Denies in ${left} seconds`;
 }
 setInterval(tickApproval, 1000);
 

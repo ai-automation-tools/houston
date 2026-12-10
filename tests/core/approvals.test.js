@@ -56,6 +56,18 @@ test('session allows identical requests for the rest of that session only', asyn
   s.approvals.endSession('s2');
 });
 
+test('a session allow on a tool call covers only the same arguments (HOU-SEC-003)', async (t) => {
+  const s = setup(t);
+  const call = (hash) => ask({ action: 'tool.call', resource: { type: 'Tool', id: 'gh/create_issue', args_preview: '{}', args_hash: hash } });
+  const first = s.approvals.ask(call('aaa'));
+  s.approvals.decide(s.approvals.list()[0].id, 'session');
+  assert.equal((await first).result, 'allow');
+  assert.equal((await s.approvals.ask(call('aaa'))).result, 'allow', 'identical arguments');
+  void s.approvals.ask(call('bbb'));
+  assert.equal(s.approvals.list().length, 1, 'other arguments ask again');
+  s.approvals.endSession('s1');
+});
+
 test('deny, a timeout, and refused answers', async (t) => {
   const s = setup(t, { timeoutMs: 50 });
   const denied = s.approvals.ask(ask());

@@ -2,7 +2,7 @@
 // strip, terminal panel) as a WebContentsView, with a WebContentsView per browser tab
 // stacked over the shell's content area.
 
-import { app, BaseWindow, Menu, Tray, WebContentsView, dialog, ipcMain, nativeTheme, net, protocol, session, shell } from 'electron';
+import { app, BaseWindow, Menu, Notification, Tray, WebContentsView, dialog, ipcMain, nativeTheme, net, protocol, session, shell } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -53,6 +53,7 @@ import { tailLines } from '../../core/health.js';
 import { secureDirOnce } from '../../core/acl.js';
 import { appSecretValues } from './env.js';
 import { watchApprovals } from './approvals.js';
+import { describeAsk } from '../shared/approvals.js';
 import { conversationText, isConversationId, removeConversation, renameConversation, searchConversations, titleFrom, touchConversation } from '../shared/conversations.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -138,6 +139,24 @@ function showWindow() {
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
+}
+
+/**
+ * A bar is waiting and the window isn't in front: flash the taskbar button and show a Windows
+ * notification, so a card doesn't deny unseen (HOU-UX-002). It has no buttons: the answer
+ * stays in the window, and clicking it only brings the window forward.
+ * @param {string} body
+ */
+function nudge(body) {
+  if (!win || win.isDestroyed() || (win.isVisible() && win.isFocused())) return;
+  win.flashFrame(true);
+  win.once('focus', () => win?.flashFrame(false));
+  // ponytail: Windows shows the toast only for an app with a Start-menu AppUserModelID, which an
+  // unpackaged run lacks; the flash always works. The installer (HOU-RELEASE-004) sets one.
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title: 'Houston is waiting for your answer', body: body.length > 200 ? `${body.slice(0, 199)}…` : body });
+  n.on('click', showWindow);
+  n.show();
 }
 
 /**
@@ -651,7 +670,10 @@ async function createWindow() {
   // answer can't change it.
   /** @type {Confirmations<boolean>} */
   const confirmations = new Confirmations({
-    show: (ask) => send('mcp:confirm', ask),
+    show: (ask) => {
+      send('mcp:confirm', ask);
+      nudge(`${ask.client ? `"${ask.client}"` : 'An MCP client'} wants an answer on the confirm bar (denied in ${Math.round(CONFIRM_TIMEOUT_MS / 60_000)} min)`);
+    },
     cancel: (id) => send('mcp:cancel', id),
     timeoutMs: CONFIRM_TIMEOUT_MS,
   });
@@ -1047,7 +1069,7 @@ async function createWindow() {
   handle('integrations:revokeGrant', (id) => integrations.revokeGrant(id));
   handle('integrations:reviewMemory', (id, decision) => integrations.reviewMemory(id, decision));
   // The Core's approval inbox: what's waiting, and the operator's answer (approvals.js).
-  const approvals = watchApprovals(send);
+  const approvals = watchApprovals(send, undefined, (a) => nudge(`${a.identity} wants to ${describeAsk(a)} (denied in ${Math.round((Date.parse(a.expiresAt) - Date.now()) / 60_000) || 1} min)`));
   handle('approvals:list', () => approvals.list());
   handle('approvals:decide', (id, answer) => approvals.decide(id, answer));
 

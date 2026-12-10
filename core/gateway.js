@@ -26,6 +26,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { ARGS_SHOWN_MAX } from './approvals.js';
 import { canonical } from './audit.js';
 import { startEgressProxy } from './egress.js';
 import { OPERATOR } from './identities.js';
@@ -456,10 +457,13 @@ export function createGateway({
       const tool = dot > 0 ? full.slice(dot + 1) : '';
       const args = params.arguments === undefined ? {} : params.arguments;
       const argsText = isObject(args) ? JSON.stringify(args) : '';
+      const shown = vault.redact(argsText);
       const resource = {
         type: 'Tool', id: `${server}/${tool}`.slice(0, 200),
-        args_preview: vault.redact(argsText).slice(0, 500), args_hash: crypto.createHash('sha256').update(argsText).digest('hex'),
+        args_preview: shown.slice(0, ARGS_SHOWN_MAX), args_hash: crypto.createHash('sha256').update(argsText).digest('hex'),
       };
+      // An ask shows every argument or isn't made: text past the card's limit would run unseen (HOU-SEC-003).
+      const tooLong = shown.length > ARGS_SHOWN_MAX ? `arguments too long to review (${shown.length} characters; an approval card shows at most ${ARGS_SHOWN_MAX})` : '';
       const started = Date.now();
       /** @param {'allow' | 'deny'} result @param {string} reason @param {object} [extra] */
       const record = (result, reason, extra = {}) => event('mcp.tool_call', 'tool.call', s.identity, s.id, resource,
@@ -490,6 +494,7 @@ export function createGateway({
         if (d.decision === 'deny') return refuse(`not granted: starting a sub-agent needs a session:${DELEGATE_RESOURCE} spawn grant (${d.reasons.join('; ')})`, { policy_ids: d.determining_policies });
         if (tool === 'delegate' && d.decision === 'ask') {
           if (!approvals) return refuse('ask is deny without an approval inbox', { policy_ids: d.determining_policies });
+          if (tooLong) return refuse(tooLong, { policy_ids: d.determining_policies });
           const o = await approvals.ask({
             identity: s.identity, containment: containmentOf(s.identity), session_id: s.id, workspace: s.workspace.replaceAll('/', '\\'), action: 'session.spawn', resource: { ...resource, type: 'Session', id: DELEGATE_RESOURCE },
             policy_version: s.policy.policyVersion, policy_ids: d.determining_policies,
@@ -518,6 +523,7 @@ export function createGateway({
       if (d.decision === 'deny') return refuse(`not granted (${d.reasons.join('; ')})`, { policy_ids: d.determining_policies });
       if (d.decision === 'ask') {
         if (!approvals) return refuse('ask is deny without an approval inbox', { policy_ids: d.determining_policies });
+        if (tooLong) return refuse(tooLong, { policy_ids: d.determining_policies });
         // The operator answers this request only: nothing the agent sends later can reuse the answer, except an "allow for this session".
         const o = await approvals.ask({
           identity: s.identity, containment: containmentOf(s.identity), session_id: s.id, workspace: s.workspace.replaceAll('/', '\\'), action: 'tool.call', resource,

@@ -394,6 +394,10 @@ button.home-open { cursor: pointer; }
 #approval-bar button { background: var(--panel); border: 1px solid var(--line-2); border-radius: 5px; padding: 3px 12px; cursor: pointer; }
 #approval-once, #approval-session { border-color: var(--warn) !important; color: var(--warn); }
 #approval-bar button:focus-visible { outline: 2px solid var(--accent); }
+/* What no answer does and how far an answer reaches, on the card itself rather than in a tooltip (HOU-UX-003). */
+#approval-note { flex-basis: 100%; color: var(--text-2); }
+#approval-what { white-space: pre-wrap; max-height: 12em; overflow-y: auto; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* Stop All: on the navbar, which nothing hides. */
 #stop-all { flex: none; margin-left: 4px; background: transparent; border: 1px solid var(--bad); border-radius: 5px; padding: 2px 10px; color: var(--bad); cursor: pointer; white-space: nowrap; }
 #stop-all:hover { background: var(--bad); color: #fff; }

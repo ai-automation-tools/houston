@@ -8,8 +8,9 @@ import { core } from './core.js';
 /**
  * @param {(channel: string, ...args: unknown[]) => void} send
  * @param {number} [intervalMs]
+ * @param {(card: import('../shared/approvals.js').Approval) => void} [onNew] once per card the window hasn't seen
  */
-export function watchApprovals(send, intervalMs = 1500) {
+export function watchApprovals(send, intervalMs = 1500, onNew = () => {}) {
   /** @type {import('../shared/approvals.js').Approval[]} */
   let list = [];
   let last = '[]';
@@ -22,6 +23,8 @@ export function watchApprovals(send, intervalMs = 1500) {
     const text = JSON.stringify(now);
     if (text === last) return;
     last = text;
+    const seen = new Set(list.map((a) => a.id));
+    for (const a of now) if (!seen.has(a.id)) onNew(a);
     list = now;
     send('approvals:changed', list);
   };

@@ -6,7 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createApprovals } from '../../core/approvals.js';
+import { ARGS_SHOWN_MAX, createApprovals } from '../../core/approvals.js';
 import { openAudit } from '../../core/audit.js';
 import { migrate, openDb } from '../../core/db.js';
 import { createMemory } from '../../core/memory.js';
@@ -223,6 +223,11 @@ test('a session sees only the tools its identity may call, calls through policy,
   assert.equal(approvals.list().length, 1, 'once is this request only');
   approvals.decide(approvals.list()[0].id, 'deny');
   assert.match((await again).body.result.content[0].text, /denied by the operator/);
+
+  // Arguments longer than a card shows are denied without a card: nothing past the limit runs unseen (HOU-SEC-003).
+  const long = await s.rpc('tools/call', { name: 'stub.env', arguments: { name: 'x'.repeat(ARGS_SHOWN_MAX) } });
+  assert.match(long.body.result.content[0].text, /arguments too long to review/);
+  assert.equal(approvals.list().length, 0, 'no card for a call it could not show');
 
   // Unknown server or tool, and bad arguments.
   for (const [name, re] of [['nope.x', /no MCP server/], ['stub.missing', /no pinned tool/], ['noDot', /no MCP server/]]) {
