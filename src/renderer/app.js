@@ -21,6 +21,7 @@ import { createHome } from './home.js';
 import { HEALTH_URL } from './shared/health.js';
 import { DOCS_URL, DOC_TOPICS, docsUrl, panelTopic } from './shared/helpdocs.js';
 import { profileRows } from './shared/profiles.js';
+import { splitterKey } from './shared/splitter.js';
 
 /** @type {any} */
 const api = /** @type {any} */ (window).acc;
@@ -88,22 +89,45 @@ function dragSplitter(handle, move, done) {
   });
 }
 
-dragSplitter($('side-split'), (e) => {
-  layout.sidebarWidth = Math.min(600, Math.max(200, e.clientX));
-  document.documentElement.style.setProperty('--sidebar-w', `${layout.sidebarWidth}px`);
-}, () => api.saveLayout({ sidebarWidth: layout.sidebarWidth }));
+/**
+ * A splitter: dragged, or focused and moved with its arrow keys, Home and End (HOU-UX-009), always
+ * inside its limits, and saved. Its aria-value* say the size in pixels.
+ * @param {HTMLElement} handle
+ * @param {{ key: 'sidebarWidth' | 'terminalHeight' | 'chatWidth', css: string, min: () => number, max: () => number, fromPointer: (e: PointerEvent) => number, grow: 'ArrowRight' | 'ArrowLeft' | 'ArrowUp' }} s
+ */
+function splitter(handle, s) {
+  const show = () => {
+    handle.setAttribute('aria-valuemin', String(s.min()));
+    handle.setAttribute('aria-valuemax', String(Math.max(s.min(), s.max())));
+    handle.setAttribute('aria-valuenow', String(layout[s.key]));
+  };
+  const put = (/** @type {number} */ v) => {
+    layout[s.key] = Math.max(s.min(), Math.min(s.max(), v));
+    document.documentElement.style.setProperty(s.css, `${layout[s.key]}px`);
+    show();
+  };
+  const save = () => api.saveLayout({ [s.key]: layout[s.key] });
+  dragSplitter(handle, (e) => put(s.fromPointer(e)), save);
+  handle.addEventListener('keydown', (e) => {
+    const v = splitterKey(e.key, e.shiftKey, { value: layout[s.key], min: s.min(), max: Math.max(s.min(), s.max()), grow: s.grow });
+    if (v === null) return;
+    e.preventDefault();
+    put(v);
+    reportBounds();
+    terminals.fitActive();
+    save();
+  });
+  handle.addEventListener('focus', show);
+  show();
+}
 
-dragSplitter($('term-split'), (e) => {
-  layout.terminalHeight = Math.min(window.innerHeight - 200, Math.max(120, window.innerHeight - e.clientY));
-  document.documentElement.style.setProperty('--term-h', `${layout.terminalHeight}px`);
-}, () => api.saveLayout({ terminalHeight: layout.terminalHeight }));
-
+splitter($('side-split'), { key: 'sidebarWidth', css: '--sidebar-w', min: () => 200, max: () => 600, fromPointer: (e) => e.clientX, grow: 'ArrowRight' });
+splitter($('term-split'), { key: 'terminalHeight', css: '--term-h', min: () => 120, max: () => window.innerHeight - 200, fromPointer: (e) => window.innerHeight - e.clientY, grow: 'ArrowUp' });
 // The chat pane on the right; its width leaves the browser at least 320 px.
-dragSplitter($('chat-split'), (e) => {
-  const room = window.innerWidth - (appEl.classList.contains('no-sidebar') ? 0 : layout.sidebarWidth) - 320;
-  layout.chatWidth = Math.max(260, Math.min(800, room, window.innerWidth - e.clientX));
-  document.documentElement.style.setProperty('--chat-w', `${layout.chatWidth}px`);
-}, () => api.saveLayout({ chatWidth: layout.chatWidth }));
+splitter($('chat-split'), {
+  key: 'chatWidth', css: '--chat-w', min: () => 260, grow: 'ArrowLeft', fromPointer: (e) => window.innerWidth - e.clientX,
+  max: () => Math.min(800, window.innerWidth - (appEl.classList.contains('no-sidebar') ? 0 : layout.sidebarWidth) - 320),
+});
 
 /** Show or hide the chat pane, and remember it. @param {boolean} open */
 function setChatOpen(open) {
