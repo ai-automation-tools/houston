@@ -9,6 +9,10 @@ import { absPath, flatten, flattenBookmarks, searchAll } from './tree.js';
 import { toUrl } from './url.js';
 import { READ_LINES_MAX, cleanOutput, lastLines } from './output.js';
 import { redactText } from '../../core/redact.js';
+// Main-process only: core/redact.js isn't served to the window. The window's docs.js keeps hubIdArg.
+import { hubIdArg } from './docs.js';
+
+export { hubIdArg };
 import { taskIdArg } from './cronsole.js';
 import { fillTextArg, refArg } from './pageactions.js';
 
@@ -106,19 +110,6 @@ export function tabUrlArg(value) {
   return url;
 }
 
-/**
- * A Project Hub node id as sidebar_search returns it. Hub resolves ids against its own
- * roots and refuses the rest; this refuses the obvious escapes before they get there.
- * @param {unknown} value
- */
-export function hubIdArg(value) {
-  if (typeof value !== 'string' || !value || value.length > MAX_ID
-    || /\p{Cc}/u.test(value) || value.startsWith('@') || /^([a-z]:|[\\/])/i.test(value)
-    || value.split(/[\\/]/).includes('..')) {
-    throw new Error('id must be a Project Hub node id from sidebar_search, such as "app/docs/guide.md"');
-  }
-  return value;
-}
 
 /**
  * One line of PowerShell for terminal_run, exactly as the confirm bar will show it.
