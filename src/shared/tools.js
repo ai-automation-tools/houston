@@ -57,17 +57,17 @@ const NOT_ATTACHED = "The user attaches one tab with 'Let agents click and type 
  *   bookmarks: () => Promise<{ roots?: any[] }>,
  *   recent: () => RecentItem[],
  *   readTab: (id?: number) => Promise<{ id: number, url: string, title: string, text: string }>,
- *   openTab: (url: string, activate: boolean, signal?: AbortSignal) => Promise<{ id: number } | null> | { id: number } | null,
+ *   openTab: (url: string, activate: boolean, signal?: AbortSignal, client?: string) => Promise<{ id: number } | null> | { id: number } | null,
  *   openFile: (id: string, how: 'code' | 'reveal') => Promise<void>,
- *   runCommand: (command: string, cwd?: string, signal?: AbortSignal) => Promise<{ run: number, terminal: number, cwd: string } | null>,
+ *   runCommand: (command: string, cwd?: string, signal?: AbortSignal, client?: string) => Promise<{ run: number, terminal: number, cwd: string } | null>,
  *   runStatus: (run?: number) => { info: ReturnType<typeof import('./runs.js').runInfo>, raw: string } | undefined,
  *   listTerminals: () => TerminalInfo[],
  *   readTerminal: (id?: number) => { id: number, raw: string | null } | null,
  *   listCronTasks: () => Promise<import('./cronsole.js').CronTask[]>,
- *   runCronTask: (id: string, signal?: AbortSignal) => Promise<unknown | null>,
+ *   runCronTask: (id: string, signal?: AbortSignal, client?: string) => Promise<unknown | null>,
  *   tabElements: () => Promise<{ tab: number, url: string, title: string, elements: import('./pageactions.js').PageElement[], truncated: boolean }>,
  *   tabScreenshot: () => Promise<{ tab: number, url: string, png: string }>,
- *   tabAct: (ref: number, text: string | undefined, signal?: AbortSignal) => Promise<{ tab: number, url: string } | null>,
+ *   tabAct: (ref: number, text: string | undefined, signal?: AbortSignal, client?: string) => Promise<{ tab: number, url: string } | null>,
  * }} Sources
  * @typedef {{ id: number, shell: string, profile: string, cwd: string, powershell: boolean, exited: boolean, active: boolean }} TerminalInfo
  */
@@ -243,10 +243,10 @@ export function navigationTools(src) {
         required: ['url'],
         additionalProperties: false,
       },
-      run: async (/** @type {any} */ args, /** @type {{ signal?: AbortSignal }} */ ctx = {}) => {
+      run: async (/** @type {any} */ args, /** @type {{ signal?: AbortSignal, client?: string }} */ ctx = {}) => {
         const url = tabUrlArg(args.url);
         if (args.background !== undefined && typeof args.background !== 'boolean') throw new Error('background must be true or false');
-        const opened = await src.openTab(url, !args.background, ctx.signal);
+        const opened = await src.openTab(url, !args.background, ctx.signal, ctx.client);
         if (!opened) throw new Error('Not opened: the user denied the page or did not answer');
         return { id: opened.id, url };
       },
@@ -297,9 +297,9 @@ export function cronTools(src) {
         required: ['task'],
         additionalProperties: false,
       },
-      run: async (/** @type {any} */ args, /** @type {{ signal?: AbortSignal }} */ ctx = {}) => {
+      run: async (/** @type {any} */ args, /** @type {{ signal?: AbortSignal, client?: string }} */ ctx = {}) => {
         const id = taskIdArg(args.task);
-        const result = await src.runCronTask(id, ctx.signal);
+        const result = await src.runCronTask(id, ctx.signal, ctx.client);
         if (result === null) throw new Error('Not run: the user denied the task or did not answer');
         return { ran: true, task: id, result };
       },
@@ -354,9 +354,9 @@ export function terminalTools(src) {
         required: ['command'],
         additionalProperties: false,
       },
-      run: async (/** @type {any} */ args, /** @type {{ signal?: AbortSignal }} */ ctx = {}) => {
+      run: async (/** @type {any} */ args, /** @type {{ signal?: AbortSignal, client?: string }} */ ctx = {}) => {
         const command = commandArg(args.command);
-        const ran = await src.runCommand(command, cwdArg(args.cwd), ctx.signal);
+        const ran = await src.runCommand(command, cwdArg(args.cwd), ctx.signal, ctx.client);
         if (!ran) throw new Error('Not run: the user denied the command, did not answer, or the terminal it needed was not usable');
         return { ran: true, run: ran.run, terminal: ran.terminal, cwd: ran.cwd, command };
       },
@@ -413,9 +413,9 @@ export function tabTools(src) {
       description: "Click an element from tab_elements on the attached tab, as a real mouse click at its centre. The app shows the element and the page's host and waits for the user to click Run, so this can take minutes; it fails if they deny it or don't answer in 5 minutes, or if the element changed, moved under something else or the page navigated since the list. Returns the tab's address after the click; call tab_elements again for what changed.",
       annotations: ACTS,
       inputSchema: { type: 'object', properties: { ref }, required: ['ref'], additionalProperties: false },
-      run: async (/** @type {any} */ args, /** @type {{ signal?: AbortSignal }} */ ctx = {}) => {
+      run: async (/** @type {any} */ args, /** @type {{ signal?: AbortSignal, client?: string }} */ ctx = {}) => {
         const r = refArg(args.ref);
-        const done = await src.tabAct(r, undefined, ctx.signal);
+        const done = await src.tabAct(r, undefined, ctx.signal, ctx.client);
         if (!done) throw new Error('Not clicked: the user denied it or did not answer');
         return { clicked: true, ref: r, ...done };
       },
@@ -424,10 +424,10 @@ export function tabTools(src) {
       description: `Type text into a field from tab_elements on the attached tab (one whose fillable is true), replacing what it held, as real typing. It doesn't press Enter or submit; use tab_click on the form's button for that. The app shows the text, the field and the page's host and waits for the user to click Run, as tab_click does. One line, at most 2000 characters.`,
       annotations: ACTS,
       inputSchema: { type: 'object', properties: { ref, text: { type: 'string', minLength: 1, maxLength: 2000 } }, required: ['ref', 'text'], additionalProperties: false },
-      run: async (/** @type {any} */ args, /** @type {{ signal?: AbortSignal }} */ ctx = {}) => {
+      run: async (/** @type {any} */ args, /** @type {{ signal?: AbortSignal, client?: string }} */ ctx = {}) => {
         const r = refArg(args.ref);
         const text = fillTextArg(args.text);
-        const done = await src.tabAct(r, text, ctx.signal);
+        const done = await src.tabAct(r, text, ctx.signal, ctx.client);
         if (!done) throw new Error('Not typed: the user denied it or did not answer');
         return { filled: true, ref: r, ...done };
       },

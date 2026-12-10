@@ -697,10 +697,10 @@ async function createWindow() {
     // An MCP client's first tab on a host waits for Run, so an agent can't load a logged-in page and
     // read it back, or carry what it read out in a URL, without the user seeing where (HOU-SEC-001).
     // Run allows the host until Houston restarts.
-    openTab: async (url, activate, signal) => {
+    openTab: async (url, activate, signal, client) => {
       const host = new URL(url).host;
       if (!openHosts.has(host)) {
-        const w = await askFor({ kind: 'page', asked: `open ${url}`, target: host }, { open: url, page: host }, signal);
+        const w = await askFor({ kind: 'page', asked: `open ${url}`, target: host }, { open: url, page: host, client }, signal);
         if (!w) return null;
         workEnded(w.id, 'succeeded');
         openHosts.add(host);
@@ -711,10 +711,10 @@ async function createWindow() {
     // The command and folder are fixed here, before the bar shows them. On Run this opens
     // the run's own PowerShell session there, which runs exactly that and ends; the shell
     // only attaches a tab to it.
-    runCommand: async (command, cwd, signal) => {
+    runCommand: async (command, cwd, signal, client) => {
       const dir = cwd ?? terminals.defaultFolder(current().folder);
       if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`cwd is not a folder: ${dir}`);
-      const w = await askFor({ kind: 'command', asked: command, target: dir }, { command, cwd: dir }, signal);
+      const w = await askFor({ kind: 'command', asked: command, target: dir }, { command, cwd: dir, client }, signal);
       if (!w) return null;
       // Read git status before the command can touch anything, to list what it changed.
       const before = gitFiles(dir);
@@ -740,10 +740,10 @@ async function createWindow() {
       return r && { info: runInfo(r), raw: r.state === 'running' ? terminals.read(r.terminal)?.raw ?? '' : r.output ?? '' };
     },
     listCronTasks: () => cron.tasks(),
-    runCronTask: async (id, signal) => {
+    runCronTask: async (id, signal, client) => {
       const task = (await cron.tasks()).find((t) => t.id === id);
       if (!task) throw new Error(`Cronsole has no task with id ${id}`);
-      const w = await askFor({ kind: 'task', asked: task.name, target: id }, { task: task.name }, signal);
+      const w = await askFor({ kind: 'task', asked: task.name, target: id }, { task: task.name, client }, signal);
       if (!w) return null;
       try {
         const out = await cron.run(id);
@@ -757,12 +757,12 @@ async function createWindow() {
     tabElements: () => tabs.elements(),
     tabScreenshot: () => tabs.screenshot(),
     // The element, the text and the host are fixed here from the last list, before the bar shows them.
-    tabAct: async (ref, text, signal) => {
+    tabAct: async (ref, text, signal, client) => {
       const { el, url } = tabs.listedElement(ref);
       if (text !== undefined && !el.fillable) throw new Error(`Element ${ref} is a ${elementLine(el)}, which doesn't take text`);
       const action = text === undefined ? `click ${elementLine(el)}` : `type "${text}" into ${elementLine(el)}`;
       const host = pageHost(url);
-      const w = await askFor({ kind: 'page', asked: action, target: host }, { action, page: host }, signal);
+      const w = await askFor({ kind: 'page', asked: action, target: host }, { action, page: host, client }, signal);
       if (!w) return null;
       try {
         const out = await tabs.act(el, text);

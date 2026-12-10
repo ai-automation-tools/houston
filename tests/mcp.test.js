@@ -217,6 +217,24 @@ test('a client that disconnects mid-call aborts the tool it was waiting on', asy
   assert.equal(await aborted, true);
 });
 
+test('a tool hears the name its client gave, from initialize\'s session or a modern request\'s _meta', async (t) => {
+  /** @type {(string | undefined)[]} */
+  const heard = [];
+  const tools = new Map([['who', { description: '', inputSchema: { type: 'object' }, run: (/** @type {any} */ _a, /** @type {{ client?: string }} */ ctx = {}) => { heard.push(ctx.client); return {}; } }]]);
+  const server = createMcpServer({ token: TOKEN, tools, version: '' });
+  await new Promise((r) => server.listen(0, '127.0.0.1', () => r(undefined)));
+  t.after(() => server.close());
+  const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
+  const post = (/** @type {object} */ body, /** @type {Record<string, string>} */ headers = {}) => fetch(`http://127.0.0.1:${port}/mcp`, { method: 'POST', headers: { Authorization: `Bearer ${TOKEN}`, ...headers }, body: JSON.stringify(body) });
+  const init = await post({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: LEGACY_VERSIONS[0], capabilities: {}, clientInfo: { name: 'claude-code', version: '2.1' } } });
+  const sid = /** @type {string} */ (init.headers.get('mcp-session-id'));
+  await post({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'who' } }, { 'Mcp-Session-Id': sid });
+  await post({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'who' } });
+  const m = modern(4, 'tools/call', { name: 'who' });
+  await post(m.msg, m.headers);
+  assert.deepEqual(heard, ['claude-code 2.1', '', 'modern 1']);
+});
+
 /** A modern (2026-07-28) request and the headers that mirror it. @param {string | number} id @param {string} method @param {object} [params] */
 const modern = (id, method, params = {}) => {
   const msg = { jsonrpc: '2.0', id, method, params: { ...params, _meta: { 'io.modelcontextprotocol/protocolVersion': MODERN_VERSIONS[0], 'io.modelcontextprotocol/clientInfo': { name: 'modern', version: '1' }, 'io.modelcontextprotocol/clientCapabilities': {} } } };

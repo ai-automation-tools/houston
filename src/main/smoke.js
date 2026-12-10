@@ -296,12 +296,14 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       const shown = await wc.executeJavaScript(`(() => {
         const bar = document.getElementById('confirm-bar');
         const text = bar.hidden ? null : document.getElementById('confirm-cmd').textContent;
+        const who = document.getElementById('confirm-who').textContent;
+        const where = document.getElementById('confirm-where').textContent;
         document.getElementById('confirm-run').click();
-        return text;
+        return { text, who, where };
       })()`);
       const ranOut = await ran;
       console.log(`[smoke] mcp terminal_run bar=${JSON.stringify(shown)} result=${JSON.stringify(ranOut)}`);
-      check('terminal_run shows the exact command on the bar and runs on Run', shown === 'Write-Output "acc-smoke $env:ACC_MCP_URL"' && ranOut?.ran === true, { shown, ranOut });
+      check('terminal_run shows the exact command on the bar, who asked and that it runs uncontained, and runs on Run', shown?.text === 'Write-Output "acc-smoke $env:ACC_MCP_URL"' && shown.who === 'An MCP client that gave no name' && /runs as you, with no container/.test(shown.where) && ranOut?.ran === true, { shown, ranOut });
       // The loop closed: the terminal's output and the page's text, read back.
       // Wait for the output: a fresh PowerShell can take several seconds to print on a busy
       // machine. Polled from the buffer directly, so the MCP log gets one terminal_read.

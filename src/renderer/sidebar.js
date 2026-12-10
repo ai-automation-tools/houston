@@ -13,6 +13,7 @@ import { dragRow, dropArea, editInPlace, mk, placesIn, popHead, popMenu, popRow,
 import { pushEntry } from './shared/mcplog.js';
 import { logDay, logRow, transcriptUrl } from './shared/logs.js';
 import { IDENTITIES_URL, identityAnchor } from './shared/identities.js';
+import { startTitle } from './shared/agents.js';
 import { toolDetail } from './shared/integrations.js';
 import { absPath, nodeAt, defaultAction, faviconEntry, faviconUrls, fileMenu, flatten, flattenBookmarks, isContainer, orderDots, searchAll, terminalDir } from './shared/tree.js';
 
@@ -1236,7 +1237,7 @@ export class Sidebar {
       if (r.canStart && info.folder) {
         const b = document.createElement('button');
         b.textContent = 'Start';
-        b.title = `Start ${r.name} in a container, in ${info.folder}`;
+        b.title = startTitle(r, info.folder);
         b.addEventListener('click', () => { b.disabled = true; open(this.api.agents.start(r.id)).finally(() => { b.disabled = false; }); });
         q(row, '.acts').append(b);
       }
