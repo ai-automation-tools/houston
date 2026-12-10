@@ -445,10 +445,11 @@ From the comprehensive review; decisions in [OPEN-QUESTIONS.md](OPEN-QUESTIONS.m
 - [x] Audit fsync per event measured under load; no group commit needed (HOU-PERF-002) — 2026-12-10; `spikes/audit-load.mjs`, same results page
 - [x] One naming scheme: `HOUSTON_*` variables with the old `ACC_*` read for one release, productName Houston, data folders unchanged (HOU-DEVEX-002) — 2026-12-10. Open 🔒 owner: move the data folders to `Houston` before the installer, or keep them
 - [x] Third-party notices on each release and in Health (HOU-RELEASE-008) — 2026-12-10; `scripts/third-party-notices.mjs`. The About dialog comes with the installer
-- [x] Core records its Node version; `engine-strict`; ADR-006 drafted (HOU-RELEASE-004) — 2026-12-10. Open 🔒 owner: accept or replace ADR-006 before any packager PR
+- [x] Core records its Node version; `engine-strict`; ADR-006 drafted (HOU-RELEASE-004) — 2026-12-10, and accepted by the owner the same day (unsigned installer, #150)
 - [x] Sidebar tabs in four sections (Work, Browse, Agents, Schedule), MCP renamed Activity, Schedule hidden without Cronsole (HOU-UX-014) — 2026-12-10; `src/shared/sidegroups.js`, smoke checks it. Open 🔒 owner: the audit's 5-user test of time-to-first-agent and time-to-find-a-denial, before and after. Not done: News and Feed hidden when they have no sources, and opening on Agents when an agent exists
 - [x] Starters in New agent (Node, Python) and a per-repo `.houston/policy.json` that only narrows, with its hash in session.start; AT-30 (HOU-PRODUCT-007) — 2026-12-10; `core/repopolicy.js`. Not done: a docs-only starter, and showing a repo's policy in the New agent plan
-- [ ] Tag v0.2.0 with its abuse-gate record and gitleaks result in the release notes 🔒 Needs owner (the go to tag: `npm run gate` passes on the 2026-12-10 run)
+- [ ] `main.js` split by feature, one PR each (HOU-ARCH-001) — started 2026-12-10: workspace switching (`src/main/workspace.js`, #151) and the run lifecycle (`src/main/runs.js`, #152), each with unit tests; `main.js` 1,330 → 1,213 lines. Next: the IPC handlers into `src/main/ipc/<feature>.js`, then `sidebar.js` one panel at a time (audit target: `main.js` under 400, no sidebar module over 500)
+- [ ] Tag v0.2.0 with its abuse-gate record and gitleaks result in the release notes 🔒 Needs owner (the go to tag). First a fresh full abuse run: #151 and #152 changed `src`, so `npm run gate` refuses the 2026-12-10-1453 record
 - [ ] Split the operator token: host-run MCP servers and broad-access identities get a token that can't answer approvals or change grants, before any public launch post (D-03, HOU-SEC-004)
 
 ### Distribution and promotion
