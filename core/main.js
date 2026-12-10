@@ -14,7 +14,7 @@ import { CoreLockedError, migrate, openDb } from './db.js';
 import { startControl } from './control.js';
 import { createRegistry, ensureOperator } from './identities.js';
 import { globalDenies } from './policy.js';
-import { createRunner, markInterrupted } from './runner.js';
+import { createRunner, markInterrupted, processInfo } from './runner.js';
 import { createStanding } from './standing.js';
 import { createProfiles, profilesRoot } from './profiles.js';
 import { quarantineRoot } from './quarantine.js';
@@ -209,8 +209,11 @@ if (import.meta.main) {
     // Started by a Scheduled Task under conhost, ending the task kills conhost but not the Core,
     // so with this flag the Core stops (sessions first) once the process that started it is gone.
     // ponytail: checks the parent's pid only; a pid reused within 2 s would keep the Core up.
+    // An installed Core is `cmd /c set ELECTRON_RUN_AS_NODE=1&& Houston.exe …` under conhost (ADR-006),
+    // and cmd outlives a killed conhost, so then the Core watches cmd's parent instead.
     if (process.argv.includes('--exit-with-parent')) {
-      const parent = process.ppid;
+      let parent = process.ppid;
+      try { const p = processInfo(parent); if (p?.name.toLowerCase() === 'cmd.exe' && p.ppid) parent = p.ppid; } catch (e) { logLine(dir, { event: 'core.warning', pid: process.pid, warning: `watching the direct parent: ${/** @type {Error} */ (e).message}` }); }
       setInterval(() => {
         try { process.kill(parent, 0); } catch (e) { if (/** @type {any} */ (e).code === 'ESRCH') void stop('its parent process ended'); }
       }, 2000).unref();

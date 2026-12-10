@@ -578,3 +578,11 @@ test('a workspace\'s .houston/policy.json narrows the session: its deny wins ove
   await assert.rejects(s.runner.start({ identity: 'local:dev', workspace: s.ws, command: 'cmd.exe' }), /policy\.json only narrows/);
   assert.match(s.events().at(-1).decision.reasons[0], /only narrows/);
 });
+
+test('processInfo reads a running process\'s name and parent, and null for one that isn\'t running', { skip: !WIN && 'the Core is Windows only' }, async () => {
+  const { processInfo } = await import('../../core/runner.js');
+  const me = processInfo(process.pid);
+  assert.equal(me.ppid, process.ppid);
+  assert.match(me.name, /\.exe$/i);
+  assert.equal(processInfo(2 ** 31 - 1), null);
+});

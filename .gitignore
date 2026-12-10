@@ -14,3 +14,6 @@ _site/
 
 # Archify build receipts and screenshots (scripts/build-diagram.mjs)
 docs/diagrams/.build/
+
+# npm run dist output
+/dist/

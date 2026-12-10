@@ -977,8 +977,10 @@ async function createWindow() {
     : core.call('core.health', { log }, 30_000).catch((/** @type {Error & { code?: string }} */ e) => ({ error: e.message, code: e.code })));
   /** @param {number} [log] */
   // The commit it runs from: there are no tagged versions yet, so the version alone says little (HOU-RELEASE-002).
-  const commit = () => execFileAsync('git', ['-C', ROOT, 'rev-parse', '--short', 'HEAD'], { env: childEnv(process.env), windowsHide: true, timeout: 5000 })
-    .then(({ stdout }) => stdout.trim(), () => 'unknown');
+  // An installed build has no .git: npm run dist stamps buildCommit into its package.json (ADR-006).
+  const built = /** @type {{ buildCommit?: string }} */ (JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))).buildCommit;
+  const commit = () => (built ? Promise.resolve(built) : execFileAsync('git', ['-C', ROOT, 'rev-parse', '--short', 'HEAD'], { env: childEnv(process.env), windowsHide: true, timeout: 5000 })
+    .then(({ stdout }) => stdout.trim(), () => 'unknown'));
   const healthSnapshot = async (log = 0) => {
     const [rows, h, sha] = await Promise.all([connectionRows(), coreHealth(log), commit()]);
     const info = {

@@ -585,6 +585,20 @@ export function createRunner({
  * @returns {{ pid: number, containerId: string | null }[]}
  * @throws {Error} when the process list can't be read
  */
+/**
+ * A process's image name and parent, from the process list; null when it isn't running.
+ * @param {number} pid
+ * @returns {{ name: string, ppid: number } | null}
+ */
+export function processInfo(pid) {
+  if (process.platform !== 'win32' || !Number.isInteger(pid)) return null;
+  const ps = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const query = `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}"; if ($p) { ConvertTo-Json -Compress @{ name = $p.Name; ppid = $p.ParentProcessId } }`;
+  const r = spawnSync(ps, ['-NoProfile', '-NonInteractive', '-Command', query], { encoding: 'utf8', windowsHide: true, timeout: 30_000 });
+  if (r.error || r.status !== 0) throw new Error(`reading process ${pid} failed: ${r.error?.message ?? r.stderr.trim()}`);
+  return r.stdout.trim() ? JSON.parse(r.stdout) : null;
+}
+
 export function listBrokers() {
   if (process.platform !== 'win32') return [];
   const ps = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
