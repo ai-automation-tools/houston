@@ -98,6 +98,7 @@
       <section id="panel-agents" class="panel" role="tabpanel" aria-labelledby="tab-agents" hidden>
         <div class="panel-tools git-tools">
           <span id="agents-folder" class="git-branch"></span>
+          <button id="agents-new" title="Make an agent identity that may work in one folder">New agent</button>
           <button id="agents-identities" title="Every identity: attributes, grants, sessions, review dates and what it can reach">Identities</button>
           <button id="agents-refresh" title="Ask the Core again">Refresh</button>
         </div>
@@ -272,6 +273,31 @@
       <button type="button" id="connections-close" aria-label="Close">×</button>
     </div>
     <div id="connections-list"></div>
+  </dialog>
+  <!-- New agent (HOU-UX-001): an identity, a write grant on one folder, its backend's hosts; nothing is made before Create. -->
+  <dialog id="new-agent" closedby="any" aria-labelledby="new-agent-title">
+    <form id="new-agent-form" method="dialog">
+      <div class="conn-head">
+        <h2 id="new-agent-title">New agent</h2>
+        <button type="button" data-docs="first-agent" title="Your first contained agent, in the docs" aria-label="Your first contained agent, in the docs">?</button>
+        <button type="button" id="new-agent-close" aria-label="Close">×</button>
+      </div>
+      <div class="na-body">
+        <label for="new-agent-backend">Runs</label>
+        <select id="new-agent-backend" name="backend"></select>
+        <label for="new-agent-name">Name</label>
+        <input id="new-agent-name" name="name" type="text" maxlength="60" autocomplete="off" spellcheck="false" required>
+        <label for="new-agent-folder">Folder</label>
+        <div class="na-folder"><input id="new-agent-folder" name="folder" type="text" readonly required><button type="button" id="new-agent-pick">Choose…</button></div>
+        <div class="na-plan-head">It will be able to</div>
+        <ul id="new-agent-plan" class="na-plan"></ul>
+        <p id="new-agent-problem" class="panel-note bad" role="alert"></p>
+      </div>
+      <div class="na-foot">
+        <button type="button" id="new-agent-cancel">Cancel</button>
+        <button type="submit" id="new-agent-create" class="primary">Create and start</button>
+      </div>
+    </form>
   </dialog>
   <dialog id="palette" closedby="any" aria-label="Command palette">
     <input id="palette-input" type="text" placeholder="Actions, workspaces, tabs, terminals, files…  (↑↓ to pick, Enter to go, Esc to close)" autocomplete="off" spellcheck="false" role="combobox" aria-controls="palette-list" aria-expanded="true" aria-autocomplete="list">

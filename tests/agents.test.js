@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SHELL_COMMAND, agentRows, startTitle } from '../src/shared/agents.js';
+import { SHELL_COMMAND, agentRows, newAgentPlan, startTitle } from '../src/shared/agents.js';
 import { toolchainPath } from '../src/shared/toolchain.js';
 
 test('toolchainPath keeps absolute program folders outside the users and Windows folders', () => {
@@ -52,4 +52,24 @@ test('the shell an identity with no backend runs is fixed', () => {
 test('the Start tooltip says contained for a contained identity and broad access for an unconfined one', () => {
   assert.equal(startTitle({ name: 'Dev Claude', broad: false }, 'D:\\work\\app'), 'Start Dev Claude contained: it reaches only what its grants allow, in D:\\work\\app');
   assert.equal(startTitle({ name: 'Dev Claude', broad: true }, 'D:\\work\\app'), 'Start Dev Claude with broad access: it runs on this PC as you and nothing contains it, in D:\\work\\app');
+});
+
+test('newAgentPlan: an id from the name, a write grant on the folder only, and the backend\'s hosts (HOU-UX-001)', () => {
+  const backends = [
+    { name: 'claude-code', displayName: 'Claude Code', installed: true, signIn: 'Run /login', hosts: ['api.anthropic.com:443', 'platform.claude.com:443'] },
+    { name: 'codex', displayName: 'Codex', installed: false, signIn: 'device code', hosts: ['api.openai.com:443'] },
+  ];
+  const p = newAgentPlan({ name: ' Docs Claude ', folder: 'D:\\work\\site\\', backend: 'claude-code' }, backends, ['local:docs-claude']);
+  assert.equal(p.id, 'local:docs-claude-2', 'an id is never reused');
+  assert.equal(p.displayName, 'Docs Claude');
+  assert.deepEqual(p.grants.map((g) => [g.resource, g.permission]), [['file:D:/work/site/**', 'write'], ['net:api.anthropic.com:443', 'connect'], ['net:platform.claude.com:443', 'connect']]);
+  assert.match(p.grants[0].words, /nowhere else/);
+  assert.equal(p.signIn, 'Run /login');
+  const shell = newAgentPlan({ name: 'Shell', folder: 'C:/x', backend: '' }, backends);
+  assert.deepEqual([shell.backend, shell.grants.length], [null, 1], 'a plain shell gets no network');
+  assert.throws(() => newAgentPlan({ name: '', folder: 'C:/x', backend: '' }, backends), /name/);
+  assert.throws(() => newAgentPlan({ name: '!!!', folder: 'C:/x', backend: '' }, backends), /letter or a digit/);
+  assert.throws(() => newAgentPlan({ name: 'a', folder: 'relative', backend: '' }, backends), /folder/);
+  assert.throws(() => newAgentPlan({ name: 'a', folder: 'C:/x', backend: 'codex' }, backends), /isn't installed/);
+  assert.throws(() => newAgentPlan({ name: 'a', folder: 'C:/x', backend: 'other' }, backends), /Unknown backend/);
 });

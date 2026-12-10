@@ -1438,6 +1438,33 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         const me = await ctl('identity.get', { id: 'local:smoke-shell' });
         agentRun.lifecycle.core = { status: me.status, reviewBy: me.reviewBy, actions: (await ctl('audit.query', { type: 'identity.lifecycle' })).events.map((/** @type {any} */ e) => e.action) };
 
+        // New agent (HOU-UX-001): the dialog makes a shell identity with a write grant on this workspace and starts it.
+        agentRun.newAgent = await wc.executeJavaScript(`(async () => {
+          const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+          document.querySelector('.side-tabs [data-panel="agents"]').click();
+          document.getElementById('agents-new').click();
+          const dlg = document.getElementById('new-agent');
+          for (let i = 0; i < 50 && !dlg.open; i++) await pause(100);
+          const b = document.getElementById('new-agent-backend');
+          b.value = '';
+          b.dispatchEvent(new Event('change'));
+          const n = document.getElementById('new-agent-name');
+          n.value = 'Smoke new';
+          n.dispatchEvent(new Event('input'));
+          await pause(600);
+          const plan = [...document.querySelectorAll('#new-agent-plan li')].map((li) => li.textContent);
+          const button = document.getElementById('new-agent-create').textContent;
+          const focused = document.activeElement?.id;
+          document.getElementById('new-agent-create').click();
+          const row = () => [...document.querySelectorAll('#agents-list .dev-server .name')].find((x) => x.textContent === 'Smoke new');
+          for (let i = 0; i < 100 && !(row() && !dlg.open && document.querySelector('.term-tab.active')?.textContent.includes('Smoke new')); i++) await pause(100);
+          return { plan, button, focused, closed: !dlg.open, row: Boolean(row()), tab: document.querySelector('.term-tab.active')?.textContent ?? '', problem: document.getElementById('new-agent-problem').textContent };
+        })()`);
+        const made = await ctl('identity.get', { id: 'local:smoke-new' }).catch((e) => ({ error: e.message }));
+        const reach = await ctl('identity.reach', { id: 'local:smoke-new' }).catch(() => ({ types: {} }));
+        agentRun.newAgent.core = { status: made.status, grants: Object.entries(reach.types ?? {}).flatMap(([type, by]) => Object.entries(/** @type {any} */ (by)).flatMap(([effect, list]) => /** @type {any[]} */ (list).map((g) => `${type}:${g.resource} ${g.permission} ${effect}`))) };
+        for (const x of (await ctl('session.list')).filter((/** @type {any} */ x) => x.identity === 'local:smoke-new')) await ctl('session.stop', { id: x.id });
+
         // Profiles (H5): another profile's identity is not listed here, and Start refuses it whatever the renderer sends.
         await ctl('profile.create', { id: 'smoke-lab', displayName: 'Smoke lab' });
         await ctl('identity.create', { id: 'local:smoke-lab-agent', kind: 'ai-agent', displayName: 'Lab agent', profile: 'smoke-lab' });
@@ -1519,6 +1546,10 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       check('the Integrations tab lists a standing grant with who it runs as, and Pause and Resume change it in the Core',
         Boolean(ig?.grantBefore?.sub === 'local:smoke-shell · up to 5 min' && ig.grantBefore.buttons.join() === 'Pause,Revoke' && /^paused/.test(ig.grantPaused)
           && ig.grantStatus === 'active' && ig.grantChanges?.join() === 'standing.create,standing.pause,standing.resume'), ig);
+      const na = agentRun?.newAgent;
+      check('New agent makes an identity that may change only this folder, activates it and starts it (HOU-UX-001)',
+        Boolean(na && na.plan.length === 1 && /nowhere else/.test(na.plan[0]) && na.button === 'Create and start' && na.focused === 'new-agent-name' && na.closed && na.row
+          && /Smoke new/.test(na.tab) && na.core?.status === 'active' && na.core.grants.length === 1 && /^file:.*\/\*\* write allow$/.test(na.core.grants[0])), na);
       const lc = agentRun?.lifecycle;
       const due = lc?.core?.reviewBy ? Math.round((Date.parse(lc.core.reviewBy) - Date.now()) / 86_400_000) : null;
       check('the Agents tab marks an identity reviewed, suspends and activates it in the Core, and opens the Identity Center with its grants and reach',

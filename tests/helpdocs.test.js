@@ -7,7 +7,7 @@ import { DOCS_URL, DOC_TOPICS, docsUrl, panelTopic } from '../src/shared/helpdoc
 const PAGES = ['', 'setup.html', 'claude-code.html', 'features.html', 'window.html', 'home.html', 'browser.html', 'terminals.html', 'workspaces.html',
   'profiles.html', 'command-palette.html', 'settings.html', 'chat.html', 'health.html', 'connections.html', 'files.html', 'bookmarks.html', 'recent.html',
   'news.html', 'feed.html', 'mcp-tab.html', 'cronsole.html', 'git.html', 'dev-servers.html', 'agents.html', 'logs.html', 'integrations.html',
-  'security-model.html', 'core-at-logon.html', 'mcp-server.html', 'contributing.html'];
+  'security-model.html', 'first-agent.html', 'core-at-logon.html', 'mcp-server.html', 'contributing.html'];
 
 test('docsUrl: every topic is a page of the docs, at most one section deep', () => {
   for (const topic of Object.keys(DOC_TOPICS)) {

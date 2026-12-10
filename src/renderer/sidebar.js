@@ -176,6 +176,7 @@ export class Sidebar {
     document.getElementById('dev-refresh')?.addEventListener('click', () => this.loadDev());
     api.dev.onChanged(() => { if (this.current === 'dev') this.loadDev(); });
     document.getElementById('agents-refresh')?.addEventListener('click', () => this.loadAgents());
+    document.getElementById('agents-new')?.addEventListener('click', () => this.newAgent());
     document.getElementById('agents-identities')?.addEventListener('click', () => this.openUrl(IDENTITIES_URL));
     api.agents.onChanged(() => { if (this.current === 'agents') this.loadAgents(); });
     document.getElementById('logs-refresh')?.addEventListener('click', () => this.loadLogs());
@@ -1223,6 +1224,59 @@ export class Sidebar {
   }
 
   /**
+   * New agent (HOU-UX-001): pick what it runs, a name and a folder; the plan below says in words
+   * what it will be able to do; Create makes the identity, its grants and activates it, and starts
+   * it when the folder is this workspace's. Main checks everything again.
+   */
+  async newAgent() {
+    const dlg = /** @type {HTMLDialogElement} */ (document.getElementById('new-agent'));
+    const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
+    const [backend, name, folder, plan, problem, create] = ['new-agent-backend', 'new-agent-name', 'new-agent-folder', 'new-agent-plan', 'new-agent-problem', 'new-agent-create'].map($);
+    let first;
+    try { first = await this.api.agents.plan({}); } catch (err) { toast(errText(err), null, { error: true }); return; }
+    backend.replaceChildren(new Option('A plain shell (cmd)', ''), ...first.backends.map((/** @type {any} */ b) => {
+      const o = new Option(`${b.displayName}${b.installed ? '' : ' (not installed)'}`, b.name);
+      o.disabled = !b.installed;
+      return o;
+    }));
+    backend.value = first.backends.find((/** @type {any} */ b) => b.installed)?.name ?? '';
+    name.value = '';
+    folder.value = first.folder;
+    const workspaceFolder = first.folder;
+    const draft = () => ({ name: name.value || (backend.selectedOptions[0]?.textContent ?? '').replace(/ \(.*\)$/, ''), folder: folder.value, backend: backend.value });
+    const refresh = async () => {
+      const r = await this.api.agents.plan(draft());
+      plan.replaceChildren(...(r.plan?.grants ?? []).map((/** @type {any} */ g) => Object.assign(document.createElement('li'), { textContent: g.words })));
+      if (r.plan?.signIn) plan.append(Object.assign(document.createElement('li'), { textContent: `First time: ${r.plan.signIn}` }));
+      problem.textContent = r.problem;
+      create.disabled = Boolean(r.problem);
+      create.textContent = folder.value && folder.value === workspaceFolder ? 'Create and start' : 'Create';
+    };
+    name.placeholder = draft().name;
+    name.oninput = refresh;
+    backend.onchange = () => { name.placeholder = draft().name; refresh(); };
+    $('new-agent-pick').onclick = async () => { const f = await this.api.agents.pickFolder(); if (f) { folder.value = f; refresh(); } };
+    $('new-agent-close').onclick = $('new-agent-cancel').onclick = () => dlg.close();
+    $('new-agent-form').onsubmit = async (/** @type {SubmitEvent} */ e) => {
+      e.preventDefault();
+      create.disabled = true;
+      try {
+        const made = await this.api.agents.create(draft());
+        dlg.close();
+        say(`Made ${made.id}.`);
+        await this.loadAgents();
+        if (folder.value === workspaceFolder) this.focusTerminal((await this.api.agents.start(made.id)).terminal);
+      } catch (err) {
+        problem.textContent = errText(err);
+        create.disabled = false;
+      }
+    };
+    await refresh();
+    dlg.showModal();
+    name.focus();
+  }
+
+  /**
    * The Agents tab: each identity that could run, what it runs, and its sessions. Start opens a
    * contained session in the workspace's folder as a terminal tab; the Core says yes or why not.
    */
@@ -1243,7 +1297,7 @@ export class Sidebar {
     if (this.agentsRunning !== undefined && running !== this.agentsRunning) say(`Agents: ${running} running`);
     this.agentsRunning = running;
     if (!info.rows.length) {
-      host.append(note('No agent identities yet. Make one with npm run ctl -- identity.create (see core/README.md, Backends), give it a write grant on this folder, and activate it.'));
+      host.append(note('No agents yet. New agent makes one that may work in one folder, and starts it.'), button('New agent', 'Make an agent identity that may work in one folder', () => this.newAgent()));
       return;
     }
     if (!info.folder) host.append(note('This workspace has no folder, so no session can start here.'), chooseWorkspace());

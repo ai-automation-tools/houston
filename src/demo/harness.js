@@ -3,7 +3,7 @@
 // the Settings page, the Identity Center and the Integrations tab. It runs the window's own rules (src/shared/agents.js, logs.js, scopes.js,
 // approvals.js) on fabricated state, in the browser tab. Nothing runs, nothing is fetched.
 
-import { agentRows } from '../shared/agents.js';
+import { agentRows, newAgentPlan } from '../shared/agents.js';
 import { backendRows, memoryRows, runtimeRows, secretRows, serverName, serverRows, standingId, standingRows } from '../shared/integrations.js';
 import { escapeHtml } from '../shared/docs.js';
 import { logFilter, sessionChoices, transcriptBody, transcriptIdFromUrl } from '../shared/logs.js';
@@ -273,6 +273,15 @@ export function demoHarness({ now, emit, openTerminal, fallback, approvalAfterMs
   return {
     settingsRows: () => controls(settingsData()),
     agents: {
+      // New agent in the demo: the plan is the real one; Create says what Houston would make.
+      plan: async (/** @type {any} */ d) => {
+        let plan = null;
+        let problem = '';
+        try { plan = newAgentPlan(d ?? {}, /** @type {any} */ (BACKENDS)); } catch (e) { problem = /** @type {Error} */ (e).message; }
+        return { backends: BACKENDS.map((b) => ({ name: b.name, displayName: b.displayName, installed: b.installed })), folder: WS.replaceAll('/', '\\'), plan, problem };
+      },
+      pickFolder: async () => null,
+      create: async () => { throw new Error('The demo has no Core: in Houston, Create makes this identity, adds these grants and activates it.'); },
       info: async () => ({ folder: WS.replaceAll('/', '\\'), rows: agentRows(/** @type {any} */ (IDENTITIES), list(), BACKENDS).map((r) => ({ ...r, sessions: r.sessions.map((x) => ({ ...x, shown: Boolean(sessions.get(x.id)?.term) })) })) }),
       start: async (/** @type {string} */ identity) => {
         const i = IDENTITIES.find((x) => x.id === identity);

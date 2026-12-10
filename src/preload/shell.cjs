@@ -170,6 +170,10 @@ contextBridge.exposeInMainWorld('acc', {
     stop: invoke('agents:stop'),
     lifecycle: invoke('agents:lifecycle'),
     stopAll: invoke('agents:stopAll'),
+    /** New agent (HOU-UX-001): what it would make, make it, and Windows' folder dialog. */
+    plan: invoke('agents:plan'),
+    create: invoke('agents:create'),
+    pickFolder: invoke('agents:pickFolder'),
     onChanged: listen('agents:changed'),
     /** Stop All's result, whichever of the button, hotkey or tray pressed it. */
     onStopped: listen('agents:stopped'),

@@ -1107,6 +1107,13 @@ async function createWindow() {
   handle('agents:stop', (session) => agents.stop(session));
   handle('agents:lifecycle', (identity, action) => agents.lifecycle(identity, action));
   handle('agents:stopAll', () => stopAllSessions());
+  handle('agents:plan', (draft) => agents.plan(draft));
+  handle('agents:create', (input) => agents.create(input));
+  // New agent's folder: Windows' own dialog; only the folder picked comes back, and create checks it again.
+  handle('agents:pickFolder', async () => {
+    const r = await dialog.showOpenDialog(/** @type {any} */ (win), { title: 'Choose the folder this agent may read and change', properties: ['openDirectory'] });
+    return r.canceled ? null : r.filePaths[0] ?? null;
+  });
   handle('logs:query', (filter) => agents.logs(filter));
   handle('logs:explain', (req) => agents.explain(req));
   handle('integrations:info', () => integrations.info());
