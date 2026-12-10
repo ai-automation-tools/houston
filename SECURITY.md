@@ -39,17 +39,23 @@ model is [harness-requirements.md](docs/product/harness-requirements.md). In sho
 - **Web pages are untrusted.** Browser tabs run sandboxed with context isolation. The only
   preloads they get are the extension-API ones, which act only on `chrome-extension://` pages,
   and the ad blocker's, which only fetches the CSS that hides ad slots. They can't reach the
-  shell UI's IPC, navigate to `javascript:`, `data:` or the app's own `acc://` pages, and every
+  shell UI's IPC, navigate to `javascript:`, `data:` or the app's own `acc://` pages (nor can an extension, by
+  opening or updating a tab), and every
   permission request (camera, microphone, location, notifications, devices) is denied unless it
   is on a short allowlist.
 - **Extensions install only from a short supported list, and only once you agree.** Adding one
   shows what it will be able to do (every site, cookies, tabs), with Cancel as the default. An
   update that asks for more is turned off until you allow it. An extension you allowed runs in
   every browse tab, including one an agent is attached to, and can read what those pages show.
+- **The Core's folders are yours alone.** Its data folder, the agents' homes, skills, profiles and
+  the session and quarantine roots in ProgramData are restricted to you and SYSTEM. A ProgramData
+  folder another account made first is refused, not used.
 - **A contained agent reaches only what its grants allow.** Each session runs in a process
   container with default-deny file and network policy; where containers aren't available,
   sessions don't start. Its network goes through its own proxy and its MCP tools through its
-  own gateway. A grant that says *ask* waits for your answer, and no answer is a deny. Stop All
+  own gateway. A grant that says *ask* waits for your answer, and no answer is a deny. Taking a
+  host or tool grant away, or adding a deny, applies to a running session's next request; its
+  file access stays as it was when it started. Stop All
   ends every session. `command:` grants are checked against the command a session starts;
   nothing checks what the agent runs inside it, and `grant.add` and the Identity Center say so.
 - **Secrets stay out of agents, the repo and the renderer.** Stored secrets are in the Core's
@@ -85,8 +91,11 @@ model is [harness-requirements.md](docs/product/harness-requirements.md). In sho
 
 ## Secret scanning
 
-The whole history is scanned with [gitleaks](https://github.com/gitleaks/gitleaks) before a
-release, and the result goes in the release's notes:
+The whole history is scanned with [gitleaks](https://github.com/gitleaks/gitleaks) on every push
+to `main`, every pull request and weekly (`.github/workflows/security.yml`). The same workflow runs
+CodeQL on the JavaScript and, on a pull request, a dependency review that fails on a high-severity
+advisory or a licence GPL-3.0-or-later can't take. Every action is pinned to a commit. A release
+carries a CycloneDX SBOM of its runtime dependencies. Locally:
 
 ```powershell
 npm run scan:secrets

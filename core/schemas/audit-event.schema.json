@@ -41,6 +41,7 @@
       "properties": {
         "result": { "enum": ["allow", "ask", "deny"] },
         "policy_version": { "type": "string" },
+        "live_policy_version": { "description": "Set when the grant table now, stricter than the session's at start, decided (HOU-SEC-018).", "type": "string" },
         "policy_ids": { "type": "array", "items": { "type": "string" } },
         "reasons": { "type": "array", "items": { "type": "string" } },
         "approved_by": { "description": "Set when an 'ask' was answered.", "type": ["string", "null"] }

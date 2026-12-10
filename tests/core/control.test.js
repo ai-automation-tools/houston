@@ -335,6 +335,11 @@ test('identities and grants over the pipe; suspending or retiring stops that ide
   await s.call('session.start', { identity: 'local:dev-shell', workspace: 'D:\\work', command: 'c' });
   await s.call('session.start', { identity: 'local:dev-shell', workspace: 'D:\\work', command: 'c' });
   await s.call('session.start', { identity: 'local:other', workspace: 'D:\\work', command: 'c' });
+  // A grant change names the identity's running sessions and what it does to them (HOU-SEC-018).
+  const deny = await s.call('grant.add', { identity: 'local:dev-shell', resource: 'net:pastebin.com:443', permission: 'connect', effect: 'deny' });
+  assert.equal(deny.running.length, 2);
+  assert.match(deny.runningNote, /^2 running sessions of local:dev-shell: a removed grant or a deny applies to their next network or tool request/);
+  assert.deepEqual((await s.call('grant.remove', { id: deny.id })).running.length, 2);
   const suspended = await s.call('identity.suspend', { id: 'local:dev-shell', reason: 'checking' });
   assert.deepEqual([suspended.identity.status, suspended.stopped], ['suspended', 2]);
   assert.deepEqual((await s.call('session.list')).map((x) => x.identity), ['local:other']);
@@ -348,7 +353,7 @@ test('identities and grants over the pipe; suspending or retiring stops that ide
 
   const changes = (await s.call('audit.query', { type: 'identity.lifecycle' })).events.map((e) => `${e.resource.id} ${e.lifecycle.from}->${e.lifecycle.to}`);
   assert.deepEqual(changes, [`${OPERATOR} null->active`, 'local:dev-shell null->draft', 'local:dev-shell draft->active', 'local:dev-shell active->suspended', 'local:dev-shell suspended->active', 'local:dev-shell active->retired']);
-  assert.deepEqual((await s.call('audit.query', { type: 'grant.change' })).events.map((e) => e.action), ['grant.add', 'grant.remove']);
+  assert.deepEqual((await s.call('audit.query', { type: 'grant.change' })).events.map((e) => e.action), ['grant.add', 'grant.add', 'grant.remove', 'grant.remove']);
 });
 
 test('ctl.js calls the API from the command line, with key=value or JSON params', async (t) => {

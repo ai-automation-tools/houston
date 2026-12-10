@@ -253,7 +253,9 @@ details.fold > summary:focus-visible { outline: 1px solid var(--accent); outline
 .splitter { background: var(--line); }
 .splitter.vertical { cursor: col-resize; }
 .splitter.horizontal { cursor: row-resize; height: 4px; }
-.splitter:hover, .splitter:focus-visible { background: var(--accent); outline: none; }
+.splitter:hover, .splitter:focus-visible { background: var(--accent); }
+/* A ring as well as the fill: a 4 px line of colour is easy to miss (HOU-UX-009). */
+.splitter:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* ---- main column ------------------------------------------------------ */
 /* The terminal takes at most 40% of the height, so a short window still shows the page or Settings. */

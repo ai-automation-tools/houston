@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fileListing, isAllowedNavigation, isLocalFileUrl, toUrl } from '../src/shared/url.js';
+import { appPageKey, fileListing, isAllowedNavigation, isLocalFileUrl, toUrl, unaskedAppLoad } from '../src/shared/url.js';
 
 test('toUrl keeps full URLs as they are', () => {
   assert.equal(toUrl('https://example.com/x?y=1'), 'https://example.com/x?y=1');
@@ -59,4 +59,22 @@ test('fileListing links each entry under its folder, folders first, with names e
   assert.match(html, /href="file:\/\/\/C:\/w\/a%20dir\/"/);
   assert.match(html, /href="file:\/\/\/C:\/w\/%3Cx%3E\.html">&#60;x&#62;\.html</);
   assert.ok(!html.includes('<x>'));
+});
+
+test('a tab an extension opens, or loads with no page asking, never reaches an app page the app did not send it to (HOU-SEC-010)', () => {
+  // chrome.tabs.create: checked as an extension page's link.
+  const ext = 'chrome-extension://';
+  for (const u of ['acc://runlog/1', 'acc://settings/', 'acc://health/', 'file:///C:/Users/me/.ssh/id_rsa', 'javascript:alert(1)']) {
+    assert.equal(isAllowedNavigation(u, ext), false, u);
+  }
+  assert.equal(isAllowedNavigation('https://example.com/', ext), true);
+  // chrome.tabs.update (a loadURL: no initiator, skips will-navigate).
+  const reached = new Set([appPageKey('acc://run/7')]);
+  const load = (url, initiator = null) => unaskedAppLoad({ url, isMainFrame: true, isSameDocument: false, initiator }, reached);
+  assert.equal(load('acc://runlog/1'), true);
+  assert.equal(load('FILE:///c:/Users/me/x.txt'), true);
+  assert.equal(load('acc://run/7'), false, 'a reload or Back to a page the app sent it to');
+  assert.equal(load('https://example.com/'), false, 'not an app page');
+  assert.equal(load('file:///C:/a/b.txt', {}), false, 'a click in a file listing has an initiator and went through will-navigate');
+  assert.equal(unaskedAppLoad({ url: 'acc://runlog/1', isMainFrame: false, isSameDocument: false }, reached), false, 'subframes are the protocol handler\'s');
 });

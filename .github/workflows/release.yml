@@ -17,8 +17,8 @@ jobs:
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: 1
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -34,7 +34,10 @@ jobs:
           # The lines under "## <version>" up to the next "## ".
           awk -v h="## ${GITHUB_REF_NAME#v}" 'index($0, h) == 1 { on = 1; next } on && /^## / { exit } on' docs/CHANGELOG.md > notes.md
           [ -s notes.md ] || { echo "::error::docs/CHANGELOG.md has no section headed ## ${GITHUB_REF_NAME#v}"; exit 1; }
+      # What it's built from, as CycloneDX: npm's own (npm 10+), runtime dependencies only (HOU-RELEASE-007).
+      - name: SBOM
+        run: npm sbom --sbom-format cyclonedx --omit dev > houston-sbom.cdx.json
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --title "Houston $GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" houston-sbom.cdx.json --title "Houston $GITHUB_REF_NAME" --notes-file notes.md --verify-tag

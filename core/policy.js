@@ -32,7 +32,7 @@ export const ACTIONS = {
 /**
  * @typedef {{ id: string, resource: string, permission?: string, effect: 'allow' | 'ask' | 'deny', expires_at?: string | null }} Grant
  * @typedef {{ id: string, resource: string }} GlobalDeny  applies to every permission
- * @typedef {{ decision: 'allow' | 'ask' | 'deny', policy_version: string, determining_policies: string[], reasons: string[], approval_id: string | null }} Decision
+ * @typedef {{ decision: 'allow' | 'ask' | 'deny', policy_version: string, determining_policies: string[], reasons: string[], approval_id: string | null, live_policy_version?: string }} Decision
  */
 
 /**
@@ -200,6 +200,27 @@ export function decide(request, { grants, globals = [], policyVersion, now = new
 export function policyVersion(db, globals) {
   const rows = db.prepare('SELECT id, identity_id, resource, permission, effect, expires_at FROM grants ORDER BY id').all();
   return crypto.createHash('sha256').update(JSON.stringify([rows, globals])).digest('hex').slice(0, 16);
+}
+
+const STRICTNESS = { allow: 0, ask: 1, deny: 2 };
+
+/**
+ * A running session's decision (HOU-SEC-018): against its grants as they were at start and against
+ * the grant table now, the stricter winning. A removed grant or a new deny applies at once; a new
+ * allow waits for the next session. `policy_version` stays the session's; `live_policy_version`
+ * says the table now decided.
+ * @param {any} request
+ * @param {{ grants: Grant[], globals?: GlobalDeny[], policyVersion: string, now?: Date, current?: () => { grants: Grant[], policyVersion: string } }} policy
+ * @returns {Decision}
+ */
+export function decideLive(request, policy) {
+  const atStart = decide(request, policy);
+  const table = policy.current?.();
+  if (!table || table.policyVersion === policy.policyVersion) return atStart;
+  const live = decide(request, { ...policy, ...table });
+  if (STRICTNESS[live.decision] <= STRICTNESS[atStart.decision]) return atStart;
+  return { ...live, policy_version: policy.policyVersion, live_policy_version: table.policyVersion,
+    reasons: [...live.reasons, `the grants changed after this session started (policy ${policy.policyVersion} then, ${table.policyVersion} now)`] };
 }
 
 /**

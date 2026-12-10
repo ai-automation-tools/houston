@@ -64,7 +64,7 @@ export const BUILTIN = 'harness';
 import { LaunchError, launchFailure, launchRequest, systemEnv } from './launch.js';
 import { LEGACY_VERSIONS, META, PROTOCOL_VERSIONS, bearerMatches, checkRequest, isLoopbackHost, isLoopbackOrigin, isObject, rpcError } from './mcp-protocol.js';
 import { PathError, canonicalPath, pathKey } from './paths.js';
-import { decide, globalDenies, policyVersion } from './policy.js';
+import { decide, decideLive, globalDenies, policyVersion } from './policy.js';
 import { compileGrants } from './runner.js';
 import { UpstreamError, connectHttp, connectStdio, initialize, listTools } from './upstream.js';
 
@@ -410,7 +410,7 @@ export function createGateway({
   /**
    * One session's view of the gateway: its token, and the handler its egress proxy hands
    * every origin-form request.
-   * @param {{ id: string, identity: string, profile?: string, workspace: string, attended: boolean, policy: { grants: any[], globals: any[], policyVersion: string } }} s
+   * @param {{ id: string, identity: string, profile?: string, workspace: string, attended: boolean, policy: { grants: any[], globals: any[], policyVersion: string, current?: () => { grants: any[], policyVersion: string } } }} s
    *   policy: the session's frozen grants (runner.js); profile: the identity's. Only that profile's servers exist for it.
    */
   function forSession(s) {
@@ -421,16 +421,19 @@ export function createGateway({
     let closed = false;
 
     /** Whether this session may start a sub-agent: its `session:delegate` spawn grant. */
-    const spawn = () => decide({ principal: { type: 'Identity', id: s.identity }, action: 'session.spawn', resource: { type: 'Session', id: DELEGATE_RESOURCE }, context: { session_id: s.id, attended: s.attended } },
+    const spawn = () => decideLive({ principal: { type: 'Identity', id: s.identity }, action: 'session.spawn', resource: { type: 'Session', id: DELEGATE_RESOURCE }, context: { session_id: s.id, attended: s.attended } },
       { ...s.policy, now: now() });
 
     /** Its `memory:<profile>` read or write grant: only an allow serves (memory.js). @param {'memory.read' | 'memory.write'} action */
-    const memoryAccess = (action) => decide({ principal: { type: 'Identity', id: s.identity }, action, resource: { type: 'Memory', id: profile }, context: { session_id: s.id, attended: s.attended } },
+    const memoryAccess = (action) => decideLive({ principal: { type: 'Identity', id: s.identity }, action, resource: { type: 'Memory', id: profile }, context: { session_id: s.id, attended: s.attended } },
       { ...s.policy, now: now() });
 
     /** @param {string} action @param {string} id */
-    const check = (action, id) => decide({ principal: { type: 'Identity', id: s.identity }, action, resource: { type: 'Tool', id }, context: { session_id: s.id, attended: s.attended } },
+    const check = (action, id) => decideLive({ principal: { type: 'Identity', id: s.identity }, action, resource: { type: 'Tool', id }, context: { session_id: s.id, attended: s.attended } },
       { ...s.policy, now: now() });
+
+    /** A decision's grant ids, and the table version when the table now decided (HOU-SEC-018), for the event. @param {import('./policy.js').Decision} d */
+    const basis = (d) => ({ policy_ids: d.determining_policies, ...(d.live_policy_version ? { live_policy_version: d.live_policy_version } : {}) });
 
     /** Pinned servers' tools this identity isn't denied. */
     function visibleTools() {
@@ -491,9 +494,9 @@ export function createGateway({
       // An ask shows every argument or isn't made: text past the card's limit would run unseen (HOU-SEC-003).
       const tooLong = shown.length > ARGS_SHOWN_MAX ? `arguments too long to review (${shown.length} characters; an approval card shows at most ${ARGS_SHOWN_MAX})` : '';
       const started = Date.now();
-      /** @param {'allow' | 'deny'} result @param {string} reason @param {object} [extra] */
+      /** @param {'allow' | 'deny'} result @param {string} reason @param {any} [extra] */
       const record = (result, reason, extra = {}) => event('mcp.tool_call', 'tool.call', s.identity, s.id, resource,
-        { result, policy_version: s.policy.policyVersion, policy_ids: extra.policy_ids ?? [], reasons: [reason] },
+        { result, policy_version: s.policy.policyVersion, ...(extra.live_policy_version ? { live_policy_version: extra.live_policy_version } : {}), policy_ids: extra.policy_ids ?? [], reasons: [reason] },
         { outcome: { status: extra.status ?? (result === 'allow' ? 'ok' : 'denied'), duration_ms: Date.now() - started, ...(extra.error_code ? { error_code: extra.error_code } : {}) } });
       /** @param {string} reason @param {object} [extra] */
       const refuse = (reason, extra) => {
@@ -504,37 +507,37 @@ export function createGateway({
       if (!isObject(args)) return refuse('arguments must be an object');
       if (server === BUILTIN && memory && (tool === 'remember' || tool === 'recall')) {
         const d = memoryAccess(tool === 'remember' ? 'memory.write' : 'memory.read');
-        if (d.decision !== 'allow') return refuse(`not granted: ${tool} needs an allow grant on memory:${profile} (${tool === 'remember' ? 'write' : 'read'}); ${d.reasons.join('; ')}`, { policy_ids: d.determining_policies });
+        if (d.decision !== 'allow') return refuse(`not granted: ${tool} needs an allow grant on memory:${profile} (${tool === 'remember' ? 'write' : 'read'}); ${d.reasons.join('; ')}`, { ...basis(d) });
         try {
           const out = tool === 'remember' ? memory.propose({ id: s.id, identity: s.identity, profile }, args) : memory.recall({ profile }, args);
-          record('allow', tool === 'remember' ? `proposed memory item ${/** @type {any} */ (out).id}, pending review` : `${/** @type {any} */ (out).items.length} approved items`, { policy_ids: d.determining_policies });
+          record('allow', tool === 'remember' ? `proposed memory item ${/** @type {any} */ (out).id}, pending review` : `${/** @type {any} */ (out).items.length} approved items`, { ...basis(d) });
           return { content: [{ type: 'text', text: vault.redact(JSON.stringify(out, null, 2)) }] };
         } catch (e) {
           if (!(e instanceof MemoryError)) throw e;
-          record('allow', 'allowed', { policy_ids: d.determining_policies, status: 'error', error_code: 'memory' });
+          record('allow', 'allowed', { ...basis(d), status: 'error', error_code: 'memory' });
           return { content: [{ type: 'text', text: e.message }], isError: true };
         }
       }
       if (server === BUILTIN && delegation) {
         const d = spawn();
-        if (d.decision === 'deny') return refuse(`not granted: starting a sub-agent needs a session:${DELEGATE_RESOURCE} spawn grant (${d.reasons.join('; ')})`, { policy_ids: d.determining_policies });
+        if (d.decision === 'deny') return refuse(`not granted: starting a sub-agent needs a session:${DELEGATE_RESOURCE} spawn grant (${d.reasons.join('; ')})`, { ...basis(d) });
         if (tool === 'delegate' && d.decision === 'ask') {
-          if (!approvals) return refuse('ask is deny without an approval inbox', { policy_ids: d.determining_policies });
-          if (tooLong) return refuse(tooLong, { policy_ids: d.determining_policies });
+          if (!approvals) return refuse('ask is deny without an approval inbox', { ...basis(d) });
+          if (tooLong) return refuse(tooLong, { ...basis(d) });
           const o = await approvals.ask({
             identity: s.identity, containment: containmentOf(s.identity), session_id: s.id, workspace: s.workspace.replaceAll('/', '\\'), action: 'session.spawn', resource: { ...resource, type: 'Session', id: DELEGATE_RESOURCE },
             policy_version: s.policy.policyVersion, policy_ids: d.determining_policies,
           });
-          if (o.result !== 'allow') return refuse(o.reason, { policy_ids: d.determining_policies });
+          if (o.result !== 'allow') return refuse(o.reason, { ...basis(d) });
         }
         try {
           const out = tool === 'delegate' ? await delegation.delegate(s, args) : tool === 'delegate_status' ? delegation.status(s, args) : null;
           if (!out) return refuse(`${BUILTIN} has no tool '${tool.slice(0, 80)}'`);
-          record('allow', tool === 'delegate' ? `started sub-agent ${/** @type {any} */ (out).identity}: ${/** @type {any} */ (out).granted.length} grants kept, ${/** @type {any} */ (out).dropped.length} dropped` : 'allowed', { policy_ids: d.determining_policies });
+          record('allow', tool === 'delegate' ? `started sub-agent ${/** @type {any} */ (out).identity}: ${/** @type {any} */ (out).granted.length} grants kept, ${/** @type {any} */ (out).dropped.length} dropped` : 'allowed', { ...basis(d) });
           return { content: [{ type: 'text', text: vault.redact(JSON.stringify(out, null, 2)) }] };
         } catch (e) {
           if (!(e instanceof DelegationError)) throw e;
-          record('allow', 'allowed', { policy_ids: d.determining_policies, status: 'error', error_code: 'delegation' });
+          record('allow', 'allowed', { ...basis(d), status: 'error', error_code: 'delegation' });
           return { content: [{ type: 'text', text: e.message }], isError: true };
         }
       }
@@ -546,22 +549,22 @@ export function createGateway({
       if (!JSON.parse(reg.tools ?? '[]').some((/** @type {any} */ t) => t?.name === tool)) return refuse(`${server} has no pinned tool '${tool.slice(0, 80)}'`);
 
       const d = check('tool.call', `${server}/${tool}`);
-      if (d.decision === 'deny') return refuse(`not granted (${d.reasons.join('; ')})`, { policy_ids: d.determining_policies });
+      if (d.decision === 'deny') return refuse(`not granted (${d.reasons.join('; ')})`, { ...basis(d) });
       if (d.decision === 'ask') {
-        if (!approvals) return refuse('ask is deny without an approval inbox', { policy_ids: d.determining_policies });
-        if (tooLong) return refuse(tooLong, { policy_ids: d.determining_policies });
+        if (!approvals) return refuse('ask is deny without an approval inbox', { ...basis(d) });
+        if (tooLong) return refuse(tooLong, { ...basis(d) });
         // The operator answers this request only: nothing the agent sends later can reuse the answer, except an "allow for this session".
         const o = await approvals.ask({
           identity: s.identity, containment: containmentOf(s.identity), session_id: s.id, workspace: s.workspace.replaceAll('/', '\\'), action: 'tool.call', resource,
           policy_version: s.policy.policyVersion, policy_ids: d.determining_policies,
         });
-        if (o.result !== 'allow') return refuse(o.reason, { policy_ids: d.determining_policies });
+        if (o.result !== 'allow') return refuse(o.reason, { ...basis(d) });
       }
-      if (signal.aborted) return refuse('the agent went away before the call', { policy_ids: d.determining_policies });
+      if (signal.aborted) return refuse('the agent went away before the call', { ...basis(d) });
 
       let inst;
       try { inst = await instance(server); } catch (e) {
-        return refuse(/** @type {Error} */ (e).message, { policy_ids: d.determining_policies, error_code: e instanceof GatewayError ? e.code : 'start_failed' });
+        return refuse(/** @type {Error} */ (e).message, { ...basis(d), error_code: e instanceof GatewayError ? e.code : 'start_failed' });
       }
       try {
         const out = await inst.client.request('tools/call', { name: tool, arguments: args }, { signal });
@@ -575,7 +578,7 @@ export function createGateway({
         // A failed upstream is dropped, so the next call starts it again from its registration: an http
         // server that moved (Houston restarted) is found at its new address with its current secret (HOU-AIMCP-007).
         if (e instanceof UpstreamError && running.get(server)) { running.delete(server); inst.close().catch(() => {}); }
-        record('allow', 'allowed', { policy_ids: d.determining_policies, status: 'error', error_code: e instanceof UpstreamError ? 'upstream' : 'internal' });
+        record('allow', 'allowed', { ...basis(d), status: 'error', error_code: e instanceof UpstreamError ? 'upstream' : 'internal' });
         return { content: [{ type: 'text', text: `The MCP server '${server}' failed: ${vault.redact(why)}` }], isError: true };
       }
     }

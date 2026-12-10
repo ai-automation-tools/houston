@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { CoreLockedError, migrate, openDb } from '../../core/db.js';
 import { MIGRATIONS } from '../../core/migrations.js';
 import { callControl } from '../../core/control.js';
-import { dataDir, sessionTemp, start } from '../../core/main.js';
+import { coreRoots, dataDir, sessionTemp, start } from '../../core/main.js';
 
 const MAIN = fileURLToPath(new URL('../../core/main.js', import.meta.url));
 const NOW = '2026-01-01T00:00:00Z';
@@ -218,4 +218,15 @@ test('the entry point exits 2 while another process holds the lock, and a killed
     first.once('exit', () => { clearTimeout(timer); resolve(undefined); });
   });
   start(dir).close();
+});
+
+test('coreRoots: the folders the Core restricts at start, its ProgramData parent only when the default is used (HOU-SEC-007)', () => {
+  const data = path.join('L', 'houston-core');
+  assert.deepEqual(coreRoots(data, { ProgramData: 'P' }).map((d) => path.relative('.', d)), [
+    path.join('P', 'houston-core'), path.join('P', 'houston-core', 'sessions'), path.join('P', 'houston-core', 'quarantine'), path.join('L', 'houston-skills'), path.join('L', 'houston-profiles'),
+  ].map((d) => path.relative('.', path.resolve(d))));
+  const mine = path.resolve('D:/temp/hs');
+  const set = coreRoots(data, { HOUSTON_SESSION_TEMP: mine, ProgramData: 'P' });
+  assert.equal(set[0], mine, 'not the parent of a folder you chose');
+  assert.equal(set[1], path.join(path.dirname(mine), 'quarantine'));
 });
