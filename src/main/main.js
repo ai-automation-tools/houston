@@ -16,7 +16,7 @@ import { cronsole } from './cronsole.js';
 import { mcpLog, startMcp } from './mcp.js';
 import { store } from './store.js';
 import { activeProfile, setNextProfile } from './profile.js';
-import { browsePartition } from '../shared/profiles.js';
+import { browsePartition, switchWarning } from '../shared/profiles.js';
 import { Tabs } from './tabs.js';
 import { setupDownloads, showDownload } from './downloads.js';
 import { Terminals, ptyDrainMs } from './terminal.js';
@@ -661,7 +661,15 @@ async function createWindow() {
     const want = String(id);
     if (want === activeProfile()) return false;
     const known = await core.call('profile.list').catch(() => []);
-    if (!known.some((/** @type {any} */ p) => p.id === want)) throw new Error(`The Core has no profile ${want}. Make one with npm run ctl -- profile.create.`);
+    const target = known.find((/** @type {any} */ p) => p.id === want);
+    if (!target) throw new Error(`The Core has no profile ${want}. Make one with npm run ctl -- profile.create.`);
+    // What would close is said first, Cancel the default (HOU-UX-012). A smoke run records it and goes on.
+    const warn = switchWarning({ name: target.displayName ?? want, terminals: terminals.sessions.size, devServers: [...devs.servers.values()].filter((d) => d.child).length });
+    if (warn) {
+      const go = process.env.ACC_SMOKE_DIR ? (smokeDialogs.push(warn.message), true)
+        : (await dialog.showMessageBox(/** @type {any} */ (win), { type: 'question', ...warn, buttons: ['Cancel', 'Switch and restart'], defaultId: 0, cancelId: 0, noLink: true })).response === 1;
+      if (!go) return false;
+    }
     setNextProfile(want);
     app.relaunch();
     app.quit();

@@ -20,7 +20,7 @@ import { createPrefs } from './prefs.js';
 import { createHome } from './home.js';
 import { HEALTH_URL } from './shared/health.js';
 import { DOCS_URL, DOC_TOPICS, docsUrl, panelTopic } from './shared/helpdocs.js';
-import { profileRows } from './shared/profiles.js';
+import { QUARANTINE_NOTE, profileRows } from './shared/profiles.js';
 import { splitterKey } from './shared/splitter.js';
 
 /** @type {any} */
@@ -897,7 +897,7 @@ function renderSpaceMenu(prof) {
     ph.append(mk('span', '', 'Profiles'));
     parts.push(mk('div', 'sm-sep'), ph, ...profs.map((p) => menuRow({
       dot: p.active ? 'ok' : '', name: p.name,
-      sub: [p.quarantine ? '🧪 quarantine' : '', p.active ? 'this window' : 'restarts Houston'].filter(Boolean).join(' · '),
+      sub: [p.quarantine ? `🧪 ${QUARANTINE_NOTE}` : '', p.active ? 'this window' : 'restarts Houston'].filter(Boolean).join(' · '),
       right: p.active ? mk('span', 'sm-pill', 'current') : null,
       onPick: p.active ? null : () => api.profile.switch(p.id),
     })));

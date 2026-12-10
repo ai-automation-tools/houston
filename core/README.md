@@ -603,7 +603,7 @@ For trying an MCP server you don't trust yet (H5): `profile.create id=try displa
 - a file grant outside the work folder (a deny anywhere is fine), and a net grant with a wildcard: hosts are granted one at a time;
 - a broad-access identity, and any standing grant: nothing in it runs unconfined or unattended.
 
-Put the server's files in the work folder, grant its identity read there (and write on a subfolder if it needs one), and an agent in the profile can try its tools while the server can reach only that folder, its own home, and the hosts you grant one by one. The window marks such a profile 🧪 in the 🧭 menu.
+Put the server's files in the work folder, grant its identity read there (and write on a subfolder if it needs one), and an agent in the profile can try its tools while the server can reach only that folder, its own home, and the hosts you grant one by one. The window marks such a profile 🧪 in the 🧭 menu with these rules in a line ("Trial profile: no secrets, one host per network grant, servers run in their own container"). Switching to any profile asks first when terminals or dev servers would close; agent sessions carry on in the Core.
 
 Checked on 2026-11-13 by [`spikes/h5-quarantine.mjs`](../spikes/h5-quarantine.mjs): every one of those six was refused; a hostile server whose tool reads another profile's workspace, writes outside its folder, connects to pastebin and looks for credentials got EPERM, EPERM, no address and none, while its write inside its folder worked; and the agent calling it couldn't read the other workspace either.
 
