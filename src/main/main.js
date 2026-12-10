@@ -28,7 +28,8 @@ import { serveDocs, invalidateDocsIndex } from './docs.js';
 import { diffPage as gitDiff, status as gitStatus } from './git.js';
 import { DevServers } from './devservers.js';
 import { fileListing, isLocalFileUrl, toUrl } from '../shared/url.js';
-import { chromeUserAgent, cleanSavedTabs, savedActiveIndex } from '../shared/session.js';
+import { chromeUserAgent } from '../shared/session.js';
+import { createWorkspaces } from './workspace.js';
 import { allTools } from '../shared/tools.js';
 import { conptyInfo } from '../shared/shells.js';
 import { elementLine, pageHost } from '../shared/pageactions.js';
@@ -44,7 +45,6 @@ import { COLLECTION_PREFIX, isBrowserSource } from '../shared/bookmarks.js';
 import { bookmarkOp, bookmarks } from './bookmarks.js';
 import { isPermissionAllowed } from '../shared/permissions.js';
 import { mergeNews, parseNews } from '../shared/news.js';
-import { addWorkspace, drivePath, removeWorkspace, saveWorkspace, workspaceSummary } from '../shared/workspaces.js';
 import { chatRow, coreRow, cronsoleRow, hubRow, mcpRow, shellRows } from '../shared/connections.js';
 import { core } from './core.js';
 import { coreSettings, createAgents, identitiesPage, integrations, transcriptPage } from './agents.js';
@@ -577,8 +577,8 @@ async function createWindow() {
       quickLinks: settings.quickLinks.length, newsSources: settings.newsSources.length, feedIndex: settings.feedIndex, bookmarkSource: layout.bookmarkSource,
       adBlock: layout.adBlock, closeToTray: layout.closeToTray,
       chat: conversation.info(), cronsole: cron.info(), mcpUrl: mcp?.url ?? '',
-      workspaces: spaces.list.length,
-      workspace: { name: ws.name, folder: ws.folder ?? '', tabs: tabs.list().length, terminals: terminals.listSessions().filter((t) => t.ws === spaces.active).length },
+      workspaces: workspaces.count,
+      workspace: { name: ws.name, folder: ws.folder ?? '', tabs: tabs.list().length, terminals: terminals.listSessions().filter((t) => t.ws === workspaces.active).length },
       core: await coreSettings(),
       profile: await profileInfo(),
     };
@@ -605,61 +605,14 @@ async function createWindow() {
   };
   terminals.onExit = (id, code) => runEnded(runs.end(id, code, terminals.read(id)?.raw ?? undefined));
 
-  // Workspaces (workspaces.json): switching swaps the tabs and the conversation, and shows
-  // that workspace's terminals. Terminals keep running while hidden; a workspace's saved
-  // folders open as fresh shells, so a switch never re-runs a command.
-  let spaces = store.workspaces();
-  /** Workspaces shown this run: their saved terminal folders follow the live ones. */
-  const visited = new Set([spaces.active]);
-  const current = () => spaces.list.find((w) => w.id === spaces.active) ?? spaces.list[0];
-  // The smoke run neither restores nor saves, so it can't disturb the real profile.
-  const persistSpaces = () => { if (!process.env.ACC_SMOKE_DIR) store.saveWorkspaces(spaces); };
-  persistSpaces();
-  /** The workspace whose saved tabs Home stood in for at start (Start and new tab: Home). */
-  let unopened = '';
-  /** Fold the open tabs and this run's terminal folders into the saved state. */
-  const snapshot = () => {
-    const { urls, active } = tabs.snapshot();
-    const kept = cleanSavedTabs(urls);
-    // Left on Home, the workspace keeps the tabs it never reopened, as every other one does.
-    // ponytail: a tab opened and closed again between snapshots still counts as never opened.
-    if (kept.length) unopened = '';
-    const keep = spaces.active === unopened;
-    // Dropped entries (blank pages) shift the index; point it at the same URL if kept.
-    if (!keep) spaces = saveWorkspace(spaces, spaces.active, { tabs: kept, activeTab: active >= 0 ? kept.indexOf(urls[active]) : -1 });
-    for (const id of visited) spaces = saveWorkspace(spaces, id, { terminals: terminals.folders(id) });
-  };
-  /** @param {import('../shared/workspaces.js').Workspace} w */
-  const openTabs = (w) => {
-    // acc://start/ was the start page until Home replaced it (2026-12-03): a saved one isn't reopened.
-    const created = w.tabs.filter((url) => !/^acc:\/\/start\//i.test(url)).map((url) => tabs.create(url, { activate: false }));
-    const i = savedActiveIndex(w.activeTab, created.length);
-    if (i >= 0) tabs.activate(created[i].id);
-  };
-  /** What the shell gets: the list, and the active one's folder and terminal folders. */
-  const workspaceInfo = () => {
-    const w = current();
-    return { ...workspaceSummary(spaces), folder: w.folder, terminals: w.terminals, live: terminals.folders(w.id).length > 0 };
-  };
-  /** @param {string} id */
-  const switchTo = (id) => {
-    if (id === spaces.active) return workspaceInfo();
-    if (!spaces.list.some((w) => w.id === id)) throw new Error(`No workspace ${id}`);
-    if (conversation.busy) throw new Error('Wait for the chat to answer, or press Stop, before switching.');
-    snapshot();
-    unopened = '';
-    spaces = { ...spaces, active: id };
-    visited.add(id);
-    persistSpaces();
-    tabs.closeAll();
-    openTabs(current());
-    convs = store.conversations(id);
-    conversation.reload();
-    const out = workspaceInfo();
-    send('workspace:changed', out);
-    return out;
-  };
-  handle('workspace:info', () => workspaceInfo());
+  const workspaces = createWorkspaces({
+    store, tabs, terminals, send,
+    chatBusy: () => conversation.busy,
+    onSwitched: (id) => { convs = store.conversations(id); conversation.reload(); },
+    persist: !process.env.ACC_SMOKE_DIR,
+  });
+  const current = () => workspaces.current();
+  handle('workspace:info', () => workspaces.info());
   handle('profile:info', () => profileInfo());
   // Switching relaunches: every file, the browser partition and every Core query start over in the new profile.
   handle('profile:switch', async (id) => {
@@ -680,16 +633,8 @@ async function createWindow() {
     app.quit();
     return true;
   });
-  handle('workspace:switch', (id) => switchTo(String(id)));
-  handle('workspace:add', (input) => {
-    const { folder, name, hubId } = input && typeof input === 'object' ? input : {};
-    const dir = drivePath(folder);
-    if (!dir || !fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`Not a folder: ${folder}`);
-    const added = addWorkspace(spaces, { folder: dir, name, hubId });
-    spaces = added.state;
-    persistSpaces();
-    return switchTo(added.id);
-  });
+  handle('workspace:switch', (id) => workspaces.switchTo(String(id)));
+  handle('workspace:add', (input) => workspaces.add(input));
   // Add a workspace (Home, the 🧭 menu): Windows' own folder dialog, opened in the sidebar's first
   // folder. Only the folder the user picks comes back; workspace:add checks it again.
   handle('workspace:pick', async () => {
@@ -697,17 +642,7 @@ async function createWindow() {
     const r = await dialog.showOpenDialog(/** @type {any} */ (win), { title: 'Open a folder as a workspace', properties: ['openDirectory'], ...(start ? { defaultPath: start } : {}) });
     return r.canceled ? null : r.filePaths[0] ?? null;
   });
-  handle('workspace:remove', (id) => {
-    const target = String(id);
-    if (target === spaces.active) switchTo(spaces.list[0].id);
-    spaces = removeWorkspace(spaces, target);
-    visited.delete(target);
-    store.removeChats(target);
-    persistSpaces();
-    const out = workspaceInfo();
-    send('workspace:changed', out);
-    return out;
-  });
+  handle('workspace:remove', (id) => workspaces.remove(String(id)));
 
   /** @param {string} id @param {'code' | 'reveal' | 'default'} how @param {string} label */
   const openInHub = async (id, how, label) => {
@@ -793,7 +728,7 @@ async function createWindow() {
       await before;
       let t;
       try {
-        t = terminals.create({ cwd: dir, ws: spaces.active, run: command });
+        t = terminals.create({ cwd: dir, ws: workspaces.active, run: command });
       } catch (err) {
         workEnded(w.id, 'failed', err);
         throw err;
@@ -868,29 +803,29 @@ async function createWindow() {
   // The chat panel: Claude with this app's MCP server as its tools. Each workspace has
   // its own conversations (shared/conversations.js); `convs.active` is the open one,
   // null for a new one until its first message.
-  convs = store.conversations(spaces.active);
+  convs = store.conversations(workspaces.active);
   const conversation = chat({
     mcp: () => mcp,
     send,
-    load: () => store.chat(spaces.active, convs.active),
+    load: () => store.chat(workspaces.active, convs.active),
     save: (m) => {
       if (!m.length) return;
       convs = touchConversation(convs, m, Date.now());
-      store.saveChat(spaces.active, /** @type {string} */ (convs.active), m);
-      store.saveConversations(spaces.active, convs);
+      store.saveChat(workspaces.active, /** @type {string} */ (convs.active), m);
+      store.saveConversations(workspaces.active, convs);
     },
   });
   /** The Chat tab's list, every word of `query` matched against names and text. @param {unknown} query */
   const conversationList = (query) => {
     const q = typeof query === 'string' ? query.slice(0, 200) : '';
-    const items = convs.list.map((e) => ({ ...e, text: q.trim() ? conversationText(store.chat(spaces.active, e.id)) : '' }));
+    const items = convs.list.map((e) => ({ ...e, text: q.trim() ? conversationText(store.chat(workspaces.active, e.id)) : '' }));
     return { active: convs.active, name: convs.list.find((e) => e.id === convs.active)?.name ?? '', list: searchConversations(items, q) };
   };
   /** Change which conversation is open, then load it; never while Claude is answering. @param {(ix: typeof convs) => typeof convs} change */
   const switchConversation = (change) => {
     if (conversation.busy) throw new Error('Wait for the answer to the last message, or press Stop.');
     convs = change(convs);
-    store.saveConversations(spaces.active, convs);
+    store.saveConversations(workspaces.active, convs);
     conversation.reload();
     return conversationList('');
   };
@@ -905,13 +840,13 @@ async function createWindow() {
     return { ...ix, active: /** @type {string} */ (id) };
   }));
   handle('chat:rename', (id, name) => {
-    convs = renameConversation(convs, id, name, isConversationId(id) ? titleFrom(store.chat(spaces.active, String(id))) : '');
-    store.saveConversations(spaces.active, convs);
+    convs = renameConversation(convs, id, name, isConversationId(id) ? titleFrom(store.chat(workspaces.active, String(id))) : '');
+    store.saveConversations(workspaces.active, convs);
     return conversationList('');
   });
   handle('chat:delete', (id) => {
     const out = switchConversation((ix) => removeConversation(ix, id));
-    store.deleteChat(spaces.active, String(id));
+    store.deleteChat(workspaces.active, String(id));
     return out;
   });
 
@@ -1085,8 +1020,7 @@ async function createWindow() {
     if (restored) return 0;
     restored = true;
     // Settings › Start and new tab: Home instead of the last session's tabs.
-    if (store.layout().startTab === 'start') { unopened = spaces.active; return 0; }
-    openTabs(current());
+    workspaces.restore(store.layout().startTab === 'start');
     return tabs.list().length;
   });
   handle('tabs:openExternal', (url) => {
@@ -1101,7 +1035,7 @@ async function createWindow() {
     // No folder named (a workspace without one): Settings › Terminal › Terminals open in.
     const cwd = opts?.cwd || terminalStart(store.layout().terminalFolder, await sidebarFolders(), os.homedir());
     // Each field by name: a `run` from the renderer would start a managed run with no confirm (HOU-SEC-009).
-    const t = terminals.create({ cwd, cols: opts?.cols, rows: opts?.rows, auto: !opts?.cwd, shell: opts?.shell ?? store.layout().defaultShell, ws: spaces.active });
+    const t = terminals.create({ cwd, cols: opts?.cols, rows: opts?.rows, auto: !opts?.cwd, shell: opts?.shell ?? store.layout().defaultShell, ws: workspaces.active });
     send('recent:changed', store.addRecent({ type: 'terminal', target: t.cwd, label: t.cwd }));
     return t;
   });
@@ -1115,7 +1049,7 @@ async function createWindow() {
   });
 
   // The Agents tab: the renderer names an identity or a session; the Core decides (agents.js).
-  const agents = createAgents({ terminals, send, workspace: () => ({ id: spaces.active, folder: current().folder }) });
+  const agents = createAgents({ terminals, send, workspace: () => ({ id: workspaces.active, folder: current().folder }) });
   handle('agents:info', () => agents.info());
   handle('agents:start', (identity) => agents.start(identity));
   handle('agents:open', (session) => agents.open(session));
@@ -1176,8 +1110,7 @@ async function createWindow() {
   handle('ext:list', () => listExtensions(browseSession));
 
   win.on('close', (e) => {
-    snapshot();
-    persistSpaces();
+    workspaces.saveNow();
     // Hidden, not closed: terminals, dev servers and the MCP server keep running.
     if (!quitting && tray && store.layout().closeToTray) {
       e.preventDefault();
