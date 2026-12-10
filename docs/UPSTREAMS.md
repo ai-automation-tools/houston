@@ -16,6 +16,9 @@ assumes about each, and where to check whether that assumption still holds. The 
 **Houston Harness Upstream Check** routine (job `houston-upstream`) (`upstream/auto-*` PRs) works from this file. Keep it
 current by hand too: a new outbound call or a new runtime dependency is a new row.
 
+What a backend or MCP server must do to be supported at all is the [interop contract](INTEROP.md); this page tracks
+whether each one still does.
+
 **Last checked** is filled in by the routine, and only with a date it actually read the source.
 `—` means never checked.
 

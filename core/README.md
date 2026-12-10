@@ -345,7 +345,7 @@ Closing the terminal prints `Error: AttachConsole failed` from node-pty's consol
 
 ## 🤖 Backends
 
-An agent is someone else's CLI ([ADR-004](../docs/decisions/adr-004-core-companion-process.md)). [`backends.js`](backends.js) holds one manifest per CLI, and an identity created with `backend` set to one of them runs it:
+An agent is someone else's CLI ([ADR-004](../docs/decisions/adr-004-core-companion-process.md)). What a CLI must do to be one is the [interop contract](../docs/INTEROP.md). [`backends.js`](backends.js) holds one manifest per CLI, and an identity created with `backend` set to one of them runs it:
 
 ```powershell
 npm run ctl -- identity.create id=local:dev-claude kind=ai-agent displayName="Dev Claude" backend=claude-code
