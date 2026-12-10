@@ -23,7 +23,8 @@
     "smoke": "node scripts/smoke.js",
     "demo": "node scripts/demo.js",
     "scan:secrets": "gitleaks git --no-banner --redact .",
-    "spike:extensions": "node scripts/smoke.js https://www.bestbuy.com --install hdokiejnpimakedhajhdlcegeplioahd,chhjbpecpncaggjpdakmflnfcopglcmi"
+    "spike:extensions": "node scripts/smoke.js https://www.bestbuy.com --install hdokiejnpimakedhajhdlcegeplioahd,chhjbpecpncaggjpdakmflnfcopglcmi",
+    "dist": "node scripts/dist.mjs"
   },
   "dependencies": {
     "@ghostery/adblocker-electron": "^2.20.3",
@@ -45,5 +46,33 @@
   "allowScripts": {
     "node-pty@1.1.0": true,
     "koffi": false
+  },
+  "build": {
+    "appId": "dev.ai-automation-tools.houston",
+    "productName": "Houston",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "asar": false,
+    "npmRebuild": false,
+    "files": [
+      "package.json",
+      "LICENSE",
+      "src/**/*",
+      "!src/demo/**",
+      "core/**/*",
+      "scripts/Register-HoustonCore.ps1",
+      "scripts/mcp-stdio.js"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "include": "build/installer.nsh",
+      "artifactName": "Houston-Setup-${version}.${ext}"
+    }
   }
 }

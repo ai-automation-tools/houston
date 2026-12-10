@@ -5,14 +5,14 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/status-proposed-F59E0B?style=for-the-badge" alt="Status: proposed">
+  <img src="https://img.shields.io/badge/status-accepted-22C55E?style=for-the-badge" alt="Status: accepted">
   <img src="https://img.shields.io/badge/door-one--way_once_an_installer_ships-F59E0B?style=for-the-badge" alt="One-way once an installer ships">
   <a href="README.md"><img src="https://img.shields.io/badge/↩-decisions-6B7280?style=for-the-badge" alt="Back to decisions"></a>
 </p>
 
 ---
 
-**Date:** 2026-12-10 · **Decided by:** pending, the owner · **Serves:** the installer and signed-update items in the [roadmap](../ROADMAP.md) · **Audit:** 2026-12-09, HOU-RELEASE-004
+**Date:** 2026-12-10 · **Decided by:** the owner, 2026-12-10 (build it unsigned until there is a certificate) · **Serves:** the installer and signed-update items in the [roadmap](../ROADMAP.md) · **Audit:** 2026-12-09, HOU-RELEASE-004
 
 ## Context
 
@@ -42,7 +42,7 @@ Facts checked on 2026-12-10, on this machine:
 
 C is ruled out: an installer that needs a separate Node install isn't an installer.
 
-## Recommendation (to be accepted or replaced)
+## Decision
 
 **A, with per-version install folders and a stop-then-swap update:**
 
@@ -56,9 +56,17 @@ What A costs: the Core can't use a Node feature until Electron ships it, and an 
 
 **Revisit if** Electron's Node falls behind a feature the Core needs, or if users report updates that wait too long because a session is always running. B is then the way out: the Core's code is already plain ES modules with no build step, so moving it to a separate runtime folder is a packaging change, not a code change.
 
+## As built (2026-12-10)
+
+- **One install folder, not one per version.** The installer stops the Core before it copies anything, and refuses while a session runs, so files are never replaced under a running Core and a second folder buys nothing. It installs per user, with no admin, to `%LOCALAPPDATA%\Programs\ai-command-center` (the package name, kept with the data folders until DEVEX-002's rename).
+- **The logon task** runs `conhost --headless cmd /c "set ELECTRON_RUN_AS_NODE=1&& Houston.exe core\main.js --exit-with-parent"`. A task can't set an environment variable, so `cmd` does, and because `cmd` outlives a killed conhost, the Core watches `cmd`'s parent (conhost) instead (`core/main.js`, `processInfo`). Checked: ending the task stops the Core with `core.stop` "its parent process ended".
+- **The installer** is electron-builder's one-click NSIS (`npm run dist`, `scripts/dist.mjs`), with `build/installer.nsh` calling `Register-HoustonCore.ps1`: `-StopForUpdate` before an update (exit 2 and a message while a session runs; a Core it can't ask is treated as busy), `-StartNow` after install, `-Unregister` and an offer to delete the data on uninstall. electron-builder is pinned in `dist.mjs` and fetched by `npx`, not kept in the lockfile: it never ships, and its dependency tree would fail `npm audit` for code no user runs.
+- **`asar` is off and native modules aren't rebuilt.** The Core reads its own files and loads `koffi` and `node-pty` from disk on Electron's Node; both ship prebuilt binaries for it.
+- **Not yet:** a code-signing certificate (the owner's), an app icon, and an install and uninstall on a clean machine (the uninstaller's *delete data* answer is untested here, because on the build machine it would delete real data).
+
 ## Consequences
 
-- The packager PR (electron-builder, roadmap) follows this ADR, and can't start before the owner accepts it.
+- The packager PR (electron-builder, roadmap) follows this ADR, accepted 2026-12-10.
 - `Register-HoustonCore.ps1` keeps its checkout mode for development and gains an installed mode.
 - The Core already records the Node version it runs on in its `core.start` event and log line (HOU-RELEASE-004), so a mismatch shows up in the audit log and the diagnostics bundle.
 
