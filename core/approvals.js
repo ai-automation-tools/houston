@@ -3,7 +3,8 @@
 // back an answer, so nothing an agent does can answer for the operator.
 //
 // Answers: `once` allows this one request; `session` allows it and every identical request
-// (same action and resource) for the rest of the session; `deny` refuses it. No answer by the
+// (same action and resource, and for a tool call the same arguments, by their hash) for the
+// rest of the session; `deny` refuses it. No answer by the
 // expiry is a deny. A session that ends denies whatever it still had waiting.
 //
 // Each ask is an `approval.requested` audit event and each outcome an `approval.decided`.
@@ -14,6 +15,8 @@ export const OPERATOR = 'local:operator';
 export const ANSWERS = ['once', 'session', 'deny'];
 /** How long a card waits before it denies. ponytail: one value for every ask; per-action timeouts if the gateway needs them. */
 export const TIMEOUT_MS = 120_000;
+/** The most argument text a card shows. A call whose arguments are longer is denied, never asked: the operator can't approve what the card can't show (HOU-SEC-003). */
+export const ARGS_SHOWN_MAX = 4000;
 
 export class ApprovalError extends Error {
   /** @param {string} code @param {string} message */
@@ -30,7 +33,7 @@ export class ApprovalError extends Error {
  * @property {string} session_id
  * @property {string} workspace
  * @property {string} action  e.g. net.connect
- * @property {{ type: string, id: string }} resource
+ * @property {{ type: string, id: string, args_preview?: string, args_hash?: string }} resource
  * @property {string} policy_version
  * @property {string[]} [policy_ids]  the grants that said ask
  *
@@ -45,7 +48,8 @@ export function createApprovals({ audit, now = () => new Date(), timeoutMs = TIM
   const pending = new Map();
   /** Requests allowed for the rest of a session: session id -> action + resource keys. @type {Map<string, Set<string>>} */
   const allowed = new Map();
-  const key = (/** @type {Ask} */ a) => `${a.action} ${a.resource.type}:${a.resource.id}`;
+  // A tool call's key carries its arguments' hash, so "allow for this session" never covers different arguments.
+  const key = (/** @type {Ask} */ a) => `${a.action} ${a.resource.type}:${a.resource.id}${a.resource.args_hash ? ` ${a.resource.args_hash}` : ''}`;
 
   /** @param {Ask & { id: string }} a @param {Outcome} o @param {string} answer */
   const record = (a, o, answer) => audit.append({

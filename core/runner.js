@@ -39,6 +39,8 @@ const win = (p) => p.replaceAll('/', '\\');
  * @param {string} sessionId
  */
 export const containerName = (sessionId) => sessionId.replaceAll('-', '');
+/** How long Stop All waits on one session's terminal before it ends the container's broker (SEC-10 wants all of it under 5 s). */
+export const STOP_DEADLINE_MS = 3000;
 
 /**
  * @typedef {import('./policy.js').Grant} Grant
@@ -136,10 +138,27 @@ export const MAX_DEPTH = 2;
 /** The containment rung this runner starts sessions on, and the only one: no fallback rung (ADR-004, amended 2026-11-22). */
 export const CONTAINMENT = 'container';
 
+/**
+ * Can this machine run a container? The SDK's probe asks Windows without making one, so the
+ * Core can say so at status time instead of at the first session.start (HOU-DOCS-007).
+ * @param {() => Promise<{ probe: () => { tier?: string, error?: string } }>} [load]
+ * @returns {Promise<{ ok: true, tier: string } | { ok: false, error: string }>}
+ */
+export async function containmentCheck(load = () => import('@microsoft/mxc-sdk/v1')) {
+  if (process.platform !== 'win32') return { ok: false, error: 'Windows only' };
+  try {
+    const out = (await load()).probe();
+    return out.tier ? { ok: true, tier: out.tier } : { ok: false, error: out.error ?? 'no container tier on this machine' };
+  } catch (e) {
+    return { ok: false, error: /** @type {Error} */ (e).message };
+  }
+}
+
 /** @param {RunnerOptions} opts */
 export function createRunner({
   db, audit, coreDir, tempRoot, agentsRoot, home = os.homedir(), sdk, now = () => new Date(), isFile, approvals, gateway, skills, hostPty = spawnHostPty,
   where = { home, appData: process.env.APPDATA ?? path.win32.join(home, 'AppData', 'Roaming'), PATH: process.env.PATH ?? '' },
+  brokers = listBrokers, kill = (/** @type {number} */ pid) => process.kill(pid), stopDeadlineMs = STOP_DEADLINE_MS,
 }) {
   const globals = globalDenies({ home, coreDir });
   /** @type {Map<string, Session>} */
@@ -268,7 +287,7 @@ export function createRunner({
           onEvent: (e) => audit.append({
             type: 'egress.connect', action: 'net.connect', identity: { subject: identity, containment: who.containment }, session_id: id,
             resource: { type: 'Host', id: `127.0.0.1:${runtime.port}` },
-            decision: { result: e.status === 401 ? 'deny' : 'allow', policy_version: version, policy_ids: [], reasons: [e.reason] },
+            decision: { result: e.status === 401 || e.status === 403 ? 'deny' : 'allow', policy_version: version, policy_ids: [], reasons: [e.reason] },
             egress: { scheme: 'relay', method: e.method, path: e.path, status: e.status, runtime: runtime.id },
           }),
         }) : null;
@@ -451,7 +470,28 @@ export function createRunner({
     /** @param {string} id */
     get: (id) => live.get(id),
     list: () => [...live.values()].map(({ id, identity, workspace, startedAt, standingGrant, parent }) => ({ id, identity, workspace, startedAt, standingGrant, parent, containment: containmentOf(identity) })),
-    stopAll: () => Promise.all([...live.values()].map((s) => s.stop())),
+    /**
+     * Stop every session. One whose terminal hasn't ended within stopDeadlineMs has its container's
+     * broker ended by name, so a hung wait() can't hold Stop All (HOU-SEC-005).
+     * @returns {Promise<{ reason: string }[]>}
+     */
+    async stopAll() {
+      const all = [...live.values()];
+      const within = (/** @type {Session} */ s) => new Promise((resolve) => {
+        const t = setTimeout(() => resolve(null), stopDeadlineMs);
+        s.stop().then((r) => { clearTimeout(t); resolve(r); }, (e) => { clearTimeout(t); resolve({ reason: `stop failed: ${e.message}` }); });
+      });
+      const ends = /** @type {({ reason: string } | null)[]} */ (await Promise.all(all.map(within)));
+      const late = new Set(all.filter((_, i) => !ends[i]).map((s) => containerName(s.id)));
+      let why = 'its terminal did not end in time';
+      if (late.size) {
+        try {
+          for (const b of brokers()) if (b.containerId && late.has(b.containerId)) kill(b.pid);
+          why += '; ended its container';
+        } catch (e) { why += `; ending its container failed: ${/** @type {Error} */ (e).message}`; }
+      }
+      return ends.map((r) => r ?? { reason: why });
+    },
     /** The backend manifests, and whether each program is installed on this machine. */
     backends: () => listBackends(where, isFile),
   };

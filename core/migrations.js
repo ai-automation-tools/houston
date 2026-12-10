@@ -236,4 +236,11 @@ export const MIGRATIONS = [
   `
   ALTER TABLE profiles ADD COLUMN preset TEXT CHECK (preset IS NULL OR preset IN ('quarantine'));
   `,
+
+  // v14 (audit 2026-12-09, HOU-AIMCP-002): the tool list the operator pinned, kept when a changed
+  // list replaces tools, so a review can show what changed. A server pinned now has the two equal.
+  `
+  ALTER TABLE mcp_servers ADD COLUMN pinned_tools TEXT;
+  UPDATE mcp_servers SET pinned_tools = tools WHERE pinned_hash IS NOT NULL AND pinned_hash = tools_hash;
+  `,
 ];

@@ -33,6 +33,26 @@ export const PANE_ROWS = new Set(['Close to tray', 'Ad blocking', 'Project Hub',
 /** @typedef {{ termRightClick: typeof TERM_RIGHT_CLICKS[number], termCopyOnSelect: boolean, termConfirmPaste: boolean, termFontSize: number, termCursor: typeof TERM_CURSORS[number], termCursorBlink: boolean, termScrollback: number }} TermPrefs */
 /** @typedef {{ theme: typeof THEMES[number], startTab: typeof START_TABS[number], startTerminal: boolean, defaultShell: string, tabLabels: typeof TAB_LABELS[number], menuBar: typeof MENU_BARS[number], terminalFolder: string, dotsFirst: boolean, browserBookmarks: boolean, homeSections: string[] } & TermPrefs} LayoutPrefs */
 
+/** The layout keys the renderer may save on its own: pane sizes, what's open, the Bookmarks source. Anything else goes through prefChange() (HOU-SEC-009). */
+const LAYOUT_SIZES = ['sidebarWidth', 'terminalHeight', 'chatWidth'];
+const LAYOUT_FLAGS = ['chatOpen', 'terminalOpen'];
+
+/**
+ * What layout:save keeps of the renderer's patch: only the keys above, each of the right type.
+ * @param {unknown} patch
+ * @returns {Record<string, number | boolean | string>}
+ */
+export function layoutPatch(patch) {
+  /** @type {Record<string, number | boolean | string>} */
+  const out = {};
+  if (!patch || typeof patch !== 'object') return out;
+  const p = /** @type {Record<string, unknown>} */ (patch);
+  for (const k of LAYOUT_SIZES) if (typeof p[k] === 'number' && Number.isFinite(p[k])) out[k] = Math.min(10_000, Math.max(0, Math.round(/** @type {number} */ (p[k]))));
+  for (const k of LAYOUT_FLAGS) if (typeof p[k] === 'boolean') out[k] = /** @type {boolean} */ (p[k]);
+  if (typeof p.bookmarkSource === 'string' && p.bookmarkSource.length <= 200) out.bookmarkSource = p.bookmarkSource;
+  return out;
+}
+
 /**
  * layout.json's preference keys, each checked on read, so a hand-edited file can't break the app.
  * @param {Record<string, any>} d the parsed file

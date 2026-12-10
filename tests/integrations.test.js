@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backendRows, toolDetail, secretName, secretRows, serverName, serverRows, standingId, standingRows, toolsHashArg, memoryDecision, memoryId, memoryRows, runtimeRows } from '../src/shared/integrations.js';
+import { backendRows, diffSummary, toolDetail, secretName, secretRows, serverName, serverRows, standingId, standingRows, toolsHashArg, memoryDecision, memoryId, memoryRows, runtimeRows } from '../src/shared/integrations.js';
 
 const tools = [{ name: 'echo', description: 'Echo it.\nSecond line.' }, { name: 'env' }];
 /** @param {object} o */
@@ -121,4 +121,13 @@ test('toolDetail shows a tool whole: its full description and its input schema, 
   assert.ok(text.startsWith('Open a URL.\nIt asks first.\n\nInput schema: {'));
   assert.deepEqual(JSON.parse(text.slice(text.indexOf('{'))), schema);
   assert.equal(toolDetail({ name: 'x' }), '(no description)\n\nInput schema: none given');
+});
+
+test('a server needing review says what changed since the pin, and a changed tool shows what it said then (HOU-AIMCP-002)', () => {
+  const diff = { added: ['c'], removed: ['b'], changed: [{ name: 'a', fields: ['description'], was: 'Old', is: 'New' }], newHints: ['c: destructiveHint'] };
+  assert.equal(diffSummary(diff), 'added c; removed b; changed a (description). ⚠ Newly claims: c: destructiveHint');
+  assert.equal(diffSummary(undefined), '');
+  const [row] = serverRows([{ name: 'x', identity: 'local:mcp/x', transport: 'container', command: 'x', env: {}, pathDirs: [], state: 'needs_review', tools: [{ name: 'a', description: 'New' }], toolsHash: 'h2', pinnedHash: 'h1', diff }]);
+  assert.match(row.sub, /since you pinned them: added c; removed b; changed a \(description\)/);
+  assert.match(toolDetail(row.tools[0]), /^New\n\nWhen you pinned it, the description was:\nOld\n/);
 });

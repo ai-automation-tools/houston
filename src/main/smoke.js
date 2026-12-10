@@ -19,6 +19,7 @@ import { cleanOutput } from '../shared/output.js';
 import { docsTasks } from '../shared/cronsole.js';
 import { HOME_SECTIONS } from '../shared/home.js';
 import { store } from './store.js';
+import { smokeMenus } from './smokemenus.js';
 import { savePage } from './downloads.js';
 
 /** @typedef {import('./tabs.js').Tabs} Tabs */
@@ -34,9 +35,6 @@ import { savePage } from './downloads.js';
  * @param {Electron.Session} browseSession
  * @param {(() => Promise<string>) | null} [saveDiagnostics] Help › Save Diagnostics Bundle, without the Explorer window
  */
-/** What each context menu would have shown during a smoke run, in order: main.js's showMenu records them instead of drawing them. @type {string[][]} */
-export const smokeMenus = [];
-
 export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics = null) {
   const live = process.env.ACC_SMOKE_LIVE === '1';
   /** @type {{ name: string, result: 'pass' | 'fail' | 'skip' | 'warn', detail?: string }[]} */
@@ -1437,7 +1435,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           && agentRun.approvals.decided.join() === 'example.org:443 deny deny,example.com:443 session allow' && agentRun.barAfter === true), agentRun);
       check('Stop All on the navbar ends every running session within 5 s, says how many, and is audited; the menu gives it Ctrl+Shift+Backspace',
         Boolean(agentRun?.stopAll?.running === 2 && agentRun.stopAll.left === 0 && agentRun.stopAll.ms < 5000
-          && agentRun.stopAll.toast === 'Stop All: stopped 2 agent sessions' && agentRun.stopAll.audit?.join() === 'local:operator 2 running'
+          && agentRun.stopAll.toast === 'Stop All: stopped 2 agent sessions.' && agentRun.stopAll.audit?.join() === 'local:operator 2 running'
           && agentRun.stopAll.key === 'CmdOrCtrl+Shift+Backspace'), agentRun?.stopAll);
       const lg = agentRun?.logs;
       check('the Logs tab lists the audit log newest first, filters by decision and by session, and shows an event whole on a click',

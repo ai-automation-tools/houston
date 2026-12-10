@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { openAudit } from '../../core/audit.js';
 import { migrate, openDb } from '../../core/db.js';
 import { createApprovals } from '../../core/approvals.js';
-import { RunnerError, compileGrants, containerName, createRunner, listBrokers, markInterrupted } from '../../core/runner.js';
+import { RunnerError, compileGrants, containerName, containmentCheck, createRunner, listBrokers, markInterrupted } from '../../core/runner.js';
 
 const WIN = process.platform === 'win32';
 // Workspaces can't sit in the user profile (launch.js refuses them), and the system temp folder
@@ -380,6 +380,26 @@ test('stopAll stops every live session', { skip: !WIN && 'the Core is Windows on
   assert.deepEqual(s.runner.list(), []);
 });
 
+test('stopAll ends the container of a session whose terminal hangs (HOU-SEC-005)', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
+  const s = setup(t);
+  const killed = [];
+  const runner = createRunner({
+    db: s.db, audit: s.audit, coreDir: path.join(s.root, 'core'), tempRoot: path.join(s.root, 'sessions'), agentsRoot: path.join(s.root, 'agents'), home: 'C:\\Users\\nobody-here',
+    sdk: s.sdk, stopDeadlineMs: 50, kill: (pid) => killed.push(pid),
+    brokers: () => [{ pid: 7, containerId: containerName(hung.id) }, { pid: 8, containerId: 'someoneelses' }],
+  });
+  const hung = await runner.start({ identity: 'local:dev', workspace: s.ws, command: 'a' });
+  // This terminal ignores kill: its wait() hangs until the test lets it go.
+  const term = s.sdk.calls.at(-1).term;
+  const release = term.kill;
+  term.kill = () => {};
+  const ends = await runner.stopAll();
+  assert.match(ends[0].reason, /did not end in time; ended its container/);
+  assert.deepEqual(killed, [7], 'only its own broker');
+  release();
+  await hung.done;
+});
+
 /** A database with sessions in it, and an audit log. @param {import('node:test').TestContext} t @param {[string, string | null][]} sessions [id, end_reason] */
 function deadCore(t, sessions) {
   const db = openDb(':memory:');
@@ -484,4 +504,10 @@ test('a broad-access (unconfined) identity runs on the host, not in a container,
   s.sdk.calls[0].term.exit(0);
   assert.deepEqual(await session.done, { reason: 'exit 0', exitCode: 0 });
   assert.equal(s.events().at(-1).identity.containment, 'unconfined');
+});
+
+test('containmentCheck: the SDK probe\'s tier, or why there is none (HOU-DOCS-007)', { skip: !WIN && 'the Core is Windows only' }, async () => {
+  assert.deepEqual(await containmentCheck(async () => ({ probe: () => ({ tier: 'base-container' }) })), { ok: true, tier: 'base-container' });
+  assert.deepEqual(await containmentCheck(async () => ({ probe: () => ({ error: 'no PSEC' }) })), { ok: false, error: 'no PSEC' });
+  assert.deepEqual(await containmentCheck(async () => ({ probe: () => { throw new Error('boom'); } })), { ok: false, error: 'boom' });
 });

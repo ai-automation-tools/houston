@@ -25,8 +25,9 @@ export const core = {
    * still installs and pins it before a session sees its tools. A smoke run's throwaway app
    * stays out of it. True once the Core has it.
    * @param {{ url: string, token: string }} m
+   * @param {(e: unknown) => void} [onError] why it failed; a Core that isn't running isn't news
    */
-  async offerMcp(m) {
+  async offerMcp(m, onError = () => {}) {
     if (process.platform !== 'win32' || process.env.ACC_SMOKE_DIR) return false;
     try {
       const reg = await core.call('mcp.get', { name: 'houston' }).catch((e) => { if (e.code === 'not_found') return null; throw e; });
@@ -38,7 +39,9 @@ export const core = {
         await core.call('mcp.update', { name: 'houston', url: m.url });
       }
       return true;
-    } catch {
+    } catch (e) {
+      // Reported, so a gateway that never gets Houston's server says why (HOU-QUALITY-002).
+      if (/** @type {any} */ (e).code !== 'ENOENT') onError(e);
       return false;
     }
   },
