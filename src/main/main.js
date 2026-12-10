@@ -962,10 +962,13 @@ async function createWindow() {
   const coreHealth = (log = 0) => (process.platform !== 'win32' ? Promise.resolve(null)
     : core.call('core.health', { log }, 30_000).catch((/** @type {Error & { code?: string }} */ e) => ({ error: e.message, code: e.code })));
   /** @param {number} [log] */
+  // The commit it runs from: there are no tagged versions yet, so the version alone says little (HOU-RELEASE-002).
+  const commit = () => execFileAsync('git', ['-C', ROOT, 'rev-parse', '--short', 'HEAD'], { env: childEnv(process.env), windowsHide: true, timeout: 5000 })
+    .then(({ stdout }) => stdout.trim(), () => 'unknown');
   const healthSnapshot = async (log = 0) => {
-    const [rows, h] = await Promise.all([connectionRows(), coreHealth(log)]);
+    const [rows, h, sha] = await Promise.all([connectionRows(), coreHealth(log), commit()]);
     const info = {
-      Houston: app.getVersion(), Electron: process.versions.electron, Chromium: process.versions.chrome, Node: process.versions.node,
+      Houston: `${app.getVersion()} (${sha})`, Electron: process.versions.electron, Chromium: process.versions.chrome, Node: process.versions.node,
       Windows: `${os.version()} (${os.release()})`, Profile: activeProfile(), 'Data folder': app.getPath('userData'),
     };
     return { app: info, rows: [...rows, ...coreHealthRows(h)], core: h };
