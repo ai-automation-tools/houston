@@ -52,6 +52,11 @@ export const hub = {
     return { base: d.base, home: d.home, tree: d.tree, scannedAt: d.scannedAt, nodes: d.nodes };
   },
 
+  /** The last scan whole, for the Projects page (src/shared/projects.js): its repos, CLI runtimes, READMEs, live sites and drafts beside the tree. */
+  async overview() {
+    return builtIn().scan(false);
+  },
+
   /**
    * Browser bookmarks from Chrome, Edge and Brave profiles on disk, read here as Hub read
    * them. The source id is matched against the profiles found, never turned into a path.

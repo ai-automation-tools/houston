@@ -19,6 +19,7 @@ import { stopAllText } from './shared/stopall.js';
 import { createPrefs } from './prefs.js';
 import { createHome } from './home.js';
 import { HEALTH_URL } from './shared/health.js';
+import { PROJECTS_URL } from './shared/projects.js';
 import { DOCS_URL, DOC_TOPICS, docsUrl, panelTopic } from './shared/helpdocs.js';
 import { QUARANTINE_NOTE, profileRows } from './shared/profiles.js';
 import { splitterKey } from './shared/splitter.js';
@@ -988,6 +989,7 @@ const ACTIONS = [
   ['Toggle chat', 'Ctrl+Shift+L', 'toggle-chat'],
   ['Settings: every control and its scope', 'Ctrl+,', 'settings'],
   ['Health: every check, and the diagnostics bundle', 'Help menu', 'health'],
+  ['Projects: repos, roadmaps and CLI runtimes', 'View menu', 'projects'],
   ['Docs: Houston documentation', 'F1', 'docs'],
   ...Object.entries(DOC_TOPICS).filter(([k]) => k !== 'docs').map(([k, [, label]]) => [`Docs: ${label}`, 'opens in a tab', `docs:${k}`]),
   ['Add a workspace…', 'pick a folder', 'add-workspace'],
@@ -1166,6 +1168,7 @@ function runAction(action) {
   if (action === 'bookmark-page') bookmarkPage().catch((err) => toast(markError(err), null, { error: true }));
   if (action === 'bookmark-manager') bookmarkManager.open();
   if (action === 'health') openUrl(HEALTH_URL);
+  if (action === 'projects') openUrl(PROJECTS_URL);
   if (action === 'docs' || action.startsWith('docs:')) openDocs(docsUrl(action.slice(5) || 'docs'));
   if (action === 'open-cronsole') openCronsole();
   if (action.startsWith('panel-')) {

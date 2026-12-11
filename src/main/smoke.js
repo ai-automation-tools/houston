@@ -532,6 +532,29 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
     check("Settings shows Project Hub's folders and scan depth, and refuses a network folder before the scanner hears of it",
       hubPrefs.folders > 0 && hubPrefs.depth >= 1 && hubPrefs.depth <= 32 && /full path to a folder on this machine/.test(hubPrefs.refused), hubPrefs);
     check('Settings › Files › Dot-folders first saves and turns off again', hubPrefs.on === true && hubPrefs.off === true && store.layout().dotsFirst === false, hubPrefs);
+    // View › Projects: Project Hub's overview from the last scan, no scripts; a README link on it opens as a document page in the same tab.
+    Menu.getApplicationMenu()?.items.flatMap((m) => m.submenu?.items ?? []).find((m) => m.label === 'Projects')?.click();
+    for (let i = 0; i < 40 && !tabs.list().some((x) => x.url.startsWith('acc://projects/')); i++) await wait(250);
+    const pTab = tabs.list().find((x) => x.url.startsWith('acc://projects/'));
+    const pView = pTab && tabs.tabs.get(pTab.id);
+    /** @type {any} */
+    let projects = { error: 'no acc://projects tab' };
+    if (pView) {
+      for (let i = 0; i < 40 && pView.view.webContents.isLoading(); i++) await wait(100);
+      projects = await pView.view.webContents.executeJavaScript(`(() => {
+        const a = document.querySelector('#readmes ~ ul a[href^="acc://doc/"]');
+        const out = { h1: document.querySelector('h1')?.textContent, h2: [...document.querySelectorAll('h2')].map((h) => h.textContent), scripts: document.scripts.length, link: a?.getAttribute('href') ?? null };
+        a?.click();
+        return out;
+      })()`);
+      for (let i = 0; i < 40 && !pView.view.webContents.getURL().startsWith('acc://doc/'); i++) await wait(250);
+      projects.after = pView.view.webContents.getURL();
+      tabs.close(pTab.id);
+    }
+    console.log(`[smoke] projects=${JSON.stringify(projects)}`);
+    check('View › Projects shows Project Hub\'s repos, CLI runtimes and READMEs with no scripts, and a README link on it opens the document in that tab',
+      projects.h1 === 'Projects' && projects.scripts === 0 && ['Repos', 'CLI runtimes', 'READMEs'].every((h) => projects.h2?.includes(h))
+      && Boolean(projects.link) && projects.after === projects.link, projects);
     // A new tab shows Home, as a tab in the strip; its ⚙ opens Settings at Start and new tab, its first
     // section; a section turned off there leaves Home when Settings closes, and comes back when turned on.
     await wc.executeJavaScript(`document.getElementById('new-tab')?.click()`);
