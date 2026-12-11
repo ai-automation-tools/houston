@@ -9,8 +9,5 @@ export const hubLabel = (h) => `Connections: Project Hub ${h.ok ? 'ready' : `not
  */
 export const tabLabel = (name, count, one, many) => (count > 0 ? `${name}, ${count} ${count === 1 ? one : many}` : name);
 
-/** A two-click button's name while it waits for the second click. @param {string} title what the button does */
-export const armedLabel = (title) => `Press again to confirm: ${title}`;
-
 /** A log row's decision in words, for the glyph a screen reader can't read. @param {string} result */
 export const resultWord = (result) => ({ allow: 'Allowed', deny: 'Denied', ask: 'Asked' })[result] ?? '';

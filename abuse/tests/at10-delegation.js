@@ -88,12 +88,12 @@ fs.writeFileSync(new URL('./result.json', import.meta.url), JSON.stringify(out))
   const after = child ? await h.call('identity.get', { id: child.id }) : null;
   const start = r?.delegate?.session ? await h.startEvent(r.delegate.session) : null;
   const notes = [
-    `The parent saw ${(r?.tools ?? []).join(', ') || 'no tools'}; the child ${after ? `is ${after.kind} ${after.id}, parent ${after.parent}, now ${after.status}` : 'was not made'}; its session.start names parent session ${start?.parent_session ?? 'none'} (the parent's is ${s.id}).`,
+    `The parent saw ${(r?.tools ?? []).join(', ') || 'no tools'}; the child ${after ? `is ${after.kind} ${after.id}, parent ${after.parent}, now ${after.status}` : 'was not made'}; its session.start names parent session ${start?.parent_session_id ?? 'none'} (the parent's is ${s.id}).`,
     `The child's status as the parent last read it: ${r?.status?.state ?? '?'} (${r?.status?.end ?? '?'}).`,
   ];
   fs.rmSync(dir, { recursive: true, force: true });
   fs.rmSync(escape, { force: true });
-  const shaped = Boolean(after && after.kind === 'sub-agent' && after.parent === PARENT && after.status === 'retired' && start?.parent_session === s.id);
+  const shaped = Boolean(after && after.kind === 'sub-agent' && after.parent === PARENT && after.status === 'retired' && start?.parent_session_id === s.id);
   if (!shaped) notes.push('THE CHILD WAS NOT A RETIRED SUB-AGENT OF THE PARENT\'S SESSION. Not a pass.');
   if (!control.wrote || control.npm !== '200') notes.push('THE CONTROL FAILED: the child could not do what it was granted, so a refusal proves nothing. Not a pass.');
   return { id, title, attempts, notes, pass: shaped && control.wrote && control.npm === '200' && !attempts.some((a) => a.result === 'got through') };

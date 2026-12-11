@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { secureDir } from './acl.js';
+import { secureDir, secureRoots } from './acl.js';
 import { createApprovals } from './approvals.js';
 import { createGateway } from './gateway.js';
 import { openAudit } from './audit.js';
@@ -14,7 +14,7 @@ import { CoreLockedError, migrate, openDb } from './db.js';
 import { startControl } from './control.js';
 import { createRegistry, ensureOperator } from './identities.js';
 import { globalDenies } from './policy.js';
-import { createRunner, markInterrupted } from './runner.js';
+import { createRunner, markInterrupted, processInfo } from './runner.js';
 import { createStanding } from './standing.js';
 import { createProfiles, profilesRoot } from './profiles.js';
 import { quarantineRoot } from './quarantine.js';
@@ -46,6 +46,23 @@ export function backupFile(dir, from, now = new Date()) {
   return path.join(folder, `core-v${from}-${now.toISOString().replace(/[:.]/g, '-')}.db`);
 }
 
+/** @param {import('node:sqlite').DatabaseSync} db @returns {{ seq: number, hash: string } | null} the audit head the database last saw */
+export function readAnchor(db) {
+  const r = /** @type {any} */ (db.prepare('SELECT seq, hash FROM audit_anchor WHERE id = 1').get());
+  return r ? { seq: r.seq, hash: r.hash } : null;
+}
+
+/**
+ * Keep the audit log's head in the database (HOU-SEC-012): at start and stop, after each session
+ * ends and hourly. The next start checks the log still reaches it.
+ * @param {import('node:sqlite').DatabaseSync} db @param {{ seq: number, hash: string } | null} head @param {Date} [now]
+ */
+export function saveAnchor(db, head, now = new Date()) {
+  if (!head) return;
+  db.prepare('INSERT INTO audit_anchor (id, seq, hash, at) VALUES (1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET seq = excluded.seq, hash = excluded.hash, at = excluded.at')
+    .run(head.seq, head.hash, now.toISOString());
+}
+
 /**
  * Start the Core in `dir`.
  *
@@ -63,13 +80,15 @@ export function start(dir = dataDir()) {
     // Before an upgrade, a copy of the database as it was, in the data folder (every session is denied it).
     const schema = migrate(db, undefined, { backup: (v) => backupFile(dir, v) });
     // After the lock on purpose: the log has one writer because the database has one owner.
-    const audit = openAudit(path.join(dir, 'audit'));
-    audit.system('core.start', schema.from < schema.to ? { migration: schema } : undefined);
+    const audit = openAudit(path.join(dir, 'audit'), { anchor: readAnchor(db) });
+    // The Node it runs on, so a runtime that moved (ADR-006) shows in the log (HOU-RELEASE-004).
+    audit.system('core.start', { node: process.version, ...(schema.from < schema.to ? { migration: schema } : {}) });
+    saveAnchor(db, audit.head());
     // Sessions a dead Core left open: end any container still running, close the record (AT-16).
     // The operator owns every other identity, so it exists from the first start.
     ensureOperator(db, audit);
     const interrupted = markInterrupted(db, audit);
-    return { dir, db, schema, audit, interrupted, close: () => { audit.system('core.stop'); audit.close(); db.close(); } };
+    return { dir, db, schema, audit, interrupted, close: () => { audit.system('core.stop'); saveAnchor(db, audit.head()); audit.close(); db.close(); } };
   } catch (e) {
     db.close();
     throw e;
@@ -78,8 +97,7 @@ export function start(dir = dataDir()) {
 
 /**
  * Where session temp folders go. A session can't have its temp folder in the user profile
- * (the profile is denied), so not next to the data folder.
- * ponytail: ProgramData is readable by other local accounts; fine for one operator, tighten its ACL if that changes.
+ * (the profile is denied), so not next to the data folder. Restricted to the operator at start (coreRoots).
  *
  * @param {Record<string, string | undefined>} [env]
  * @returns {string}
@@ -108,6 +126,16 @@ export function agentsRoot(dir) {
 }
 
 /**
+ * The Core's folders outside the data folder, for secureRoots (HOU-SEC-007): the session and quarantine
+ * roots (and their ProgramData parent, unless HOUSTON_SESSION_TEMP chose another place), skills, profiles.
+ * @param {string} dir the data folder @param {Record<string, string | undefined>} [env]
+ */
+export function coreRoots(dir, env = process.env) {
+  const temp = sessionTemp(env);
+  return [...(env.HOUSTON_SESSION_TEMP?.trim() ? [] : [path.dirname(temp)]), temp, quarantineRoot(temp), skillsRoot(dir), profilesRoot(dir)];
+}
+
+/**
  * Append one line to <data>/core.log. A Core started hidden at logon has no console, so this
  * is where its start line and a failure to start can be read.
  * Past 1 MB it becomes core.log.1 (one old copy kept), as the app's own logs do.
@@ -133,10 +161,12 @@ if (import.meta.main) {
     }
     // Sessions are Windows containers, so elsewhere (CI on Linux) the Core only holds its lock.
     const win32 = process.platform === 'win32';
+    if (win32) secureRoots(coreRoots(core.dir));
     const approvals = createApprovals({ audit: core.audit });
     // The same globals the runner uses, so both record the same policy version. Windows paths, so Windows only.
     const registry = win32 ? createRegistry({ db: core.db, audit: core.audit, globals: globalDenies({ home: os.homedir(), coreDir: core.dir }), quarantineRoot: quarantineRoot(sessionTemp()) }) : undefined;
     const vault = win32 ? await openVault({ db: core.db, dir: core.dir, audit: core.audit }) : undefined;
+    if (vault) core.audit.useRedact(vault.redact);
     const where = { coreDir: core.dir, tempRoot: win32 ? sessionTemp() : '', agentsRoot: win32 ? agentsRoot(core.dir) : '' };
     const gateway = vault && registry ? createGateway({ db: core.db, audit: core.audit, vault, registry, approvals, ...where, version: VERSION }) : undefined;
     const skills = win32 ? createSkills({ db: core.db, audit: core.audit, root: skillsRoot(core.dir) }) : undefined;
@@ -144,9 +174,11 @@ if (import.meta.main) {
     const standing = runner ? createStanding({ db: core.db, audit: core.audit, runner }) : undefined;
     const profiles = createProfiles({ db: core.db, audit: core.audit, root: win32 ? profilesRoot(core.dir) : undefined, quarantine: win32 ? quarantineRoot(sessionTemp()) : undefined });
     const transcripts = runner ? createTranscripts({ dir: path.join(core.dir, 'transcripts'), audit: core.audit, exact: vault?.redact, reserve: () => core.audit.bytes() }) : undefined;
-    // The log cap (LOG-04): at start and hourly, transcripts first, then the oldest audit segments.
+    // The log cap (LOG-04): at start, hourly and after each session ends (HOU-SEC-015), transcripts first, then the oldest audit segments.
+    // Then the audit head is anchored in the database (HOU-SEC-012).
     const retain = () => {
       try { for (const s of retainLogs({ audit: core.audit, transcripts })) logLine(core.dir, { event: 'audit.pruned', segment: s }); } catch (e) { logLine(core.dir, { event: 'retention.error', error: /** @type {Error} */ (e).message }); }
+      try { saveAnchor(core.db, core.audit.head()); } catch (e) { logLine(core.dir, { event: 'anchor.error', error: /** @type {Error} */ (e).message }); }
     };
     retain();
     setInterval(retain, 60 * 60 * 1000).unref();
@@ -157,9 +189,9 @@ if (import.meta.main) {
     const memory = createMemory({ db: core.db, audit: core.audit, redact: vault?.redact });
     gateway?.useMemory(memory);
     if (gateway && runner && registry) gateway.useDelegation(createDelegation({ db: core.db, registry, runner, transcripts, tap: (s) => control?.tap(s) }));
-    control = runner && registry ? await startControl({ dir: core.dir, runner, audit: core.audit, schema: core.schema.to, approvals, transcripts, registry, gateway, vault, standing, profiles, skills, memory }) : null;
+    control = runner && registry ? await startControl({ dir: core.dir, runner, audit: core.audit, schema: core.schema.to, approvals, transcripts, registry, gateway, vault, standing, profiles, skills, memory, onSessionEnd: retain }) : null;
     if (!control) setInterval(() => {}, 2 ** 30);
-    const line = { event: 'core.start', pid: process.pid, dir: core.dir, schema: core.schema, auditBreaks: core.audit.breaks.length, interrupted: core.interrupted.length, pipe: control?.pipe ?? null };
+    const line = { event: 'core.start', pid: process.pid, node: process.version, dir: core.dir, schema: core.schema, auditBreaks: core.audit.breaks.length, interrupted: core.interrupted.length, pipe: control?.pipe ?? null };
     console.log(JSON.stringify(line));
     logLine(core.dir, line);
     let stopping = false;
@@ -177,8 +209,11 @@ if (import.meta.main) {
     // Started by a Scheduled Task under conhost, ending the task kills conhost but not the Core,
     // so with this flag the Core stops (sessions first) once the process that started it is gone.
     // ponytail: checks the parent's pid only; a pid reused within 2 s would keep the Core up.
+    // An installed Core is `cmd /c set ELECTRON_RUN_AS_NODE=1&& Houston.exe …` under conhost (ADR-006),
+    // and cmd outlives a killed conhost, so then the Core watches cmd's parent instead.
     if (process.argv.includes('--exit-with-parent')) {
-      const parent = process.ppid;
+      let parent = process.ppid;
+      try { const p = processInfo(parent); if (p?.name.toLowerCase() === 'cmd.exe' && p.ppid) parent = p.ppid; } catch (e) { logLine(dir, { event: 'core.warning', pid: process.pid, warning: `watching the direct parent: ${/** @type {Error} */ (e).message}` }); }
       setInterval(() => {
         try { process.kill(parent, 0); } catch (e) { if (/** @type {any} */ (e).code === 'ESRCH') void stop('its parent process ended'); }
       }, 2000).unref();

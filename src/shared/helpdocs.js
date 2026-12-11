@@ -34,6 +34,7 @@ export const DOC_TOPICS = /** @type {const} */ ({
   git: ['git.html', 'Git'],
   dev: ['dev-servers.html', 'Dev servers'],
   agents: ['agents.html', 'Agents'],
+  'first-agent': ['first-agent.html', 'Your first contained agent'],
   logs: ['logs.html', 'Logs'],
   integrations: ['integrations.html', 'Integrations'],
   security: ['security-model.html', 'Security model'],

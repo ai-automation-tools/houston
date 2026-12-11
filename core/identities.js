@@ -15,7 +15,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { BACKENDS } from './backends.js';
-import { ACTIONS, compile, decide, policyVersion } from './policy.js';
+import { ACTIONS, check, compile, decide, fixFor, policyVersion } from './policy.js';
 import { compileGrants } from './runner.js';
 import { DEFAULT_PROFILE, profileOf } from './profiles.js';
 import { QUARANTINE, presetOf, quarantineGrantRefusal } from './quarantine.js';
@@ -210,6 +210,24 @@ export function createRegistry({ db, audit, globals = [], quarantineRoot = null,
      * any of it, and the answer says so.
      * @param {string} id
      */
+    /**
+     * Why a request would be decided as it is now, and what would change it (HOU-AIMCP-006):
+     * `policy.explain`. Reads only. `resource` is the bare id (a path, host:port, server/tool).
+     * ponytail: today's grants only; a running session's start-time table isn't compared.
+     * @param {{ identity: string, action: string, resource: string, attended?: boolean }} p
+     */
+    explain({ identity, action, resource, attended = true }) {
+      if (!Object.hasOwn(ACTIONS, action)) throw new RegistryError('bad_request', `action is one of ${Object.keys(ACTIONS).join(', ')}`);
+      const request = { principal: { type: 'Identity', id: identity }, action, resource: { type: ACTIONS[/** @type {keyof typeof ACTIONS} */ (action)][2], id: resource }, context: { session_id: null, attended } };
+      const d = check(db, request, { globals, now: now() });
+      const grants = /** @type {any[]} */ (db.prepare('SELECT id, resource, permission, effect, expires_at FROM grants WHERE identity_id = ?').all(identity));
+      return {
+        decision: d.decision, reasons: d.reasons, policy_version: d.policy_version,
+        grants: d.determining_policies.map((gid) => grants.find((g) => g.id === gid) ?? globals.find((g) => g.id === gid) ?? { id: gid }),
+        fix: fixFor(d, request, globals),
+      };
+    },
+
     reach(id) {
       const r = must(id);
       const at = now();

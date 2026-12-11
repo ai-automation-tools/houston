@@ -76,6 +76,23 @@ export function logRow(e) {
   };
 }
 
+/** The policy's actions (core/policy.js ACTIONS; a test keeps the two the same): what policy.explain takes. */
+export const POLICY_ACTIONS = ['file.read', 'file.write', 'file.list', 'net.connect', 'tool.list', 'tool.call', 'command.run', 'secret.use', 'session.start', 'session.spawn', 'skill.use', 'memory.read', 'memory.write'];
+
+/**
+ * What a Logs row's Why? asks policy.explain (HOU-AIMCP-006): a denied or asked request an
+ * agent's grants decided. Null for anything else (the operator's own acts, the Core's, a refusal
+ * before any grant was read).
+ * @param {any} e an audit event
+ * @returns {{ identity: string, action: string, resource: string, attended: boolean } | null}
+ */
+export function explainRequest(e) {
+  const subject = e?.identity?.subject;
+  if (!['deny', 'ask'].includes(e?.decision?.result) || !POLICY_ACTIONS.includes(e?.action) || typeof e?.resource?.id !== 'string') return null;
+  if (typeof subject !== 'string' || !subject.startsWith('local:') || subject === 'local:operator' || subject === 'local:core') return null;
+  return { identity: subject, action: e.action, resource: e.resource.id, attended: !(e.decision.reasons ?? []).includes('ask is deny in an unattended run') };
+}
+
 /**
  * The heading a Logs event sits under: Today, Yesterday, or its date. Local time.
  * @param {string} time the event's ISO time

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { openAudit } from '../../core/audit.js';
 import { migrate, openDb } from '../../core/db.js';
 import { createApprovals } from '../../core/approvals.js';
-import { RunnerError, compileGrants, containerName, containmentCheck, createRunner, listBrokers, markInterrupted } from '../../core/runner.js';
+import { RunnerError, SESSION_LIMITS, capRefusal, compileGrants, containerName, containmentCheck, createRunner, listBrokers, markInterrupted } from '../../core/runner.js';
 
 const WIN = process.platform === 'win32';
 // Workspaces can't sit in the user profile (launch.js refuses them), and the system temp folder
@@ -70,7 +70,7 @@ function fakeSdk({ fail } = {}) {
 }
 
 /** A Core-shaped setup in a scratch folder: database, audit log, operator, one agent. */
-function setup(t, { status = 'active', containment = 'container', grants = [], backend = null, isFile, missing = /** @type {string[]} */ ([]) } = {}) {
+function setup(t, { status = 'active', containment = 'container', grants = [], backend = null, isFile, missing = /** @type {string[]} */ ([]), limits = undefined } = {}) {
   fs.mkdirSync(SCRATCH, { recursive: true });
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(SCRATCH, 'runner-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -93,6 +93,7 @@ function setup(t, { status = 'active', containment = 'container', grants = [], b
     hostPty: (o) => sdk.spawnWithPty({ host: o }, undefined),
     where: { home: 'C:\\Users\\nobody-here', appData: 'C:\\Users\\nobody-here\\AppData\\Roaming', PATH: 'C:\\Program Files\\Git\\cmd' },
     // The fake programs aren't run: their check is given.
+    limits,
     backendCheck: async (name) => ({ name, ok: !missing.length, program: 'x', version: '9.9.9', missing, checkedAt: at }),
   });
   const events = () => [...audit.events()].map((e) => e);
@@ -479,7 +480,7 @@ test('a sub-agent runs under a running parent: its toolchain, no later end, at m
   assert.ok(child.endsAt <= parent.endsAt + 5, 'ends no later than its parent');
   assert.match(s.sdk.calls[1].request.environment.PATH ?? s.sdk.calls[1].request.environment.Path, /nodejs/i, 'the parent\'s toolchain');
   assert.equal(/** @type {any} */ (s.db.prepare('SELECT parent_session_id FROM sessions WHERE id = ?').get(child.id)).parent_session_id, parent.id);
-  assert.equal(s.events().find((e) => e.type === 'session.start' && e.session_id === child.id).parent_session, parent.id);
+  assert.equal(s.events().find((e) => e.type === 'session.start' && e.session_id === child.id).parent_session_id, parent.id);
   const grandchild = await s.runner.start({ identity: 'local:dev/sub-1/sub-1', workspace: s.ws, command: 'cmd.exe', parentSession: child.id });
   assert.equal(grandchild.depth, 2);
   await assert.rejects(s.runner.start({ identity: 'local:dev/sub-1/sub-1/sub-1', workspace: s.ws, command: 'cmd.exe', parentSession: grandchild.id }), /nest at most 2 deep/);
@@ -522,4 +523,66 @@ test('an unattended run refuses early when its CLI no longer lists a flag it rel
   assert.equal(s.sdk.calls.length, 0, 'nothing started');
   const session = await s.runner.start({ identity: 'local:dev', workspace: s.ws });
   await session.stop();
+});
+
+test('session caps: refusals name the limit, and the defaults are 8 at once and 4 sub-agents a session (HOU-SEC-017)', () => {
+  assert.deepEqual({ ...SESSION_LIMITS }, { sessions: 8, children: 4, childrenPerHour: 20 });
+  const at = (/** @type {object} */ n) => capRefusal({ running: 0, children: 0, childrenLastHour: 0, child: true, ...n }, SESSION_LIMITS);
+  assert.equal(at({}), null);
+  assert.match(at({ running: 8 }) ?? '', /at most 8 sessions run at once/);
+  assert.match(at({ running: 5, children: 4 }) ?? '', /at most 4 sub-agents at once/);
+  assert.equal(at({ running: 5, children: 4, child: false }), null, 'a top-level start has no parent to count');
+  assert.match(at({ childrenLastHour: 20 }) ?? '', /20 sub-agents an hour/);
+});
+
+test('the runner holds the caps, parallel starts included, and audits each refusal (HOU-SEC-017)', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
+  const s = setup(t, { limits: { sessions: 3, children: 1, childrenPerHour: 2 } });
+  s.db.prepare("INSERT INTO identities (id, kind, display_name, owner, parent, containment, created_at, status) VALUES ('local:dev/sub-1', 'sub-agent', 'Sub', 'local:dev', 'local:dev', 'container', '2026-01-01T00:00:00Z', 'active')").run();
+  s.db.prepare("INSERT INTO grants (id, identity_id, resource, permission, effect, granted_at, granted_by) VALUES ('w-sub', 'local:dev/sub-1', ?, 'write', 'allow', '2026-01-01T00:00:00Z', 'local:dev')").run(`file:${s.ws.replaceAll('\\', '/')}/**`);
+  const parent = await s.runner.start({ identity: 'local:dev', workspace: s.ws, command: 'cmd.exe', timeoutMs: 60_000 });
+  const sub = () => s.runner.start({ identity: 'local:dev/sub-1', workspace: s.ws, command: 'cmd.exe', parentSession: parent.id });
+  const one = await sub();
+  await assert.rejects(sub(), /at most 1 sub-agents at once/);
+  await one.stop();
+  await (await sub()).stop();
+  await assert.rejects(sub(), /at most 2 sub-agents an hour/);
+  const tops = await Promise.allSettled([1, 2, 3].map(() => s.runner.start({ identity: 'local:dev', workspace: s.ws, command: 'cmd.exe' })));
+  assert.deepEqual(tops.map((r) => r.status).sort(), ['fulfilled', 'fulfilled', 'rejected'], 'three at once with the parent running: two fit');
+  assert.match(String(/** @type {PromiseRejectedResult} */ (tops.find((r) => r.status === 'rejected')).reason), /at most 3 sessions run at once/);
+  assert.equal(s.runner.limits.sessions, 3);
+  const denied = s.events().filter((e) => e.type === 'session.start' && e.decision.result === 'deny').map((e) => e.decision.reasons[0]);
+  assert.equal(denied.length, 3);
+  for (const x of s.runner.list()) await s.runner.get(x.id)?.stop();
+});
+
+test('a workspace\'s .houston/policy.json narrows the session: its deny wins over a grant, its hash is in session.start, and a file that widens refuses the start (HOU-PRODUCT-007)', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
+  const s = setup(t, { grants: [['npm', 'net:registry.npmjs.org:443', 'connect'], ['ex', 'net:example.com:443', 'connect']] });
+  fs.mkdirSync(path.join(s.ws, '.houston'));
+  fs.writeFileSync(path.join(s.ws, '.houston', 'policy.json'), JSON.stringify({ deny: ['net:example.com:443'] }));
+  const session = await s.runner.start({ identity: 'local:dev', workspace: s.ws, command: 'cmd.exe' });
+  t.after(() => session.stop());
+  const start = s.events()[0];
+  assert.match(start.launch.repoPolicy.sha256, /^[0-9a-f]{64}$/);
+  assert.equal(start.launch.repoPolicy.denies, 1);
+  const port = Number(/:(\d+)$/.exec(s.sdk.calls[0].request.network.runtimeConfig.networkProxy)[1]);
+  const connect = (/** @type {string} */ host) => new Promise((resolve) => {
+    const c = net.connect(port, '127.0.0.1', () => c.write(`CONNECT ${host} HTTP/1.1\r\nHost: ${host}\r\n\r\n`));
+    c.once('data', (d) => { resolve(Number(String(d).slice(9, 12))); c.destroy(); });
+  });
+  assert.equal(await connect('example.com:443'), 403, 'the repo denies a host the profile grants');
+  const ev = s.events().find((e) => e.type === 'egress.connect' && e.resource.id === 'example.com:443');
+  assert.deepEqual([ev.decision.result, ev.decision.policy_ids ?? ev.decision.determining_policies], ['deny', ['repo-policy:1:connect']]);
+  await session.stop();
+
+  fs.writeFileSync(path.join(s.ws, '.houston', 'policy.json'), JSON.stringify({ allow: ['net:pastebin.com:443'] }));
+  await assert.rejects(s.runner.start({ identity: 'local:dev', workspace: s.ws, command: 'cmd.exe' }), /policy\.json only narrows/);
+  assert.match(s.events().at(-1).decision.reasons[0], /only narrows/);
+});
+
+test('processInfo reads a running process\'s name and parent, and null for one that isn\'t running', { skip: !WIN && 'the Core is Windows only' }, async () => {
+  const { processInfo } = await import('../../core/runner.js');
+  const me = processInfo(process.pid);
+  assert.equal(me.ppid, process.ppid);
+  assert.match(me.name, /\.exe$/i);
+  assert.equal(processInfo(2 ** 31 - 1), null);
 });

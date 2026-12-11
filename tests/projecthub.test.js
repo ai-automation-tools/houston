@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { WARMING_MS, engineHealth, scanGap } from '../src/shared/projecthub.js';
+import { WARMING_MS, engineHealth, scanDeadline, scanGap } from '../src/shared/projecthub.js';
 import { ignoreWatchEvent } from '../src/main/projecthub/worker.js';
 import { createEngine } from '../src/main/projecthub/engine.js';
 import { hubRow } from '../src/shared/connections.js';
@@ -188,5 +188,83 @@ test('the built-in Hub serves a file or a path to open only for an id inside its
   } finally {
     engine.stop();
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// HOU-QUALITY-004: the inherited scanner's deny lists, as tables.
+const scanMod = await import('../src/main/projecthub/scan.mjs');
+
+test('SECRET_FILE prunes credential files from a repo scan and leaves look-alike docs', () => {
+  const { SECRET_FILE } = scanMod;
+  for (const name of ['.env', '.env.local', 'id.pem', 'server.KEY', 'cert.pfx', 'store.jks', 'key.ppk', 'client_secret.json', 'my-secrets.yaml', 'credentials', 'aws.credentials', 'api_keys.txt', 'apikey.json', 'API-KEY.md']) {
+    assert.ok(SECRET_FILE.test(name), `${name} should be pruned`);
+  }
+  for (const name of ['README.md', 'secretary-notes.md', 'credentialing.md', 'keyboard.md', 'monkey.md', 'pemberton.txt', 'environment.md', 'apikeyring.md']) {
+    assert.ok(!SECRET_FILE.test(name), `${name} should stay`);
+  }
+});
+
+test('resolveId serves only inside its roots and never a credential, however the path is spelled', (t) => {
+  const { createResolveId, SECRET_DIRS } = scanMod;
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-resolve-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const root = path.join(base, 'docs').replaceAll('\\', '/');
+  fs.mkdirSync(path.join(root, 'keys'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'notes.md'), 'ok');
+  fs.writeFileSync(path.join(root, 'id.pem'), 'KEY');
+  const resolveId = createResolveId({ serveDirs: [root], base, home: base });
+  assert.ok(SECRET_DIRS.has('.ssh'));
+  const served = /** @type {[string, boolean][]} */ ([
+    ['docs/notes.md', true],
+    ['docs/../docs/notes.md', true],
+    ['docs/../../outside.md', false],
+    ['docs/../other/notes.md', false],
+    ['docs/id.pem', false],
+    ['docs/keys/readme.md', false],
+    ['docs/KEYS/readme.md', false],
+    ['docs/id.pem::$DATA', false],
+    ['docs/notes.md:hidden', false],
+    ['docs/id.pem.', false],
+    ['docs/id.pem. .', false],
+    ['docs/keys./readme.md', false],
+    ['docs/.ssh/config', false],
+  ]);
+  if (process.platform === 'win32') {
+    served.push(['docs\\notes.md', true], ['DOCS/NOTES.MD', true], ['docs\\..\\..\\outside.md', false], ['\\\\?\\' + base.replaceAll('/', '\\') + '\\docs\\id.pem', false]);
+  }
+  for (const [id, ok] of served) assert.equal(Boolean(resolveId(id)), ok, id);
+});
+
+test('resolveId.real refuses a link inside a root that points out of it', { skip: process.platform !== 'win32' && 'junctions are Windows' }, (t) => {
+  const { createResolveId } = scanMod;
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-junction-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const root = path.join(base, 'docs');
+  fs.mkdirSync(root);
+  fs.mkdirSync(path.join(base, 'private'));
+  fs.writeFileSync(path.join(base, 'private', 'diary.md'), 'no');
+  fs.symlinkSync(path.join(base, 'private'), path.join(root, 'notes'), 'junction');
+  const resolveId = createResolveId({ serveDirs: [root.replaceAll('\\', '/')], base, home: base });
+  assert.ok(resolveId('docs/notes/diary.md'), 'by name it looks inside');
+  assert.equal(resolveId.real('docs/notes/diary.md'), null, 'by target it is outside');
+});
+
+test('a scan past its deadline ends the worker, says so, and the next scan starts a fresh one (HOU-PERF-003)', async () => {
+  assert.equal(scanDeadline(undefined), 300_000);
+  assert.equal(scanDeadline(120_000), 480_000);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'houston-dog-'));
+  const configFile = path.join(root, 'hub.config.json');
+  fs.writeFileSync(configFile, JSON.stringify({ name: 'Test', port: 4273, base: root.replaceAll('\\', '/'), sharedRoots: [] }));
+  let limit = 1;
+  const engine = createEngine({ configFile, git: { file: null, env: {} }, deadline: () => limit });
+  try {
+    await assert.rejects(engine.scan(true), /didn't finish in 0 s; the scanner was restarted/);
+    assert.match(engine.health().detail ?? JSON.stringify(engine.health()), /didn't finish/);
+    limit = 60_000;
+    const scan = await engine.scan(true);
+    assert.ok(Array.isArray(scan.tree), 'a fresh worker scans');
+  } finally {
+    engine.stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });

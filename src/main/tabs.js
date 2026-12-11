@@ -3,7 +3,7 @@
 // content area. Only the active tab is visible.
 
 import { Menu, WebContentsView, clipboard, shell } from 'electron';
-import { isAllowedNavigation } from '../shared/url.js';
+import { appPageKey, isAllowedNavigation, unaskedAppLoad } from '../shared/url.js';
 import { savePage } from './downloads.js';
 import { logError } from './applog.js';
 import { cleanSavedTabs } from '../shared/session.js';
@@ -20,8 +20,9 @@ const MAX_CLOSED = 10;
  * the opener's sandboxed webPreferences and gets these same rules.
  * @param {Electron.WebContents} wc
  * @param {(url: string) => void} openTab
+ * @param {Set<string>} [reached] the app pages the app sent this tab to (unaskedAppLoad)
  */
-function guardPage(wc, openTab) {
+function guardPage(wc, openTab, reached = new Set()) {
   // A page that hasn't committed a URL yet (a pop-up from window.open('')) still asks as
   // a page: an empty `from` would read as the app and let it reach file: or acc://.
   const from = () => wc.getURL() || 'about:blank';
@@ -38,10 +39,17 @@ function guardPage(wc, openTab) {
   wc.on('will-redirect', (e, target) => {
     if (!isAllowedNavigation(target, from())) e.preventDefault();
   });
+  // A load no page asked for skips will-navigate: only to an app page the app sent this tab to (HOU-SEC-010).
+  wc.on('did-navigate', (_e, url) => { const k = appPageKey(url); if (k) reached.add(k); });
+  wc.on('did-start-navigation', (nav) => {
+    if (!unaskedAppLoad(nav, reached)) return;
+    wc.stop();
+    wc.loadURL('about:blank').catch(() => {});
+  });
 }
 
 /**
- * @typedef {{ id: number, view: WebContentsView }} Tab
+ * @typedef {{ id: number, view: WebContentsView, reached: Set<string> }} Tab
  * @typedef {{ x: number, y: number, width: number, height: number }} Rect
  */
 
@@ -83,10 +91,12 @@ export class Tabs {
 
   /**
    * @param {string} url
-   * @param {{ activate?: boolean }} [opts]
+   * @param {{ activate?: boolean, from?: string }} [opts] from: who asked, when it isn't the app
+   *   (an extension: 'chrome-extension://'), checked like a page's link (HOU-SEC-010)
    * @returns {Tab}
    */
-  create(url, { activate = true } = {}) {
+  create(url, { activate = true, from } = {}) {
+    if (from !== undefined && !isAllowedNavigation(url, from)) url = 'about:blank';
     const view = new WebContentsView({
       webPreferences: {
         session: this.session,
@@ -96,13 +106,13 @@ export class Tabs {
       },
     });
     const wc = view.webContents;
-    const tab = { id: wc.id, view };
+    const tab = { id: wc.id, view, reached: new Set([appPageKey(url)].filter(Boolean)) };
     this.tabs.set(tab.id, tab);
     view.setVisible(false);
     this.window.contentView.addChildView(view);
     this.extensions?.addTab(wc, /** @type {any} */ (this.window));
 
-    guardPage(wc, (target) => this.create(target));
+    guardPage(wc, (target) => this.create(target), tab.reached);
 
     const report = () => this.send('tab:update', this.describe(tab));
     wc.on('page-title-updated', report);
@@ -380,6 +390,8 @@ export class Tabs {
   navigate(url) {
     if (!isAllowedNavigation(url)) return;
     const tab = this.active();
+    const k = appPageKey(url);
+    if (tab && k) tab.reached.add(k);
     if (tab) tab.view.webContents.loadURL(url).catch(() => {});
     else this.create(url);
   }

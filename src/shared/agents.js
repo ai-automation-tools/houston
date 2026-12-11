@@ -60,3 +60,49 @@ export function agentRows(identities, sessions, backends, now = Date.now()) {
     })
     .sort((a, b) => Number(b.status === 'active') - Number(a.status === 'active') || a.name.localeCompare(b.name));
 }
+
+/**
+ * @typedef {{ resource: string, permission: string, effect: 'allow', words: string }} PlannedGrant
+ * @typedef {{ id: string, displayName: string, backend: string | null, grants: PlannedGrant[], signIn: string }} AgentPlan
+ */
+
+/**
+ * Starting points for New agent (audit 2026-12-09, HOU-PRODUCT-007): what a kind of project needs
+ * past its folder and its CLI's own hosts. With the two CLIs, a Node or Python agent for Claude
+ * Code or Codex. A repo narrows any of them further with its own .houston/policy.json.
+ */
+export const STARTERS = /** @type {const} */ ([
+  { id: '', label: 'Folder only', hosts: [], why: '' },
+  { id: 'node', label: 'Node project (adds the npm registry)', hosts: ['registry.npmjs.org:443'], why: 'npm installs' },
+  { id: 'python', label: 'Python project (adds PyPI)', hosts: ['pypi.org:443', 'files.pythonhosted.org:443'], why: 'pip installs' },
+]);
+
+/**
+ * What the New agent dialog will create (HOU-UX-001): an identity, its grants in plain words, and
+ * its first sign-in. A write grant on the folder and nothing else, plus its backend's own hosts so
+ * the CLI can reach its model; a plain shell gets no network. Throws the reason a field is wrong.
+ * @param {{ name: unknown, folder: unknown, backend: unknown, starter?: unknown }} input  starter: one of STARTERS' ids
+ * @param {(Backend & { hosts?: string[] })[]} backends backend.list's answer
+ * @param {string[]} [taken] ids already used; an id is never reused
+ * @returns {AgentPlan}
+ */
+export function newAgentPlan({ name, folder, backend, starter = '' }, backends, taken = []) {
+  const displayName = typeof name === 'string' ? name.trim() : '';
+  if (!displayName || displayName.length > 60) throw new Error('Give it a name, up to 60 characters.');
+  const slug = displayName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50);
+  if (!slug) throw new Error('The name needs a letter or a digit.');
+  let id = `local:${slug}`;
+  for (let n = 2; taken.includes(id); n++) id = `local:${slug}-${n}`;
+  if (typeof folder !== 'string' || !/^[A-Za-z]:[\\/]/.test(folder)) throw new Error('Choose the folder it may work in.');
+  const dir = folder.replaceAll('\\', '/').replace(/\/+$/, '');
+  const b = backend ? backends.find((x) => x.name === backend) : null;
+  if (backend && !b) throw new Error(`Unknown backend: ${String(backend)}`);
+  if (b && !b.installed) throw new Error(`${b.displayName} isn't installed on this PC.`);
+  /** @type {PlannedGrant[]} */
+  const grants = [{ resource: `file:${dir}/**`, permission: 'write', effect: 'allow', words: `Read and change files in ${dir}, and nowhere else` }];
+  for (const h of b?.hosts ?? []) grants.push({ resource: `net:${h}`, permission: 'connect', effect: 'allow', words: `Reach ${h.replace(/:443$/, '')} (${b?.displayName}'s model and sign-in)` });
+  const kit = STARTERS.find((x) => x.id === (starter ?? ''));
+  if (!kit) throw new Error(`Unknown starter: ${String(starter)}`);
+  for (const h of kit.hosts) grants.push({ resource: `net:${h}`, permission: 'connect', effect: 'allow', words: `Reach ${h.replace(/:443$/, '')} (${kit.why})` });
+  return { id, displayName, backend: b ? b.name : null, grants, signIn: b?.signIn ?? '' };
+}

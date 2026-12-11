@@ -9,7 +9,7 @@ const snap = (over = {}) => ({
   quickLinks: 2, newsSources: 1, bookmarkSource: '', adBlock: true, closeToTray: false,
   chat: { model: 'claude-x', missing: [] }, cronsole: { configured: false, ui: '' }, mcpUrl: 'http://127.0.0.1:1/mcp',
   workspaces: 3, workspace: { name: 'acme', folder: 'D:\\acme', tabs: 1, terminals: 2 },
-  core: { dir: 'C:\\data', sessions: 1, identities: 2, grants: 5, askGrants: 1, approvals: 0, limits: { approvalSeconds: 120, logBytes: 5 * 1024 ** 3, sessionTranscriptBytes: 100 * 1024 ** 2 }, mcp: { servers: 2, pinned: 1, review: 1 }, secrets: 3 },
+  core: { dir: 'C:\\data', sessions: 1, identities: 2, grants: 5, askGrants: 1, approvals: 0, limits: { sessions: 8, children: 4, childrenPerHour: 20, approvalSeconds: 120, logBytes: 5 * 1024 ** 3, sessionTranscriptBytes: 100 * 1024 ** 2 }, mcp: { servers: 2, pinned: 1, review: 1 }, secrets: 3 },
   ...over,
 });
 
@@ -38,6 +38,7 @@ test('values come from the snapshot: the Core\'s own limits, counts, chat and wo
   const rows = controls(snap());
   assert.equal(row(rows, 'Log limits').value, '100 MB a transcript, 5 GB for transcripts and the audit log together; oldest transcripts deleted first, then the oldest audit segments');
   assert.equal(row(rows, 'Approval timeout').value, 'an unanswered card denies after 120 s');
+  assert.equal(row(rows, 'Session limits').value, '8 sessions at once; a session runs 4 sub-agents at once and starts 20 an hour');
   assert.equal(row(rows, 'Agent identities and grants').value, '2 identities, 5 grants (1 ask)');
   assert.equal(row(rows, 'Audit log').value, 'C:\\data\\audit');
   assert.equal(row(rows, 'MCP servers (gateway)').value, '2 servers registered, 1 pinned, 1 need review');
@@ -49,7 +50,7 @@ test('values come from the snapshot: the Core\'s own limits, counts, chat and wo
   assert.equal(row(rows, 'Chat').value, 'on, model claude-x');
   assert.equal(row(rows, 'Project Hub').value, "built in, from this profile's projecthub folder");
   assert.equal(row(rows, 'Tabs, terminals and conversations').value, '1 tab, 2 terminals');
-  assert.equal(row(controls(snap({ chat: { model: '', missing: ['ACC_CHAT_API_KEY'] } })), 'Chat').value, 'off: ACC_CHAT_API_KEY not set');
+  assert.equal(row(controls(snap({ chat: { model: '', missing: ['HOUSTON_CHAT_API_KEY'] } })), 'Chat').value, 'off: HOUSTON_CHAT_API_KEY not set');
 });
 
 test('with no Core, its rows say why instead of a value', () => {

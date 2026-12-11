@@ -25,7 +25,7 @@ export async function setupExtensions({ browseSession, shellSession, window, tab
   const extensions = new ElectronChromeExtensions({
     session: browseSession,
     async createTab(details) {
-      const tab = tabs.create(details.url || 'about:blank', { activate: details.active !== false });
+      const tab = tabs.create(details.url || 'about:blank', { activate: details.active !== false, from: 'chrome-extension://' });
       return [tab.view.webContents, /** @type {any} */ (window)];
     },
     selectTab(wc) {
@@ -37,7 +37,7 @@ export async function setupExtensions({ browseSession, shellSession, window, tab
     async createWindow(details) {
       // One window by design: extension "windows" open as tabs.
       const urls = Array.isArray(details.url) ? details.url : [details.url || 'about:blank'];
-      for (const u of urls) tabs.create(u);
+      for (const u of urls) tabs.create(u, { from: 'chrome-extension://' });
       return /** @type {any} */ (window);
     },
   });

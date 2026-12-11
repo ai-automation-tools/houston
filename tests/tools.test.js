@@ -326,10 +326,10 @@ test('cron_tasks lists Cronsole tasks and surfaces a missing setup as a tool err
   const task = { id: 't1', name: 'Nightly', platform: 'TASKHUB_NATIVE', schedule: null, status: 'ACTIVE', nextRunTime: null, lastRunStatus: null, lastRunAt: null };
   const t = cronTools(/** @type {any} */ ({ listCronTasks: async () => [task], runCronTask: async () => null }));
   assert.deepEqual((await call(t, 'cron_tasks', {})).structuredContent, { tasks: [task] });
-  const off = cronTools(/** @type {any} */ ({ listCronTasks: async () => { throw new Error('Set ACC_CRONSOLE_MCP'); }, runCronTask: async () => null }));
+  const off = cronTools(/** @type {any} */ ({ listCronTasks: async () => { throw new Error('Set HOUSTON_CRONSOLE_MCP'); }, runCronTask: async () => null }));
   const res = await call(off, 'cron_tasks', {});
   assert.equal(res.isError, true);
-  assert.match(res.content[0].text, /ACC_CRONSOLE_MCP/);
+  assert.match(res.content[0].text, /HOUSTON_CRONSOLE_MCP/);
 });
 
 test('cron_run asks with the task id, returns the run result, and is a tool error when denied or refused', async () => {

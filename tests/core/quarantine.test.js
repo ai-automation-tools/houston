@@ -54,6 +54,6 @@ test('a quarantine profile: its work folder is made, no broad-access identity, g
 
   fs.mkdirSync(path.join(dir, 'core'));
   const vault = await openVault({ db, dir: path.join(dir, 'core'), audit });
-  assert.throws(() => vault.set('token', 'x', OPERATOR, 'try'), /holds no secrets/);
-  vault.set('token', 'x', OPERATOR);
+  assert.throws(() => vault.set('token', 'x'.repeat(8), OPERATOR, 'try'), /holds no secrets/);
+  vault.set('token', 'x'.repeat(8), OPERATOR);
 });

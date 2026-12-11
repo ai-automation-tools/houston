@@ -21,19 +21,22 @@ import { createHome } from './home.js';
 import { HEALTH_URL } from './shared/health.js';
 import { PROJECTS_URL } from './shared/projects.js';
 import { DOCS_URL, DOC_TOPICS, docsUrl, panelTopic } from './shared/helpdocs.js';
-import { profileRows } from './shared/profiles.js';
+import { QUARANTINE_NOTE, profileRows } from './shared/profiles.js';
+import { splitterKey } from './shared/splitter.js';
 
 /** @type {any} */
 const api = /** @type {any} */ (window).acc;
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
-const info = await api.info();
-const cron = await api.cronsole.info();
+// The boot calls together, not one after another (HOU-PERF-001).
+const [info, cron, firstSpace] = await Promise.all([api.info(), api.cronsole.info(), api.workspace.info()]);
 /** @typedef {{ active: string, list: { id: string, name: string, folder: string, hubId: string }[], folder: string, terminals: string[], live: boolean }} SpaceInfo */
 /** @type {SpaceInfo} */
-let space = await api.workspace.info();
+let space = firstSpace;
 // The active profile's name, on the 🧭 button when it isn't the default (H5). Read once: switching restarts the app.
-const profileName = await api.profile.info().then((/** @type {any} */ p) => p.name, () => '');
+// It asks the Core, which may be slow or hung, so the window doesn't wait for it: the name joins the button when it comes (HOU-PERF-001).
+let profileName = '';
+api.profile.info().then((/** @type {any} */ p) => { profileName = p.name; spaceLabel(space); }, () => {});
 const layout = info.layout;
 // Settings › Startup: start with the terminal panel closed, for this launch, without saving it as closed.
 if (layout.startTerminal === false) layout.terminalOpen = false;
@@ -89,22 +92,45 @@ function dragSplitter(handle, move, done) {
   });
 }
 
-dragSplitter($('side-split'), (e) => {
-  layout.sidebarWidth = Math.min(600, Math.max(200, e.clientX));
-  document.documentElement.style.setProperty('--sidebar-w', `${layout.sidebarWidth}px`);
-}, () => api.saveLayout({ sidebarWidth: layout.sidebarWidth }));
+/**
+ * A splitter: dragged, or focused and moved with its arrow keys, Home and End (HOU-UX-009), always
+ * inside its limits, and saved. Its aria-value* say the size in pixels.
+ * @param {HTMLElement} handle
+ * @param {{ key: 'sidebarWidth' | 'terminalHeight' | 'chatWidth', css: string, min: () => number, max: () => number, fromPointer: (e: PointerEvent) => number, grow: 'ArrowRight' | 'ArrowLeft' | 'ArrowUp' }} s
+ */
+function splitter(handle, s) {
+  const show = () => {
+    handle.setAttribute('aria-valuemin', String(s.min()));
+    handle.setAttribute('aria-valuemax', String(Math.max(s.min(), s.max())));
+    handle.setAttribute('aria-valuenow', String(layout[s.key]));
+  };
+  const put = (/** @type {number} */ v) => {
+    layout[s.key] = Math.max(s.min(), Math.min(s.max(), v));
+    document.documentElement.style.setProperty(s.css, `${layout[s.key]}px`);
+    show();
+  };
+  const save = () => api.saveLayout({ [s.key]: layout[s.key] });
+  dragSplitter(handle, (e) => put(s.fromPointer(e)), save);
+  handle.addEventListener('keydown', (e) => {
+    const v = splitterKey(e.key, e.shiftKey, { value: layout[s.key], min: s.min(), max: Math.max(s.min(), s.max()), grow: s.grow });
+    if (v === null) return;
+    e.preventDefault();
+    put(v);
+    reportBounds();
+    terminals.fitActive();
+    save();
+  });
+  handle.addEventListener('focus', show);
+  show();
+}
 
-dragSplitter($('term-split'), (e) => {
-  layout.terminalHeight = Math.min(window.innerHeight - 200, Math.max(120, window.innerHeight - e.clientY));
-  document.documentElement.style.setProperty('--term-h', `${layout.terminalHeight}px`);
-}, () => api.saveLayout({ terminalHeight: layout.terminalHeight }));
-
+splitter($('side-split'), { key: 'sidebarWidth', css: '--sidebar-w', min: () => 200, max: () => 600, fromPointer: (e) => e.clientX, grow: 'ArrowRight' });
+splitter($('term-split'), { key: 'terminalHeight', css: '--term-h', min: () => 120, max: () => window.innerHeight - 200, fromPointer: (e) => window.innerHeight - e.clientY, grow: 'ArrowUp' });
 // The chat pane on the right; its width leaves the browser at least 320 px.
-dragSplitter($('chat-split'), (e) => {
-  const room = window.innerWidth - (appEl.classList.contains('no-sidebar') ? 0 : layout.sidebarWidth) - 320;
-  layout.chatWidth = Math.max(260, Math.min(800, room, window.innerWidth - e.clientX));
-  document.documentElement.style.setProperty('--chat-w', `${layout.chatWidth}px`);
-}, () => api.saveLayout({ chatWidth: layout.chatWidth }));
+splitter($('chat-split'), {
+  key: 'chatWidth', css: '--chat-w', min: () => 260, grow: 'ArrowLeft', fromPointer: (e) => window.innerWidth - e.clientX,
+  max: () => Math.min(800, window.innerWidth - (appEl.classList.contains('no-sidebar') ? 0 : layout.sidebarWidth) - 320),
+});
 
 /** Show or hide the chat pane, and remember it. @param {boolean} open */
 function setChatOpen(open) {
@@ -139,14 +165,15 @@ async function openTerminal(cwd, shell) {
   try {
     return await terminals.open(cwd, shell);
   } catch (err) {
-    toast(`Couldn't start a terminal: ${err instanceof Error ? err.message : err}`);
+    toast(`Couldn't start a terminal: ${err instanceof Error ? err.message : err}`, null, { error: true });
     return null;
   }
 }
 
 $('term-new').addEventListener('click', () => openTerminal());
 $('term-shells').addEventListener('click', async () => {
-  const picked = await api.menu(info.shells.map((/** @type {{ id: string, label: string }} */ s) => ({ id: s.id, label: s.label })));
+  // Asked now, not at boot: the WSL distributions may still have been loading then (HOU-PERF-001).
+  const picked = await api.menu((await api.shells()).map((/** @type {{ id: string, label: string }} */ s) => ({ id: s.id, label: s.label })));
   if (picked) openTerminal(undefined, picked);
 });
 
@@ -247,7 +274,7 @@ async function answerApproval(answer) {
   try {
     await api.approvals.decide(card.id, answer);
   } catch (err) {
-    toast(`Couldn't answer: ${err instanceof Error ? err.message : err}`);
+    toast(`Couldn't answer: ${err instanceof Error ? err.message : err}`, null, { error: true });
   }
 }
 
@@ -260,7 +287,7 @@ api.approvals.list().then((/** @type {any[]} */ list) => { approvalCards = list;
 // Stop All: no confirm, it's the emergency button. Main does the work; the toast comes back the
 // same way for the button, the hotkey and the tray.
 $('settings-open').addEventListener('click', () => runAction('settings'));
-$('stop-all').addEventListener('click', () => { api.agents.stopAll().catch((/** @type {unknown} */ err) => toast(errText(err))); });
+$('stop-all').addEventListener('click', () => { api.agents.stopAll().catch((/** @type {unknown} */ err) => toast(errText(err), null, { error: true })); });
 api.agents.onStopped((/** @type {import('./shared/stopall.js').StopAllResult} */ r) => {
   const text = stopAllText(r);
   toast(text);
@@ -537,7 +564,7 @@ function nextId(store, id) {
   return '';
 }
 
-star.addEventListener('click', () => { bookmarkPage().catch((err) => toast(markError(err))); });
+star.addEventListener('click', () => { bookmarkPage().catch((err) => toast(markError(err), null, { error: true })); });
 /**
  * A menu or form of the shell's covers the page, or stops covering it: the page is a view
  * drawn above the window, so it's hidden meanwhile, unless a pane still covers it after.
@@ -696,10 +723,11 @@ api.downloads.onEvent((/** @type {{ state: string, name: string, file?: string, 
 
 const sidebar = new Sidebar({
   api, layout, openUrl, marks, openManager: (place) => bookmarkManager.open(place),
-  bookmarkPage: (place) => { bookmarkPage(place).catch((err) => toast(markError(err))); }, coverPage, openTerminal: (cwd) => openTerminal(cwd), viewDoc, openCronsole, openSettings: (section) => prefsPane.open(section), openHome: () => showHome(),
+  bookmarkPage: (place) => { bookmarkPage(place).catch((err) => toast(markError(err), null, { error: true })); }, coverPage, openTerminal: (cwd) => openTerminal(cwd), viewDoc, openCronsole, openSettings: (section) => prefsPane.open(section), openHome: () => showHome(),
   // An agent session's tab: main opened it (term:opened) or it was already open.
   focusTerminal: (id) => { setTerminalOpen(true); terminals.activate(id); },
 });
+sidebar.setSchedule(Boolean(cron.configured));
 
 // ---- address-bar suggestions -------------------------------------------------
 // Pages from Recent, Houston's bookmarks and the browser bookmarks the sidebar shows that match
@@ -788,11 +816,17 @@ const spaceBtn = $('workspace');
  * opens fresh shells in its saved folders; nothing is typed into them.
  * @param {SpaceInfo} w
  */
-async function showSpace(w) {
-  space = w;
+/** The 🧭 button's text and title for a workspace. @param {SpaceInfo} w */
+function spaceLabel(w) {
   const cur = w.list.find((x) => x.id === w.active);
   spaceBtn.textContent = `🧭 ${profileName && profileName !== 'Default' ? `${profileName} · ` : ''}${cur && w.active !== 'default' ? cur.name : 'Houston'}`;
   spaceBtn.title = `Workspace: ${cur?.name || 'Default'}${w.folder ? ` (${w.folder})` : ''}. Click to switch, add or remove a workspace.`;
+  return cur;
+}
+
+async function showSpace(w) {
+  space = w;
+  const cur = spaceLabel(w);
   sidebar.setRoot(cur?.hubId || '', cur?.folder || '');
   terminals.showWorkspace(w.active);
   home.workspaceChanged();
@@ -874,7 +908,7 @@ function renderSpaceMenu(prof) {
     ph.append(mk('span', '', 'Profiles'));
     parts.push(mk('div', 'sm-sep'), ph, ...profs.map((p) => menuRow({
       dot: p.active ? 'ok' : '', name: p.name,
-      sub: [p.quarantine ? '🧪 quarantine' : '', p.active ? 'this window' : 'restarts Houston'].filter(Boolean).join(' · '),
+      sub: [p.quarantine ? `🧪 ${QUARANTINE_NOTE}` : '', p.active ? 'this window' : 'restarts Houston'].filter(Boolean).join(' · '),
       right: p.active ? mk('span', 'sm-pill', 'current') : null,
       onPick: p.active ? null : () => api.profile.switch(p.id),
     })));
@@ -1131,7 +1165,7 @@ function runAction(action) {
   if (action === 'palette') palette.open();
   if (action === 'connections') connections.open();
   if (action === 'settings') prefsPane.open();
-  if (action === 'bookmark-page') bookmarkPage().catch((err) => toast(markError(err)));
+  if (action === 'bookmark-page') bookmarkPage().catch((err) => toast(markError(err), null, { error: true }));
   if (action === 'bookmark-manager') bookmarkManager.open();
   if (action === 'health') openUrl(HEALTH_URL);
   if (action === 'projects') openUrl(PROJECTS_URL);

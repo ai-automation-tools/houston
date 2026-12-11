@@ -53,17 +53,17 @@ const SYSTEM = [
  */
 
 /**
- * The key and model from the environment. ACC_CHAT_API_KEY wins over ANTHROPIC_API_KEY,
+ * The key and model from the environment. HOUSTON_CHAT_API_KEY wins over ANTHROPIC_API_KEY,
  * so a user can keep the key away from Claude Code, which would bill it too.
  * @param {Record<string, string | undefined>} env
  */
 export function chatConfig(env) {
-  const apiKey = (env.ACC_CHAT_API_KEY || env.ANTHROPIC_API_KEY || '').trim();
-  const model = (env.ACC_CHAT_MODEL || env.ANTHROPIC_MODEL || '').trim();
+  const apiKey = (env.HOUSTON_CHAT_API_KEY || env.ANTHROPIC_API_KEY || '').trim();
+  const model = (env.HOUSTON_CHAT_MODEL || env.ANTHROPIC_MODEL || '').trim();
   /** @type {string[]} */
   const missing = [];
-  if (!apiKey) missing.push('ANTHROPIC_API_KEY (or ACC_CHAT_API_KEY)');
-  if (!model) missing.push('ACC_CHAT_MODEL (or ANTHROPIC_MODEL)');
+  if (!apiKey) missing.push('ANTHROPIC_API_KEY (or HOUSTON_CHAT_API_KEY)');
+  if (!model) missing.push('HOUSTON_CHAT_MODEL (or ANTHROPIC_MODEL)');
   return { apiKey, model, missing };
 }
 

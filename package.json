@@ -1,5 +1,6 @@
 {
   "name": "ai-command-center",
+  "productName": "Houston",
   "version": "0.1.0",
   "private": true,
   "description": "One window for the browser, PowerShell terminals, a sidebar over your project folders, and an agent harness.",
@@ -15,12 +16,15 @@
     "ctl": "node core/ctl.js",
     "harness": "node core/harness.js",
     "gate": "node abuse/gate.js",
+    "notices": "node scripts/third-party-notices.mjs",
     "lint": "node scripts/lint.js",
     "test": "node --test \"tests/**/*.test.js\"",
+    "coverage": "node --test --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-include=\"core/**\" \"tests/**/*.test.js\"",
     "smoke": "node scripts/smoke.js",
     "demo": "node scripts/demo.js",
     "scan:secrets": "gitleaks git --no-banner --redact .",
-    "spike:extensions": "node scripts/smoke.js https://www.bestbuy.com --install hdokiejnpimakedhajhdlcegeplioahd,chhjbpecpncaggjpdakmflnfcopglcmi"
+    "spike:extensions": "node scripts/smoke.js https://www.bestbuy.com --install hdokiejnpimakedhajhdlcegeplioahd,chhjbpecpncaggjpdakmflnfcopglcmi",
+    "dist": "node scripts/dist.mjs"
   },
   "dependencies": {
     "@ghostery/adblocker-electron": "^2.20.3",
@@ -42,5 +46,33 @@
   "allowScripts": {
     "node-pty@1.1.0": true,
     "koffi": false
+  },
+  "build": {
+    "appId": "dev.ai-automation-tools.houston",
+    "productName": "Houston",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "asar": false,
+    "npmRebuild": false,
+    "files": [
+      "package.json",
+      "LICENSE",
+      "src/**/*",
+      "!src/demo/**",
+      "core/**/*",
+      "scripts/Register-HoustonCore.ps1",
+      "scripts/mcp-stdio.js"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "include": "build/installer.nsh",
+      "artifactName": "Houston-Setup-${version}.${ext}"
+    }
   }
 }

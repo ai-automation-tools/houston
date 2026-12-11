@@ -32,7 +32,7 @@ const CARD_GAP = 16;
  *   showPanel: (name: string) => void,
  *   reviewApprovals: () => void,
  *   addWorkspace: () => void,
- *   toast: (text: string) => void,
+ *   toast: (text: string, action?: null, opts?: { error?: boolean }) => void,
  *   workspaces: () => { active: string, list: { id: string, name: string, folder: string }[] },
  *   sections: string[],
  *   links: { label: string, url: string }[],
@@ -305,7 +305,7 @@ export function createHome(o) {
   }
 
   /** @param {unknown} err */
-  function fail(err) { o.toast(errText(err)); }
+  function fail(err) { o.toast(errText(err), null, { error: true }); }
 }
 
 /** One row: a dot or icon, a name, a note, and buttons. The row itself opens when it can. @param {Item} r */

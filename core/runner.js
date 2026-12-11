@@ -1,8 +1,9 @@
 // The runner: turns one identity's grants into a container, starts it on a pseudo-terminal,
 // and ends it by closing the container. Every start, refusal and end is an audit event.
 //
-// A session runs on a frozen copy of its grants: the egress proxy decides against the
-// grants as they were at start, under the policy version recorded in session.start.
+// A session runs on a copy of its grants as they were at start, under the policy version recorded
+// in session.start; a grant removed or a deny added since is applied too (decideLive), a grant added
+// waits for the next session.
 
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -19,8 +20,9 @@ import { spawnHostPty } from './hostpty.js';
 import { systemEnv } from './launch.js';
 import { LaunchError, launchFailure, launchRequest } from './launch.js';
 import { PathError, canonicalPath, pathKey, resolvePath } from './paths.js';
-import { decide, globalDenies, policyVersion } from './policy.js';
+import { decide, decideLive, globalDenies, policyVersion } from './policy.js';
 import { draftGrants } from './learn.js';
+import { readRepoPolicy } from './repopolicy.js';
 
 export class RunnerError extends Error {
   /** @param {string} message */
@@ -106,13 +108,14 @@ export function compileGrants(grants, now = new Date()) {
  * @property {import('./backends.js').Where} [where] the operator's folders, to find backend programs; defaults from the environment
  * @property {(p: string) => boolean} [isFile] for tests
  * @property {ReturnType<typeof import('./approvals.js').createApprovals>} [approvals] where an `ask` waits; without it, `ask` is deny
- * @property {Pick<ReturnType<typeof import('./skills.js').createSkills>, 'forSession' | 'link'>} [skills] installed skills (H6); each attached one is mounted read-only
+ * @property {Pick<ReturnType<typeof import('./skills.js').createSkills>, 'forSession' | 'link'> & Partial<Pick<ReturnType<typeof import('./skills.js').createSkills>, 'snapshot'>>} [skills] installed skills (H6); each attached one is mounted read-only
  * @property {{ forSession: ReturnType<typeof import('./gateway.js').createGateway>['forSession'] }} [gateway] the MCP gateway; every session then gets one on its proxy port
  * @property {{ spawnWithPty: Function }} [sdk] defaults to @microsoft/mxc-sdk/v1
  * @property {(o: { command: string, cwd: string, env: Record<string, string>, size?: { rows: number, columns: number } }) => Promise<any>} [hostPty]
  *   a broad-access (unconfined) identity's terminal on the host; defaults to hostpty.js
  * @property {() => Date} [now]
  * @property {(name: string) => Promise<import('./backends.js').BackendCheck>} [backendCheck] a backend's version and flag contract (backends.js checkBackend)
+ * @property {{ sessions: number, children: number, childrenPerHour: number }} [limits] the session caps (SESSION_LIMITS, HOU-SEC-017)
  *
  * @typedef {object} StartSpec
  * @property {string} identity  e.g. 'local:dev-codex'
@@ -139,6 +142,22 @@ export const MAX_DEPTH = 2;
 /** The containment rung this runner starts sessions on, and the only one: no fallback rung (ADR-004, amended 2026-11-22). */
 export const CONTAINMENT = 'container';
 
+/** How many sessions run at once, and how many sub-agents one session may run at once and start an hour (HOU-SEC-017). */
+export const SESSION_LIMITS = Object.freeze({ sessions: 8, children: 4, childrenPerHour: 20 });
+const HOUR_MS = 60 * 60_000;
+
+/**
+ * Why a start would pass a limit, or null.
+ * @param {{ running: number, children: number, childrenLastHour: number, child: boolean }} now
+ * @param {{ sessions: number, children: number, childrenPerHour: number }} limits
+ */
+export function capRefusal({ running, children, childrenLastHour, child }, limits) {
+  if (running >= limits.sessions) return `at most ${limits.sessions} sessions run at once; stop one first`;
+  if (child && children >= limits.children) return `a session runs at most ${limits.children} sub-agents at once`;
+  if (child && childrenLastHour >= limits.childrenPerHour) return `a session starts at most ${limits.childrenPerHour} sub-agents an hour`;
+  return null;
+}
+
 /**
  * Can this machine run a container? The SDK's probe asks Windows without making one, so the
  * Core can say so at status time instead of at the first session.start (HOU-DOCS-007).
@@ -160,7 +179,7 @@ export function createRunner({
   db, audit, coreDir, tempRoot, agentsRoot, home = os.homedir(), sdk, now = () => new Date(), isFile, approvals, gateway, skills, hostPty = spawnHostPty,
   where = { home, appData: process.env.APPDATA ?? path.win32.join(home, 'AppData', 'Roaming'), PATH: process.env.PATH ?? '' },
   brokers = listBrokers, kill = (/** @type {number} */ pid) => process.kill(pid), stopDeadlineMs = STOP_DEADLINE_MS,
-  backendCheck = (name) => checkBackend(name, where, { isFile }),
+  backendCheck = (name) => checkBackend(name, where, { isFile }), limits = SESSION_LIMITS,
 }) {
   const globals = globalDenies({ home, coreDir });
   /** @type {Map<string, Session>} */
@@ -179,13 +198,47 @@ export function createRunner({
     resource: { type: 'Session', id: sessionId }, decision, ...extra,
   });
 
+  // Starts under way, each holding a slot until it's live or refused, and when each parent started its sub-agents.
+  /** @type {{ parent: string | null }[]} */
+  const starting = [];
+  /** @type {Map<string, number[]>} */
+  const spawned = new Map();
+
+  /**
+   * Start a session, within the limits (HOU-SEC-017).
+   * @param {StartSpec} spec
+   * @returns {Promise<Session>}
+   */
+  async function start(spec) {
+    const parent = spec.parentSession ?? null;
+    const t = now().getTime();
+    const recent = parent ? (spawned.get(parent) ?? []).filter((x) => t - x < HOUR_MS) : [];
+    const reason = capRefusal({
+      running: live.size + starting.length,
+      children: [...live.values(), ...starting].filter((s) => parent && s.parent === parent).length,
+      childrenLastHour: recent.length, child: parent !== null,
+    }, limits);
+    if (reason) {
+      event('session.start', String(spec.identity), crypto.randomUUID(), { result: 'deny', policy_version: policyVersion(db, globals), reasons: [reason] });
+      throw new RunnerError(reason);
+    }
+    const slot = { parent };
+    starting.push(slot);
+    if (parent) spawned.set(parent, [...recent, t]);
+    try {
+      return await startSession(spec);
+    } finally {
+      starting.splice(starting.indexOf(slot), 1);
+    }
+  }
+
   /**
    * Start a contained session.
    * @param {StartSpec} spec
    * @returns {Promise<Session>}
    * @throws {RunnerError} with a session.start deny event written first
    */
-  async function start({ identity, workspace, command, attended = true, program = {}, size, timeoutMs = 24 * 60 * 60_000, standingGrant, prompt, parentSession, runtime, learn = false }) {
+  async function startSession({ identity, workspace, command, attended = true, program = {}, size, timeoutMs = 24 * 60 * 60_000, standingGrant, prompt, parentSession, runtime, learn = false }) {
     if (typeof identity !== 'string' || !identity) throw new RunnerError('identity is an id like local:dev-codex');
     const id = crypto.randomUUID();
     const version = policyVersion(db, globals);
@@ -236,7 +289,14 @@ export function createRunner({
     const grants = /** @type {Grant[]} */ (db.prepare('SELECT id, resource, permission, effect, expires_at FROM grants WHERE identity_id = ?').all(identity));
     let ws;
     try { ws = resolvePath(workspace); } catch (e) { throw refuse(`workspace: ${/** @type {Error} */ (e).message}`); }
-    const policy = { grants, globals, policyVersion: version, now: now() };
+    // The workspace's own .houston/policy.json: deny grants for this session only, so a repo can narrow, never widen (HOU-PRODUCT-007).
+    let repoPolicy;
+    try { repoPolicy = readRepoPolicy(ws); } catch (e) { throw refuse(`the workspace's .houston/policy.json ${/** @type {Error} */ (e).message}`); }
+    const repoDenies = repoPolicy?.denies ?? [];
+    grants.push(...repoDenies);
+    // The table now, for decideLive: a grant removed while the session runs applies to its next request (HOU-SEC-018).
+    const current = () => ({ grants: [.../** @type {Grant[]} */ (db.prepare('SELECT id, resource, permission, effect, expires_at FROM grants WHERE identity_id = ?').all(identity)), ...repoDenies], policyVersion: policyVersion(db, globals) });
+    const policy = { grants, globals, policyVersion: version, now: now(), current };
     const request = (/** @type {string} */ action, /** @type {string} */ type, /** @type {string} */ rid) =>
       ({ principal: { type: 'Identity', id: identity }, action, resource: { type, id: rid }, context: { session_id: id, attended } });
     const onWs = decide(request('file.write', 'File', ws), policy);
@@ -285,6 +345,12 @@ export function createRunner({
     let req;
     try {
       fs.mkdirSync(win(temp), { recursive: true });
+      // Its skills are copies in its own folder, beside tmp and not in it, so nothing it writes and no later change to the installed files reaches them.
+      if (skills?.snapshot && skillSet.mounted.length) {
+        const snap = skills.snapshot(skillSet.mounted, path.join(win(root), id, 'skills'));
+        skillSet.mounted = snap.mounted;
+        skillSet.skipped.push(...snap.skipped);
+      }
       // Kept between sessions: the CLI's sign-in, settings and history for this identity.
       if (backend) fs.mkdirSync(backend.home, { recursive: true });
       if (backend && skills) skillSet.skipped.push(...skills.link(backend.home, skillSet.mounted));
@@ -303,7 +369,7 @@ export function createRunner({
           fallback: gw && (toRuntime ? (req, res) => (req.url?.startsWith(`${RELAY}/`) ? toRuntime(req, res) : gw.handle(req, res)) : gw.handle),
           // An `ask` waits in the approval inbox, holding the request, until the operator answers or it times out.
           check: async ({ host, port }) => {
-            const d = decide(request('net.connect', 'Host', `${host}:${port}`), { ...policy, now: now() });
+            const d = decideLive(request('net.connect', 'Host', `${host}:${port}`), { ...policy, now: now() });
             if (d.decision !== 'ask' || !approvals) return d;
             const o = await approvals.ask({
               identity, containment: who.containment, session_id: id, workspace: win(ws), action: 'net.connect', resource: { type: 'Host', id: `${host}:${port}` },
@@ -316,7 +382,7 @@ export function createRunner({
             audit.append({
               type: 'egress.connect', action: 'net.connect', identity: { subject: identity, containment: who.containment }, session_id: id,
               resource: { type: 'Host', id: `${e.host}:${e.port}` },
-              decision: { result: e.decision, policy_version: version, policy_ids: e.policy?.determining_policies ?? [], reasons: [e.reason] },
+              decision: { result: e.decision, policy_version: version, ...(e.policy?.live_policy_version ? { live_policy_version: e.policy.live_policy_version } : {}), policy_ids: e.policy?.determining_policies ?? [], reasons: e.policy?.live_policy_version ? [e.reason, ...e.policy.reasons.slice(-1)] : [e.reason] },
               egress: { scheme: e.scheme, method: e.method ?? null, address: e.address ?? null },
             });
           },
@@ -369,6 +435,7 @@ export function createRunner({
       skipped: compiled.skipped,
       ...(learn ? { learn: true } : {}),
       ...(runtime ? { runtime: { id: runtime.id, port: runtime.port, model: runtime.model } } : {}),
+      ...(repoPolicy ? { repoPolicy: { file: '.houston/policy.json', sha256: repoPolicy.hash, denies: repoDenies.length } } : {}),
       ...(skillSet.mounted.length || skillSet.skipped.length ? { skills: { mounted: skillSet.mounted.map((s) => s.name), skipped: skillSet.skipped } } : {}),
       // Hosts the manifest needs that no allow grant covers: the session will be refused them.
       ...(backend ? { backend: { name: who.backend, home: backend.home, missingHosts: backend.hosts.filter((h) => decide(request('net.connect', 'Host', h), policy).decision !== 'allow'),
@@ -377,7 +444,7 @@ export function createRunner({
     db.prepare('INSERT INTO sessions (id, identity_id, workspace, containment, attended, policy_version, started_at, standing_grant_id, parent_session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(id, identity, ws, unconfined ? 'unconfined' : 'container', attended ? 1 : 0, version, startedAt, standingGrant ?? null, parentSession ?? null);
     db.prepare('UPDATE identities SET last_used_at = ? WHERE id = ?').run(startedAt, identity);
-    event('session.start', identity, id, { result: 'allow', policy_version: version, policy_ids: onWs.determining_policies, reasons: ['started'] }, { launch, ...(standingGrant ? { standing_grant: standingGrant } : {}), ...(parentSession ? { parent_session: parentSession } : {}) });
+    event('session.start', identity, id, { result: 'allow', policy_version: version, policy_ids: onWs.determining_policies, reasons: ['started'] }, { launch, ...(standingGrant ? { standing_grant: standingGrant } : {}), ...(parentSession ? { parent_session_id: parentSession } : {}) });
 
     /**
      * A learning run's draft grants, each one a grant.proposed event. Read before cleanup removes the report.
@@ -420,6 +487,7 @@ export function createRunner({
       db.prepare('UPDATE sessions SET ended_at = ?, end_reason = ? WHERE id = ? AND ended_at IS NULL').run(now().toISOString(), reason, id);
       event('session.end', identity, id, { result: 'allow', policy_version: version }, { outcome: { status: exitCode === 0 ? 'ok' : 'error', error_code: exitCode == null ? reason : String(exitCode) } });
       live.delete(id);
+      spawned.delete(id);
       approvals?.endSession(id);
       // Its sub-agents end with it.
       await Promise.all([...live.values()].filter((c) => c.parent === id).map((c) => c.stop()));
@@ -476,6 +544,7 @@ export function createRunner({
 
   return {
     start,
+    limits,
     /** @param {string} id */
     get: (id) => live.get(id),
     list: () => [...live.values()].map(({ id, identity, workspace, startedAt, standingGrant, parent }) => ({ id, identity, workspace, startedAt, standingGrant, parent, containment: containmentOf(identity) })),
@@ -516,6 +585,20 @@ export function createRunner({
  * @returns {{ pid: number, containerId: string | null }[]}
  * @throws {Error} when the process list can't be read
  */
+/**
+ * A process's image name and parent, from the process list; null when it isn't running.
+ * @param {number} pid
+ * @returns {{ name: string, ppid: number } | null}
+ */
+export function processInfo(pid) {
+  if (process.platform !== 'win32' || !Number.isInteger(pid)) return null;
+  const ps = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const query = `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}"; if ($p) { ConvertTo-Json -Compress @{ name = $p.Name; ppid = $p.ParentProcessId } }`;
+  const r = spawnSync(ps, ['-NoProfile', '-NonInteractive', '-Command', query], { encoding: 'utf8', windowsHide: true, timeout: 30_000 });
+  if (r.error || r.status !== 0) throw new Error(`reading process ${pid} failed: ${r.error?.message ?? r.stderr.trim()}`);
+  return r.stdout.trim() ? JSON.parse(r.stdout) : null;
+}
+
 export function listBrokers() {
   if (process.platform !== 'win32') return [];
   const ps = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');

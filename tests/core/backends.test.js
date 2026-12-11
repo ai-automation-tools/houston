@@ -118,3 +118,16 @@ test('a backend check reads the version and names a contract flag the help no lo
   assert.equal(parseVersion('codex-cli 0.174.0'), '0.174.0');
   assert.equal(parseVersion('nothing'), null);
 });
+
+test('docs/INTEROP.md has a matrix row for every backend manifest, and none for one that is gone (HOU-AIMCP-010)', () => {
+  const doc = fs.readFileSync(new URL('../../docs/INTEROP.md', import.meta.url), 'utf8');
+  const matrix = doc.slice(doc.indexOf('## Compatibility matrix'), doc.indexOf('## Not yet'));
+  const rows = [...matrix.matchAll(/^\| `([a-z0-9-]+)` \|/gm)].map((m) => m[1]);
+  assert.deepEqual(rows.sort(), Object.keys(BACKENDS).sort());
+  for (const [id, b] of Object.entries(BACKENDS)) {
+    const row = matrix.split('\n').find((l) => l.startsWith(`| \`${id}\``)) ?? '';
+    assert.ok(row.includes(b.homeVar), `${id}: its config home`);
+    for (const h of b.hosts) assert.ok(row.includes(h), `${id}: host ${h}`);
+    for (const f of b.contract.flatMap((c) => c.flags)) assert.ok(row.includes(f), `${id}: contract flag ${f}`);
+  }
+});

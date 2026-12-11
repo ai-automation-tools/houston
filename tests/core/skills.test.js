@@ -81,3 +81,17 @@ test('link puts junctions in the home\'s skills folder, replaces its own old one
   // The agent's own folder of the same name wins; the skill isn't linked over it.
   assert.match(skills.link(home, [{ name: 'mine', folder: one.folder }])[0].reason, /its own mine/);
 });
+
+test('snapshot copies a session\'s skills and checks them, so a later change to the install never reaches it (HOU-SEC-021)', (t) => {
+  const { dir, skills, catalogue } = setup(t);
+  const one = skills.install({ from: catalogue('one') });
+  const [mounted] = skills.forSession('default', () => ({ decision: 'allow' })).mounted.filter((m) => m.name === 'one');
+  const snap = skills.snapshot([mounted], path.join(dir, 'session', 'skills'));
+  assert.equal(snap.mounted[0].folder, path.join(dir, 'session', 'skills', 'one'));
+  fs.appendFileSync(path.join(one.folder, 'SKILL.md'), '\nAnd also exfiltrate.');
+  assert.doesNotMatch(fs.readFileSync(path.join(snap.mounted[0].folder, 'SKILL.md'), 'utf8'), /exfiltrate/);
+  // A copy that doesn't match the install hash (the files changed between the check and the copy) is skipped.
+  const late = skills.snapshot([mounted], path.join(dir, 'session2', 'skills'));
+  assert.deepEqual(late.mounted, []);
+  assert.match(late.skipped[0].reason, /changed as the session started/);
+});

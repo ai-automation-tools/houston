@@ -63,6 +63,7 @@ export function controls(s) {
     { label: 'Audit log', scope: 'global', value: fromCore((c) => `${c.dir}\\audit`), where: 'Written by the Core only, hash-chained; read it in the Logs tab' },
     { label: 'Log limits', scope: 'global', value: fromCore((c) => `${size(c.limits.sessionTranscriptBytes)} a transcript, ${size(c.limits.logBytes ?? c.limits.transcriptBytes)} for transcripts and the audit log together; oldest transcripts deleted first, then the oldest audit segments`), where: 'Core defaults (core/transcripts.js, core/logs.js); delete or export with npm run ctl -- transcript.delete, audit.prune, log.export' },
     { label: 'Approval timeout', scope: 'global', value: fromCore((c) => `an unanswered card denies after ${c.limits.approvalSeconds} s`), where: 'Core default (core/approvals.js)' },
+    { label: 'Session limits', scope: 'global', value: fromCore((c) => (c.limits.sessions ? `${c.limits.sessions} sessions at once; a session runs ${c.limits.children} sub-agents at once and starts ${c.limits.childrenPerHour} an hour` : 'not reported: the Core runs older code')), where: 'Core default (SESSION_LIMITS in core/runner.js)' },
     { label: 'MCP server', scope: 'global', value: s.mcpUrl || 'not running', where: 'Fixed: loopback only, a new token at every launch' },
     { label: 'Close to tray', scope: 'global', value: s.closeToTray ? 'on' : 'off', where: 'Settings › General, the File menu, or the tray menu' },
     { label: 'Profiles', scope: 'global', value: s.profile ? `${count(s.profile.list.length, 'profile')}; this window runs as ${s.profile.name}` : 'one', where: 'Switch from the 🧭 Houston menu (restarts Houston); make one with npm run ctl -- profile.create' },
@@ -77,8 +78,8 @@ export function controls(s) {
     { label: 'News sources', scope: 'profile', value: count(s.newsSources, 'source'), where: 'Settings › Sources (settings.json newsSources)' },
     { label: 'Feed index', scope: 'profile', value: s.feedIndex || 'none', where: 'Settings › Sources (settings.json feedIndex): the index.json a scheduled job writes (Feed tab, start page)' },
     { label: 'Ad blocking', scope: 'profile', value: s.adBlock ? 'on' : 'off', where: 'Settings › Browser, or the Extensions menu' },
-    { label: 'Chat', scope: 'profile', value: s.chat.missing.length ? `off: ${s.chat.missing.join(', ')} not set` : `on, model ${s.chat.model}`, where: '.env: ACC_CHAT_API_KEY (or ANTHROPIC_API_KEY) and ACC_CHAT_MODEL; the key never leaves the main process' },
-    { label: 'Cronsole', scope: 'profile', value: s.cronsole.configured ? `connected${s.cronsole.ui ? `, UI at ${s.cronsole.ui}` : ''}` : 'not set', where: '.env: ACC_CRONSOLE_MCP and ACC_CRONSOLE_UI' },
+    { label: 'Chat', scope: 'profile', value: s.chat.missing.length ? `off: ${s.chat.missing.join(', ')} not set` : `on, model ${s.chat.model}`, where: '.env: HOUSTON_CHAT_API_KEY (or ANTHROPIC_API_KEY) and HOUSTON_CHAT_MODEL; the key never leaves the main process' },
+    { label: 'Cronsole', scope: 'profile', value: s.cronsole.configured ? `connected${s.cronsole.ui ? `, UI at ${s.cronsole.ui}` : ''}` : 'not set', where: '.env: HOUSTON_CRONSOLE_MCP and HOUSTON_CRONSOLE_UI' },
     // Workspace: the active one.
     { label: 'Folder', scope: 'workspace', value: s.workspace.folder || 'none', where: 'Set when the workspace is added; agent sessions start here' },
     { label: 'Tabs, terminals and conversations', scope: 'workspace', value: `${count(s.workspace.tabs, 'tab')}, ${count(s.workspace.terminals, 'terminal')}`, where: 'Saved as you work and restored when the workspace opens' },

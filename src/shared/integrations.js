@@ -55,7 +55,9 @@ const NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/;
  * @typedef {{ name: string, description?: string, inputSchema?: unknown, was?: string }} Tool
  * @typedef {{ added: string[], removed: string[], changed: { name: string, fields: string[], was?: string, is?: string }[], newHints: string[] }} Diff
  * @typedef {{ name: string, identity: string, transport: 'container' | 'host' | 'http', command: string | null, url?: string,
- *   env: Record<string, string>, pathDirs: string[], state: string, tools: Tool[] | null, toolsHash: string | null, pinnedHash: string | null, diff?: Diff }} Server
+ *   env: Record<string, string>, pathDirs: string[], state: string, tools: Tool[] | null, toolsHash: string | null, pinnedHash: string | null, diff?: Diff,
+ *   flags?: { name: string, flags: string[] }[],
+ *   lastStart?: { at: string, ok: boolean, ms: number, error?: string }, lastCall?: { at: string, status: string } }} Server
  * @typedef {'install' | 'pin' | 'disable' | 'remove'} Act
  * @typedef {{ act: Act, label: string, title: string }} Action
  * @typedef {{ name: string, state: string, tone: 'ready' | 'idle' | 'exited', icon: string, where: string, sub: string,
@@ -87,6 +89,20 @@ export function toolsHashArg(hash) {
  * @param {Server[]} servers mcp.list's answer
  * @returns {ServerRow[]}
  */
+/**
+ * A server's last start and call since the Core started (HOU-AIMCP-008), as the row's tail:
+ * " · last start 2.1 s ok", " · ⚠ last start failed: <why>", " · last call failed".
+ * @param {Pick<Server, 'lastStart' | 'lastCall'>} s
+ */
+export function healthText(s) {
+  const st = s.lastStart;
+  if (st && !st.ok) return ` · ⚠ last start failed: ${(st.error ?? 'no reason given').slice(0, 160)}`;
+  const parts = [];
+  if (st) parts.push(`last start ${(st.ms / 1000).toFixed(1)} s ok`);
+  if (s.lastCall && s.lastCall.status !== 'ok') parts.push(`last call ${s.lastCall.status === 'denied' ? 'refused' : 'failed'}`);
+  return parts.length ? ` · ${parts.join(' · ')}` : '';
+}
+
 export function serverRows(servers) {
   const order = ['needs_review', 'installed', 'discovered', 'pinned', 'disabled'];
   return servers
@@ -107,8 +123,11 @@ export function serverRows(servers) {
         needs_review: { sub: `its tools changed since you pinned them${diffSummary(s.diff) ? `: ${diffSummary(s.diff)}` : ` (${tools} now)`}. Review them and pin again; calls are refused until then`, tone: 'exited', icon: '⚠', actions: [pin, off, remove] },
         disabled: { sub: 'disabled', tone: 'exited', icon: '■', actions: s.toolsHash ? [pin, read, remove] : [read, remove] },
       })[s.state] ?? { sub: s.state, tone: 'exited', icon: '?', actions: [remove] };
+      // Before a pin, what the gateway flagged in the tools (HOU-AIMCP-002): hidden characters, instruction-like text.
+      const flagged = ['installed', 'needs_review'].includes(s.state) && s.flags?.length
+        ? ` · ⚠ read before pinning: ${s.flags.map((f) => `${f.name} (${f.flags.join(', ')})`).join('; ')}` : '';
       return {
-        name: s.name, state: s.state, tone: by.tone, icon: by.icon, sub: by.sub, actions: by.actions,
+        name: s.name, state: s.state, tone: s.lastStart?.ok === false && by.tone === 'ready' ? 'exited' : by.tone, icon: by.icon, sub: by.sub + flagged + healthText(s), actions: by.actions,
         where: http ? 'http · unconfined' : s.transport === 'host' ? 'host · unconfined' : 'contained',
         runs: http ? s.url ?? '' : s.command ?? '',
         env: Object.entries(s.env ?? {}).map(([k, v]) => `${k} = ${v}`),
@@ -117,6 +136,27 @@ export function serverRows(servers) {
     })
     .sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state) || a.name.localeCompare(b.name));
 }
+
+/**
+ * What an inline confirm says before something that can't be undone (HOU-UX-013). The sentence
+ * stays under the row until Confirm, Cancel or Esc; there is no timer.
+ * @param {{ kind: 'secret', name: string, servers: { name: string, env: string[] }[] } | { kind: 'server', name: string } | { kind: 'standing', id: string }} what
+ *   servers: the Integrations rows, to count who names the secret
+ */
+export function confirmText(what) {
+  if (what.kind === 'secret') {
+    const users = what.servers.filter((r) => r.env.some((e) => new RegExp(`(^|\\s)secret:${what.name}$`).test(e))).map((r) => r.name);
+    const who = users.length
+      ? `${users.length === 1 ? '1 server uses it' : `${users.length} servers use it`} (${users.join(', ')}) and will get nothing until it is set again.`
+      : 'No server names it.';
+    return `Delete the secret "${what.name}" for good? ${who}`;
+  }
+  if (what.kind === 'server') return `Remove ${what.name}? Calls to it are refused at once, its grants go and its identity is suspended. Registered again, it starts fresh.`;
+  return `Revoke ${what.id} for good? No scheduled run starts under it again, and its id stays taken. A run going now carries on.`;
+}
+
+/** What pinning allows, said where the tools wait (HOU-UX-013). @param {number} n */
+export const pinText = (n) => `Pin lets this server's ${n} tool${n === 1 ? '' : 's'} run for every identity whose grants name it. Read the tools below first.`;
 
 /**
  * @param {{ name: string, created_at: string, updated_at: string, last_used_at: string | null }[]} secrets secret.list's answer: names and dates, never values

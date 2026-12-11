@@ -39,3 +39,21 @@ export function profileRows(list, active) {
   const all = list.some((p) => p.id === active) ? list : [{ id: active, displayName: active }, ...list];
   return all.map((p) => ({ id: p.id, name: p.displayName, active: p.id === active, quarantine: p.preset === 'quarantine' }));
 }
+
+/** What a quarantine profile holds to, where the 🧭 menu lists it (HOU-UX-012; core/README.md, The quarantine preset). */
+export const QUARANTINE_NOTE = 'Trial profile: no secrets, one host per network grant, servers run in their own container';
+
+/**
+ * The confirm before switching profiles relaunches Houston, or null when nothing would close
+ * (HOU-UX-012). Agent sessions run in the Core, so they carry on in their own profile.
+ * @param {{ name: string, terminals: number, devServers: number }} p
+ * @returns {{ message: string, detail: string } | null}
+ */
+export function switchWarning({ name, terminals, devServers }) {
+  const closing = [terminals && `${terminals} terminal${terminals === 1 ? '' : 's'}`, devServers && `${devServers} dev server${devServers === 1 ? '' : 's'}`].filter(Boolean);
+  if (!closing.length) return null;
+  return {
+    message: `Switch to "${name}"?`,
+    detail: `Houston restarts in that profile, and ${closing.join(' and ')} open now will close. Agent sessions keep running in their own profile.`,
+  };
+}

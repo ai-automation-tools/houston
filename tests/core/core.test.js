@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { CoreLockedError, migrate, openDb } from '../../core/db.js';
 import { MIGRATIONS } from '../../core/migrations.js';
 import { callControl } from '../../core/control.js';
-import { dataDir, sessionTemp, start } from '../../core/main.js';
+import { coreRoots, dataDir, sessionTemp, start } from '../../core/main.js';
 
 const MAIN = fileURLToPath(new URL('../../core/main.js', import.meta.url));
 const NOW = '2026-01-01T00:00:00Z';
@@ -34,7 +34,7 @@ const tables = (db) => db.prepare("SELECT name FROM sqlite_schema WHERE type = '
 test('migrate builds schema v1 on an empty database and does nothing the second time', () => {
   const db = openDb(':memory:');
   assert.deepEqual(migrate(db), { from: 0, to: MIGRATIONS.length });
-  assert.deepEqual(tables(db), ['grants', 'identities', 'mcp_servers', 'memories', 'profiles', 'secrets', 'sessions', 'skills', 'standing_grants']);
+  assert.deepEqual(tables(db), ['audit_anchor', 'grants', 'identities', 'mcp_servers', 'memories', 'profiles', 'secrets', 'sessions', 'skills', 'standing_grants']);
   assert.equal(version(db), MIGRATIONS.length);
   assert.deepEqual(migrate(db), { from: MIGRATIONS.length, to: MIGRATIONS.length });
 });
@@ -199,6 +199,7 @@ test('the entry point exits 2 while another process holds the lock, and a killed
     first.once('exit', (code) => { clearTimeout(timer); reject(new Error(`the Core exited ${code}: ${err}`)); });
   });
   assert.equal(JSON.parse(line).event, 'core.start');
+  assert.equal(JSON.parse(line).node, process.version);
   // On Windows it serves the Control API, named in control.json.
   if (process.platform === 'win32') {
     assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'control.json'), 'utf8')).pipe, JSON.parse(line).pipe);
@@ -218,4 +219,15 @@ test('the entry point exits 2 while another process holds the lock, and a killed
     first.once('exit', () => { clearTimeout(timer); resolve(undefined); });
   });
   start(dir).close();
+});
+
+test('coreRoots: the folders the Core restricts at start, its ProgramData parent only when the default is used (HOU-SEC-007)', () => {
+  const data = path.join('L', 'houston-core');
+  assert.deepEqual(coreRoots(data, { ProgramData: 'P' }).map((d) => path.relative('.', d)), [
+    path.join('P', 'houston-core'), path.join('P', 'houston-core', 'sessions'), path.join('P', 'houston-core', 'quarantine'), path.join('L', 'houston-skills'), path.join('L', 'houston-profiles'),
+  ].map((d) => path.relative('.', path.resolve(d))));
+  const mine = path.resolve('D:/temp/hs');
+  const set = coreRoots(data, { HOUSTON_SESSION_TEMP: mine, ProgramData: 'P' });
+  assert.equal(set[0], mine, 'not the parent of a folder you chose');
+  assert.equal(set[1], path.join(path.dirname(mine), 'quarantine'));
 });

@@ -44,6 +44,25 @@ export function isAllowedNavigation(url, from = '') {
   return /^(https?|chrome-extension|about):/i.test(url);
 }
 
+/** An acc: or file: URL, normalised so two spellings of one page compare equal; '' for any other. @param {string} url */
+export function appPageKey(url) {
+  if (!/^(acc|file):/i.test(url)) return '';
+  try { return new URL(url).href; } catch { return url; }
+}
+
+/**
+ * Whether a tab's navigation is a load no page asked for (no initiating frame: the app's loadURL,
+ * or an extension's chrome.tabs.update, which calls loadURL and so skips will-navigate) to an acc:
+ * or file: page this tab was never sent to by the app (HOU-SEC-010). Reload and history go back to
+ * pages it reached, so they pass.
+ * @param {{ url: string, isMainFrame: boolean, isSameDocument: boolean, initiator?: unknown }} nav
+ * @param {Set<string>} reached appPageKey of every app page this tab was sent to or committed
+ */
+export function unaskedAppLoad(nav, reached) {
+  const key = appPageKey(nav.url);
+  return Boolean(key && nav.isMainFrame && !nav.isSameDocument && !nav.initiator && !reached.has(key));
+}
+
 /**
  * Whether a file: URL is a path on a drive of this machine (file:///C:/…), with no host.
  * One with a host (file://server/share, however it's spelled) makes Windows sign in to that

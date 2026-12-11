@@ -8,14 +8,16 @@ import { diffAreas, gitUrl } from './shared/git.js';
 import { devUrl } from './shared/devservers.js';
 import { runLogUrl, runStateText } from './shared/runs.js';
 import { recentIcon } from './shared/recent.js';
+import { SIDE_GROUPS, groupOf } from './shared/sidegroups.js';
+import { STARTERS } from './shared/agents.js';
 import { isBrowserSource } from './shared/bookmarks.js';
 import { dragRow, dropArea, editInPlace, mk, placesIn, popHead, popMenu, popRow, sourceOf } from './bookmarks.js';
 import { pushEntry } from './shared/mcplog.js';
-import { logDay, logRow, transcriptUrl } from './shared/logs.js';
-import { armedLabel, hubLabel, resultWord, tabLabel } from './shared/labels.js';
+import { explainRequest, logDay, logRow, transcriptUrl } from './shared/logs.js';
+import { hubLabel, resultWord, tabLabel } from './shared/labels.js';
 import { IDENTITIES_URL, identityAnchor } from './shared/identities.js';
 import { startTitle } from './shared/agents.js';
-import { toolDetail } from './shared/integrations.js';
+import { confirmText, pinText, toolDetail } from './shared/integrations.js';
 import { absPath, nodeAt, defaultAction, faviconEntry, faviconUrls, fileMenu, flatten, flattenBookmarks, isContainer, orderDots, searchAll, terminalDir } from './shared/tree.js';
 
 const ICONS = {
@@ -50,6 +52,8 @@ export class Sidebar {
    */
   constructor({ api, layout, openUrl, openTerminal, viewDoc, openCronsole, focusTerminal, openSettings, openHome, marks, openManager, bookmarkPage, coverPage = () => {} }) {
     this.api = api;
+    /** Agent sessions running at the last load; undefined until the first (HOU-UX-007). @type {number | undefined} */
+    this.agentsRunning = undefined;
     /** Houston's bookmarks, shared with the ☆ and the manager page. */
     this.marks = marks;
     this.openManager = openManager;
@@ -128,13 +132,20 @@ export class Sidebar {
       status: /** @type {HTMLElement} */ (document.getElementById('hub-status')),
     };
     this.current = 'files';
+    // The section shown (HOU-UX-014), and the tab each section showed last, so going back to one returns to it.
+    this.group = 'work';
+    /** @type {Record<string, string>} */
+    this.lastTab = Object.fromEntries(SIDE_GROUPS.map((g) => [g.id, g.tabs[0]]));
 
     for (const btn of this.tabButtons()) {
       btn.addEventListener('click', () => this.show(btn.dataset.panel || 'files'));
     }
+    for (const btn of this.groupButtons()) {
+      btn.addEventListener('click', () => this.show(this.lastTab[btn.dataset.group || 'work']));
+    }
     // One row of icon tabs; what doesn't fit goes behind », a native menu so it draws over the browser view.
     /** @type {HTMLElement} */ (document.getElementById('side-more')).addEventListener('click', async () => {
-      const hidden = this.tabButtons().filter((b) => b.hidden);
+      const hidden = this.tabButtons().filter((b) => b.hidden && !b.hasAttribute('data-out'));
       const picked = await this.api.menu(hidden.map((b) => {
         const count = b.querySelector('.tab-badge')?.textContent;
         return { id: b.dataset.panel || 'files', label: `${b.dataset.panel === this.current ? '✓ ' : ''}${b.getAttribute('aria-label')}${count ? ` (${count})` : ''}` };
@@ -174,6 +185,7 @@ export class Sidebar {
     document.getElementById('dev-refresh')?.addEventListener('click', () => this.loadDev());
     api.dev.onChanged(() => { if (this.current === 'dev') this.loadDev(); });
     document.getElementById('agents-refresh')?.addEventListener('click', () => this.loadAgents());
+    document.getElementById('agents-new')?.addEventListener('click', () => this.newAgent());
     document.getElementById('agents-identities')?.addEventListener('click', () => this.openUrl(IDENTITIES_URL));
     api.agents.onChanged(() => { if (this.current === 'agents') this.loadAgents(); });
     document.getElementById('logs-refresh')?.addEventListener('click', () => this.loadLogs());
@@ -243,21 +255,21 @@ export class Sidebar {
     }
   }
 
-  /** The MCP tab's count of agent work waiting for a click or still running. */
+  /** The Activity tab's count of agent work waiting for a click or still running (the MCP tab until HOU-UX-014). */
   showWorkCount() {
     const btn = /** @type {HTMLElement | null} */ (document.querySelector('.side-tabs [data-panel="mcp"]'));
     if (!btn) return;
     const open = this.work.filter((w) => w.open);
     btn.querySelector('.tab-badge')?.remove();
-    btn.title = "MCP: calls agents made to the app's MCP server, and the commands and tasks they asked to run";
+    btn.title = "Activity: calls agents made to the app's MCP server, and the commands and tasks they asked to run";
     if (open.length) {
       const badge = document.createElement('span');
       badge.className = 'tab-badge work';
       badge.textContent = String(open.length);
       btn.append(badge);
-      btn.title = `MCP:\n${open.slice(0, 10).map((w) => `${w.label}: ${w.text}`).join('\n')}`;
+      btn.title = `Activity:\n${open.slice(0, 10).map((w) => `${w.label}: ${w.text}`).join('\n')}`;
     }
-    btn.setAttribute('aria-label', tabLabel('MCP', open.length, 'call waiting or running', 'calls waiting or running'));
+    btn.setAttribute('aria-label', tabLabel('Activity', open.length, 'call waiting or running', 'calls waiting or running'));
     this.markMore();
   }
 
@@ -294,6 +306,7 @@ export class Sidebar {
     const list = document.createElement('div');
     for (const node of orderDots(nodes, this.dotsFirst)) list.append(this.fileRow(node, 0));
     this.el.files.append(list);
+    rovingTree(list, 'Files');
   }
 
   /** @param {boolean} [fresh] */
@@ -318,15 +331,18 @@ export class Sidebar {
   }
 
   /**
-   * One tree row, lazily expanding its children on first open.
+   * One tree row, lazily expanding its children on first open. In the Files tree it's a
+   * treeitem with its level and open state (HOU-UX-006); in search results, a button.
    * @param {HubNode} node
    * @param {number} depth
+   * @param {{ tree?: boolean }} [opts]
    */
-  fileRow(node, depth) {
+  fileRow(node, depth, { tree = true } = {}) {
     const wrap = document.createElement('div');
     const row = document.createElement('div');
     row.className = 'row';
-    row.tabIndex = 0;
+    row.tabIndex = tree ? -1 : 0;
+    if (tree) { row.setAttribute('role', 'treeitem'); row.setAttribute('aria-level', String(depth + 1)); } else row.setAttribute('role', 'button');
     row.style.paddingLeft = `${8 + depth * 14}px`;
     row.title = node.desc ? `${node.name}\n${node.desc}` : node.name;
     const container = isContainer(node) && (node.children?.length ?? 0) > 0;
@@ -334,6 +350,7 @@ export class Sidebar {
     q(row, '.icon').textContent = ICONS[/** @type {keyof typeof ICONS} */ (node.kind)] || (isContainer(node) ? '📁' : '📄');
     q(row, '.name').textContent = node.name;
     this.addFileActions(q(row, '.acts'), node);
+    if (tree && container) row.setAttribute('aria-expanded', 'false');
     wrap.append(row);
 
     /** @type {HTMLElement | null} */
@@ -342,12 +359,14 @@ export class Sidebar {
       if (!container) return;
       if (!kids) {
         kids = document.createElement('div');
-        for (const c of orderDots(node.children || [], this.dotsFirst)) kids.append(this.fileRow(c, depth + 1));
+        if (tree) kids.setAttribute('role', 'group');
+        for (const c of orderDots(node.children || [], this.dotsFirst)) kids.append(this.fileRow(c, depth + 1, { tree }));
         wrap.append(kids);
       } else {
         kids.hidden = !kids.hidden;
       }
       q(row, '.caret').textContent = kids.hidden ? '▸' : '▾';
+      if (tree) row.setAttribute('aria-expanded', String(!kids.hidden));
     };
     row.addEventListener('click', (e) => {
       if (/** @type {HTMLElement} */ (e.target).closest('.acts')) return;
@@ -363,11 +382,13 @@ export class Sidebar {
       if (picked) this.fileAction(node, /** @type {FileAction} */ (picked));
     });
     row.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') row.click();
+      if (e.target !== row) return;
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); }
       if (e.key === 'ArrowRight' && container && (!kids || kids.hidden)) toggle();
       if (e.key === 'ArrowLeft' && kids && !kids.hidden) toggle();
-      if (e.key === 'ArrowDown') /** @type {HTMLElement | null} */ (nextRow(row, 1))?.focus();
-      if (e.key === 'ArrowUp') /** @type {HTMLElement | null} */ (nextRow(row, -1))?.focus();
+      // In a search result list (no tree) the arrows move here; a tree's own are in rovingTree().
+      if (!tree && e.key === 'ArrowDown') /** @type {HTMLElement | null} */ (nextRow(row, 1))?.focus();
+      if (!tree && e.key === 'ArrowUp') /** @type {HTMLElement | null} */ (nextRow(row, -1))?.focus();
     });
     return wrap;
   }
@@ -410,7 +431,7 @@ export class Sidebar {
     try {
       await this.api.workspace.add({ folder: path.replaceAll('/', '\\'), name: node.name, hubId: node.id });
     } catch (err) {
-      toast(errText(err));
+      toast(errText(err), null, { error: true });
     }
   }
 
@@ -425,7 +446,7 @@ export class Sidebar {
       const node = this.scan ? nodeAt(folder, this.scan) : null;
       await this.api.workspace.add({ folder, name: node?.name || baseName(folder), hubId: node?.id || '' });
     } catch (err) {
-      toast(errText(err));
+      toast(errText(err), null, { error: true });
     }
   }
 
@@ -449,7 +470,7 @@ export class Sidebar {
     try {
       await this.api.hub.open(node.id, how, node.name);
     } catch (err) {
-      toast(errText(err));
+      toast(errText(err), null, { error: true });
     }
   }
 
@@ -624,6 +645,7 @@ export class Sidebar {
     const tree = this.el.bookmarkTree;
     this.bookmarkIndex = flattenBookmarks(c.items);
     tree.replaceChildren(...placesIn(c.items, c.id, '').map((x) => this.markRow(x.node, 0, x.place)));
+    rovingTree(tree, 'Bookmarks');
     if (!c.items.length) tree.append(note("Nothing here yet. ☆ in the address bar adds the page you're on, ⋯ above makes a folder or another collection, and a browser's bookmarks can be copied in from the dropdown."));
   }
 
@@ -637,11 +659,14 @@ export class Sidebar {
     const wrap = document.createElement('div');
     const row = document.createElement('div');
     row.className = 'row';
-    row.tabIndex = 0;
+    row.tabIndex = -1;
+    row.setAttribute('role', 'treeitem');
+    row.setAttribute('aria-level', String(depth + 1));
     row.dataset.id = n.id;
     row.style.paddingLeft = `${8 + depth * 14}px`;
     const folder = 'children' in n;
     const open = folder && this.openFolders.has(n.id);
+    if (folder) row.setAttribute('aria-expanded', String(open));
     row.innerHTML = `<span class="caret">${folder ? (open ? '▾' : '▸') : ''}</span><span class="icon">${folder ? '📁' : '🔖'}</span><span class="name"></span>`;
     q(row, '.name').textContent = n.name;
     row.title = 'url' in n ? `${n.name}\n${n.url}` : n.name;
@@ -651,6 +676,7 @@ export class Sidebar {
     const rename = () => editInPlace(q(row, '.name'), n.name, (v) => this.marks.do({ op: 'rename', id: n.id, name: v }));
     if ('children' in n) {
       const kids = document.createElement('div');
+      kids.setAttribute('role', 'group');
       kids.hidden = !open;
       if (open) kids.append(...placesIn(n.children, place.collection, n.id).map((x) => this.markRow(x.node, depth + 1, x.place)));
       wrap.append(kids);
@@ -667,7 +693,8 @@ export class Sidebar {
     row.addEventListener('contextmenu', (e) => this.markMenu(e, n, place, row));
     row.addEventListener('keydown', (e) => {
       if (e.target !== row) return;
-      if (e.key === 'Enter') row.click();
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); }
+      if (folder && ((e.key === 'ArrowRight' && !open) || (e.key === 'ArrowLeft' && open))) row.click();
       if (e.key === 'F2') rename();
       if (e.key === 'Delete') this.deleteMark(n, place);
     });
@@ -808,7 +835,7 @@ export class Sidebar {
       row.addEventListener('auxclick', (e) => { if (e.button === 1) this.openUrl(/** @type {string} */ (n.url), { background: true }); });
       row.addEventListener('contextmenu', (e) => this.linkMenu(e, /** @type {string} */ (n.url), n));
     }
-    row.addEventListener('keydown', (e) => { if (e.key === 'Enter') row.click(); });
+    row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
     return wrap;
   }
 
@@ -842,7 +869,7 @@ export class Sidebar {
         row.title = [item.title, item.source, item.url, item.at && new Date(item.at).toLocaleString()].filter(Boolean).join('\n');
         row.addEventListener('click', (e) => this.openUrl(item.url, { background: e.ctrlKey }));
         row.addEventListener('auxclick', (e) => { if (e.button === 1) this.openUrl(item.url, { background: true }); });
-        row.addEventListener('keydown', (e) => { if (e.key === 'Enter') row.click(); });
+        row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
         host.append(row);
       }
     } catch (err) {
@@ -868,11 +895,11 @@ export class Sidebar {
           [i.title, i.summary, i.url, i.advisory ? `Advisory (${i.advisory.severity}) for ${i.advisory.tool}: ${i.advisory.summary}` : '', i.mcp ? `MCP server ${i.mcp.name}: ${i.mcp.command}` : ''].filter(Boolean).join('\n'));
         row.addEventListener('click', (e) => { if (!(/** @type {HTMLElement} */ (e.target)).closest('button')) this.openUrl(i.url); });
         q(row, '.acts').append(button(i.bookmarked ? '★' : '☆', i.bookmarked ? 'Remove the bookmark' : 'Bookmark it', () => {
-          this.api.feed.bookmark(i.id).then(() => this.loadFeed(), (/** @type {unknown} */ err) => toast(errText(err)));
+          this.api.feed.bookmark(i.id).then(() => this.loadFeed(), (/** @type {unknown} */ err) => toast(errText(err), null, { error: true }));
         }));
         if (i.mcp) {
           q(row, '.acts').append(button('Add as discovered', `Register ${i.mcp.name} with the Core, discovered: nothing runs until you install and pin it in Integrations`, () => {
-            this.api.feed.discover(i.id).then((/** @type {string} */ name) => toast(`${name} is registered, discovered. Install and pin it in Integrations.`), (/** @type {unknown} */ err) => toast(errText(err)));
+            this.api.feed.discover(i.id).then((/** @type {string} */ name) => toast(`${name} is registered, discovered. Install and pin it in Integrations.`), (/** @type {unknown} */ err) => toast(errText(err), null, { error: true }));
           }));
         }
         return row;
@@ -948,9 +975,9 @@ export class Sidebar {
   openRecent(r) {
     if (r.type === 'url') this.openUrl(r.target);
     if (r.type === 'terminal' || r.type === 'folder') this.openTerminal(r.target);
-    if (r.type === 'file') this.api.hub.open(r.target, 'code', r.label).catch((/** @type {unknown} */ err) => toast(errText(err)));
+    if (r.type === 'file') this.api.hub.open(r.target, 'code', r.label).catch((/** @type {unknown} */ err) => toast(errText(err), null, { error: true }));
     // Never opened: a downloaded file could be anything. Explorer shows it, selected.
-    if (r.type === 'download') this.api.downloads.show(r.target).catch((/** @type {unknown} */ err) => toast(errText(err)));
+    if (r.type === 'download') this.api.downloads.show(r.target).catch((/** @type {unknown} */ err) => toast(errText(err), null, { error: true }));
   }
 
   /** @param {{ type: 'url' | 'file' | 'folder' | 'terminal', target: string, label: string, at: number }} r */
@@ -983,7 +1010,7 @@ export class Sidebar {
       if (picked === 'open') row.click();
       if (picked === 'copy') copy(r.target);
     });
-    row.addEventListener('keydown', (e) => { if (e.key === 'Enter') row.click(); });
+    row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
     return row;
   }
 
@@ -1005,7 +1032,7 @@ export class Sidebar {
         const run = w.run;
         if (run !== null) {
           row.addEventListener('click', () => this.openUrl(runLogUrl(run)));
-          row.addEventListener('keydown', (e) => { if (e.key === 'Enter') row.click(); });
+          row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
         }
         host.append(row);
       }
@@ -1059,7 +1086,7 @@ export class Sidebar {
       r.match && `Output: ${r.match}`,
     ].filter(Boolean).join('\n');
     row.addEventListener('click', () => this.openUrl(runLogUrl(r.run)));
-    row.addEventListener('keydown', (e) => { if (e.key === 'Enter') row.click(); });
+    row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
     return row;
   }
 
@@ -1114,7 +1141,7 @@ export class Sidebar {
           const open = diffAreas(f).includes(area) || f.kind === 'conflict';
           if (open) {
             row.addEventListener('click', () => this.openUrl(gitUrl(f.path, area)));
-            row.addEventListener('keydown', (e) => { if (e.key === 'Enter') row.click(); });
+            row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
           }
           host.append(row);
         }
@@ -1181,7 +1208,7 @@ export class Sidebar {
     q(row, '.sub').textContent = s ? s.text : '';
     row.title = s ? [`${s.manager} run ${script}`, s.folder, s.text, s.pid && `pid ${s.pid}`].filter(Boolean).join('\n') : `Start: run ${script}`;
     /** @param {Promise<unknown>} p */
-    const act = (p) => p.catch((err) => toast(errText(err)));
+    const act = (p) => p.catch((err) => toast(errText(err), null, { error: true }));
     /** @type {[string, () => void][]} */
     const buttons = [];
     if (s?.url && s.state === 'ready') buttons.push(['Open', () => this.openUrl(s.url)]);
@@ -1201,8 +1228,64 @@ export class Sidebar {
       else if (s.state === 'ready' && s.url) this.openUrl(s.url);
       else this.openUrl(devUrl(s.id));
     });
-    row.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === row) row.click(); });
+    row.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === row) { e.preventDefault(); row.click(); } });
     return row;
+  }
+
+  /**
+   * New agent (HOU-UX-001): pick what it runs, a name and a folder; the plan below says in words
+   * what it will be able to do; Create makes the identity, its grants and activates it, and starts
+   * it when the folder is this workspace's. Main checks everything again.
+   */
+  async newAgent() {
+    const dlg = /** @type {HTMLDialogElement} */ (document.getElementById('new-agent'));
+    const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
+    const [backend, name, folder, plan, problem, create, starter] = ['new-agent-backend', 'new-agent-name', 'new-agent-folder', 'new-agent-plan', 'new-agent-problem', 'new-agent-create', 'new-agent-starter'].map($);
+    // What kind of project: the hosts it needs past the folder and the CLI's own (HOU-PRODUCT-007).
+    starter.replaceChildren(...STARTERS.map((s) => new Option(s.label, s.id)));
+    let first;
+    try { first = await this.api.agents.plan({}); } catch (err) { toast(errText(err), null, { error: true }); return; }
+    backend.replaceChildren(new Option('A plain shell (cmd)', ''), ...first.backends.map((/** @type {any} */ b) => {
+      const o = new Option(`${b.displayName}${b.installed ? '' : ' (not installed)'}`, b.name);
+      o.disabled = !b.installed;
+      return o;
+    }));
+    backend.value = first.backends.find((/** @type {any} */ b) => b.installed)?.name ?? '';
+    name.value = '';
+    folder.value = first.folder;
+    const workspaceFolder = first.folder;
+    const draft = () => ({ name: name.value || (backend.selectedOptions[0]?.textContent ?? '').replace(/ \(.*\)$/, ''), folder: folder.value, backend: backend.value, starter: starter.value });
+    const refresh = async () => {
+      const r = await this.api.agents.plan(draft());
+      plan.replaceChildren(...(r.plan?.grants ?? []).map((/** @type {any} */ g) => Object.assign(document.createElement('li'), { textContent: g.words })));
+      if (r.plan?.signIn) plan.append(Object.assign(document.createElement('li'), { textContent: `First time: ${r.plan.signIn}` }));
+      problem.textContent = r.problem;
+      create.disabled = Boolean(r.problem);
+      create.textContent = folder.value && folder.value === workspaceFolder ? 'Create and start' : 'Create';
+    };
+    name.placeholder = draft().name;
+    name.oninput = refresh;
+    backend.onchange = () => { name.placeholder = draft().name; refresh(); };
+    starter.onchange = refresh;
+    $('new-agent-pick').onclick = async () => { const f = await this.api.agents.pickFolder(); if (f) { folder.value = f; refresh(); } };
+    $('new-agent-close').onclick = $('new-agent-cancel').onclick = () => dlg.close();
+    $('new-agent-form').onsubmit = async (/** @type {SubmitEvent} */ e) => {
+      e.preventDefault();
+      create.disabled = true;
+      try {
+        const made = await this.api.agents.create(draft());
+        dlg.close();
+        say(`Made ${made.id}.`);
+        await this.loadAgents();
+        if (folder.value === workspaceFolder) this.focusTerminal((await this.api.agents.start(made.id)).terminal);
+      } catch (err) {
+        problem.textContent = errText(err);
+        create.disabled = false;
+      }
+    };
+    await refresh();
+    dlg.showModal();
+    name.focus();
   }
 
   /**
@@ -1221,13 +1304,17 @@ export class Sidebar {
     this.el.agentsFolder.textContent = info.folder ? baseName(info.folder) : '';
     this.el.agentsFolder.title = info.folder ? `Sessions start in ${info.folder}` : '';
     if (info.error) { host.append(note(info.error, true)); return; }
+    // The list isn't a live region (HOU-UX-007): a change in how many run is said once instead.
+    const running = info.rows.reduce((/** @type {number} */ n, /** @type {any} */ r) => n + r.sessions.length, 0);
+    if (this.agentsRunning !== undefined && running !== this.agentsRunning) say(`Agents: ${running} running`);
+    this.agentsRunning = running;
     if (!info.rows.length) {
-      host.append(note('No agent identities yet. Make one with npm run ctl -- identity.create (see core/README.md, Backends), give it a write grant on this folder, and activate it.'));
+      host.append(note('No agents yet. New agent makes one that may work in one folder, and starts it.'), button('New agent', 'Make an agent identity that may work in one folder', () => this.newAgent()));
       return;
     }
     if (!info.folder) host.append(note('This workspace has no folder, so no session can start here.'), chooseWorkspace());
     /** @param {Promise<unknown>} p */
-    const act = (p) => p.catch((err) => toast(errText(err)));
+    const act = (p) => p.catch((err) => toast(errText(err), null, { error: true }));
     const open = (/** @type {Promise<{ terminal: number }>} */ p) => act(p.then((r) => this.focusTerminal(r.terminal)));
     for (const r of /** @type {import('./shared/agents.js').AgentRow[]} */ (info.rows)) {
       const row = document.createElement('div');
@@ -1241,6 +1328,7 @@ export class Sidebar {
       if (r.canStart && info.folder) {
         const b = document.createElement('button');
         b.textContent = 'Start';
+        b.className = 'primary';
         b.title = startTitle(r, info.folder);
         b.addEventListener('click', () => { b.disabled = true; open(this.api.agents.start(r.id)).finally(() => { b.disabled = false; }); });
         q(row, '.acts').append(b);
@@ -1255,22 +1343,14 @@ export class Sidebar {
         ['Details', '', 'Open it in the Identity Center'],
       ];
       for (const [label, action, title] of moves) {
-        const b = document.createElement('button');
-        b.textContent = label;
-        b.title = title;
-        let armed = 0;
-        b.addEventListener('click', () => {
+        const run = () => {
           if (!action) { this.openUrl(`${IDENTITIES_URL}#${identityAnchor(r.id)}`); return; }
-          if (action === 'retire' && Date.now() - armed > 4000) {
-            armed = Date.now();
-            b.textContent = 'Retire?';
-            setTimeout(() => { b.textContent = label; }, 4000);
-            return;
-          }
-          b.disabled = true;
-          act(this.api.agents.lifecycle(r.id, action)).finally(() => { b.disabled = false; });
-        });
-        q(row, '.acts').append(b);
+          act(this.api.agents.lifecycle(r.id, action));
+        };
+        // Retire is final: it asks in a sentence under the row, like Integrations (HOU-UX-013).
+        q(row, '.acts').append(action === 'retire'
+          ? confirmInline(row, label, title, `Retire ${r.name}? It can never start again and its id is never reused; its running sessions end.`, run)
+          : button(label, title, run));
       }
       host.append(row);
       for (const s of r.sessions) {
@@ -1334,15 +1414,20 @@ export class Sidebar {
     for (const r of /** @type {import('./shared/integrations.js').ServerRow[]} */ (info.servers)) {
       const row = line(r.tone, '10px', r.icon, r.name, r.sub, [`${r.name} · ${r.where} · ${r.state.replace('_', ' ')}`, `Runs: ${r.runs}`, ...r.env].join('\n'));
       for (const a of r.actions) {
-        q(row, '.acts').append((a.act === 'remove' ? confirmButton : button)(a.label, a.title, () => {
+        const run = () => {
           const all = [...row.querySelectorAll('button')];
           all.forEach((b) => { b.disabled = true; });
           if (a.act === 'install') toast(`Reading ${r.name}'s tools…`);
           const call = a.act === 'pin' ? this.api.integrations.pin(r.name, r.hash) : this.api.integrations[a.act](r.name);
-          call.then(() => this.loadIntegrations(), (/** @type {unknown} */ err) => { toast(errText(err)); all.forEach((b) => { b.disabled = false; }); });
-        }));
+          call.then(() => this.loadIntegrations(), (/** @type {unknown} */ err) => { toast(errText(err), null, { error: true }); all.forEach((b) => { b.disabled = false; }); });
+        };
+        q(row, '.acts').append(a.act === 'remove' ? confirmInline(row, a.label, a.title, confirmText({ kind: 'server', name: r.name }), run) : button(a.label, a.title, run));
       }
+      // Its next step stays in view without hover (HOU-UX-006).
+      /** @type {HTMLElement | null} */ (q(row, '.acts').firstElementChild)?.classList.add('primary');
       host.append(row);
+      // What a pin allows, where the tools wait to be read (HOU-UX-013).
+      if (r.tools.length && r.actions.some((a) => a.act === 'pin')) host.append(note(pinText(r.tools.length)));
       // What it runs, always in view before it first runs.
       host.append(line('idle', '26px', '›', r.where, r.runs, [r.runs, ...r.env].join('\n')));
       if (r.tools.length) {
@@ -1379,8 +1464,8 @@ export class Sidebar {
     if (!info.secrets.length) host.append(note('The vault is empty. Set one with npm run ctl -- secret.set name=<name>, which reads the value from stdin. Values never come back out.'));
     for (const s of info.secrets) {
       const row = line('idle', '10px', '🔑', s.name, s.sub, `${s.name}\nA server gets it only with a secret:${s.name} use grant.`);
-      q(row, '.acts').append(confirmButton('Delete', `Delete ${s.name} from the vault for good; a server that names it gets nothing until it's set again`, () => {
-        this.api.integrations.deleteSecret(s.name).then(() => this.loadIntegrations(), (/** @type {unknown} */ err) => toast(errText(err)));
+      q(row, '.acts').append(confirmInline(row, 'Delete', `Delete ${s.name} from the vault for good`, confirmText({ kind: 'secret', name: s.name, servers: info.servers }), () => {
+        this.api.integrations.deleteSecret(s.name).then(() => this.loadIntegrations(), (/** @type {unknown} */ err) => toast(errText(err), null, { error: true }));
       }));
       host.append(row);
     }
@@ -1392,10 +1477,11 @@ export class Sidebar {
       for (const g of info.standing) {
         const row = line(g.tone, '10px', g.icon, g.id, g.sub, g.title);
         for (const a of g.actions) {
-          q(row, '.acts').append((a.act === 'revoke' ? confirmButton : button)(a.label, a.title, () => {
+          const run = () => {
             const call = this.api.integrations[`${a.act}Grant`](g.id);
-            call.then(() => this.loadIntegrations(), (/** @type {unknown} */ err) => toast(errText(err)));
-          }));
+            call.then(() => this.loadIntegrations(), (/** @type {unknown} */ err) => toast(errText(err), null, { error: true }));
+          };
+          q(row, '.acts').append(a.act === 'revoke' ? confirmInline(row, a.label, a.title, confirmText({ kind: 'standing', id: g.id }), run) : button(a.label, a.title, run));
         }
         host.append(row);
       }
@@ -1409,7 +1495,7 @@ export class Sidebar {
         const row = line('idle', '10px', '🧠', m.text, m.sub, m.title);
         for (const [decision, label, title] of [['approve', 'Approve', 'Serve it to sessions with a memory read grant'], ['reject', 'Reject', 'Keep it out of every session']]) {
           q(row, '.acts').append(button(label, title, () => {
-            this.api.integrations.reviewMemory(m.id, decision).then(() => this.loadIntegrations(), (/** @type {unknown} */ err) => toast(errText(err)));
+            this.api.integrations.reviewMemory(m.id, decision).then(() => this.loadIntegrations(), (/** @type {unknown} */ err) => toast(errText(err), null, { error: true }));
           }));
         }
         host.append(row);
@@ -1487,8 +1573,26 @@ export class Sidebar {
       if (e.session_id && (e.type === 'session.start' || e.type === 'session.end')) {
         const b = document.createElement('button');
         b.textContent = 'Transcript';
+        b.className = 'primary';
         b.title = 'What the session printed, secrets redacted, in a tab';
         b.addEventListener('click', (ev) => { ev.stopPropagation(); this.openUrl(transcriptUrl(e.session_id)); });
+        q(row, '.acts').append(b);
+      }
+      // Why it was denied or asked, and the grant that would change it, under the row (HOU-AIMCP-006).
+      const ask = explainRequest(e);
+      if (ask) {
+        const b = document.createElement('button');
+        b.textContent = 'Why?';
+        b.title = 'What decided this, and what grant would change it';
+        b.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          this.api.logs.explain(ask).then((/** @type {any} */ x) => {
+            const why = note([`${x.decision}: ${x.reasons.join('; ')}${x.grants.length ? ` (${x.grants.map((/** @type {any} */ g) => g.resource ?? g.id).join(', ')})` : ''}`, x.fix ?? ''].filter(Boolean).join('\n'));
+            why.classList.add('log-why');
+            row.nextElementSibling?.classList.contains('log-why') ? row.nextElementSibling.replaceWith(why) : row.after(why);
+            say(why.textContent ?? '');
+          }, (/** @type {unknown} */ err) => toast(errText(err), null, { error: true }));
+        });
         q(row, '.acts').append(b);
       }
       if (e.session_id && !filter.session) {
@@ -1499,14 +1603,18 @@ export class Sidebar {
       }
       /** @type {HTMLElement | null} */
       let detail = null;
+      // A row that opens its event below it says so (HOU-UX-006).
+      row.setAttribute('role', 'button');
+      row.setAttribute('aria-expanded', 'false');
       row.addEventListener('click', () => {
-        if (detail) { detail.remove(); detail = null; return; }
+        if (detail) { detail.remove(); detail = null; row.setAttribute('aria-expanded', 'false'); return; }
         detail = document.createElement('pre');
         detail.className = 'log-detail';
         detail.textContent = JSON.stringify(e, null, 2);
         row.after(detail);
+        row.setAttribute('aria-expanded', 'true');
       });
-      row.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target === row) row.click(); });
+      row.addEventListener('keydown', (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target === row) { ev.preventDefault(); row.click(); } });
       host.append(row);
     }
   }
@@ -1564,8 +1672,10 @@ export class Sidebar {
       q(row, '.name').textContent = t.name;
       q(row, '.sub').textContent = s.sub;
       row.title = s.title;
+      row.setAttribute('role', 'button');
+      row.setAttribute('aria-expanded', 'false');
       row.addEventListener('click', () => this.toggleRuns(row, t.id));
-      row.addEventListener('keydown', (e) => { if (e.key === 'Enter') row.click(); });
+      row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
       host.append(row);
     }
   }
@@ -1578,7 +1688,8 @@ export class Sidebar {
    */
   async toggleRuns(row, taskId) {
     const open = row.nextElementSibling;
-    if (open?.classList.contains('runs')) { open.remove(); return; }
+    if (open?.classList.contains('runs')) { open.remove(); row.setAttribute('aria-expanded', 'false'); return; }
+    row.setAttribute('aria-expanded', 'true');
     const box = document.createElement('div');
     box.className = 'runs';
     box.append(note('Asking Cronsole…'));
@@ -1616,7 +1727,7 @@ export class Sidebar {
         q(line, '.name').textContent = s.text;
         line.title = s.title;
         line.addEventListener('click', () => this.openUrl(runUrl(taskId, r.id)));
-        line.addEventListener('keydown', (e) => { if (e.key === 'Enter') line.click(); });
+        line.addEventListener('keydown', (e) => { if (e.target === line && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); line.click(); } });
         box.append(line);
       }
     } catch (err) {
@@ -1630,12 +1741,36 @@ export class Sidebar {
     return [...document.querySelectorAll('.side-tabs [role="tab"]')].map((b) => /** @type {HTMLElement} */ (b));
   }
 
-  /** As many tabs as fit in one row, the rest behind », and the current one always in view. */
+  /** The section buttons above the tab row. @returns {HTMLElement[]} */
+  groupButtons() {
+    return [...document.querySelectorAll('.side-groups [data-group]')].map((b) => /** @type {HTMLElement} */ (b));
+  }
+
+  /**
+   * Hide the Schedule section while Cronsole isn't set up (its tab is still a Ctrl+K "Show Cron" away).
+   * @param {boolean} on
+   */
+  setSchedule(on) {
+    this.scheduleOn = on;
+    this.markGroups();
+  }
+
+  /** Which section is pressed, and only its tabs in the row (the others are out, not overflowed). */
+  markGroups() {
+    for (const g of this.groupButtons()) {
+      g.setAttribute('aria-pressed', String(g.dataset.group === this.group));
+      g.hidden = g.dataset.group === 'schedule' && this.scheduleOn === false && this.group !== 'schedule';
+    }
+    for (const b of this.tabButtons()) b.toggleAttribute('data-out', b.dataset.group !== this.group);
+  }
+
+  /** As many of the section's tabs as fit in one row, the rest behind », and the current one always in view. */
   fitTabs() {
     const nav = /** @type {HTMLElement} */ (document.querySelector('.side-tabs'));
     const more = /** @type {HTMLElement} */ (document.getElementById('side-more'));
-    const btns = this.tabButtons();
-    for (const b of btns) b.hidden = false;
+    this.markGroups();
+    for (const b of this.tabButtons()) b.hidden = false;
+    const btns = this.tabButtons().filter((b) => !b.hasAttribute('data-out'));
     more.hidden = true;
     if (nav.scrollWidth > nav.clientWidth) {
       more.hidden = false;
@@ -1651,7 +1786,7 @@ export class Sidebar {
   markMore() {
     const more = document.getElementById('side-more');
     if (!more) return;
-    const hidden = this.tabButtons().filter((b) => b.hidden);
+    const hidden = this.tabButtons().filter((b) => b.hidden && !b.hasAttribute('data-out'));
     more.classList.toggle('has-current', hidden.some((b) => b.dataset.panel === this.current));
     more.querySelector('.tab-badge')?.remove();
     const badged = hidden.filter((b) => b.querySelector('.tab-badge'));
@@ -1667,10 +1802,14 @@ export class Sidebar {
   /** @param {string} name */
   show(name) {
     this.current = name;
+    const group = groupOf(name);
+    this.lastTab[group] = name;
+    const moved = group !== this.group;
+    this.group = group;
     for (const btn of this.tabButtons()) {
       btn.setAttribute('aria-selected', String(btn.dataset.panel === name));
     }
-    if (this.tabButtons().find((b) => b.dataset.panel === name)?.hidden) this.fitTabs();
+    if (moved || this.tabButtons().find((b) => b.dataset.panel === name)?.hidden) this.fitTabs();
     else this.markMore();
     if (this.el.search.value.trim()) return;
     this.el.files.hidden = name !== 'files';
@@ -1719,7 +1858,7 @@ export class Sidebar {
     if (files.length) {
       res.append(groupTitle(`Files (${files.length}${files.length === 40 ? '+' : ''})`));
       for (const f of files) {
-        const row = this.fileRow(f.node, 0);
+        const row = this.fileRow(f.node, 0, { tree: false });
         const first = /** @type {HTMLElement} */ (row.firstElementChild);
         const sub = document.createElement('span');
         sub.className = 'sub';
@@ -1773,6 +1912,37 @@ function line(cls, pad, icon, name, sub, title = '') {
   q(row, '.sub').textContent = sub;
   row.title = title;
   return row;
+}
+
+/**
+ * A tree of rows with one Tab stop: the row last focused (roving tabindex), the first at render
+ * (HOU-UX-006). Arrow keys move between rows (the rows' own handlers).
+ * @param {HTMLElement} list @param {string} label
+ */
+function rovingTree(list, label) {
+  list.setAttribute('role', 'tree');
+  list.setAttribute('aria-label', label);
+  const items = () => /** @type {HTMLElement[]} */ ([...list.querySelectorAll('[role=treeitem]')]);
+  if (!items().some((r) => r.tabIndex === 0) && items()[0]) items()[0].tabIndex = 0;
+  if (list.dataset.roving) return;
+  list.dataset.roving = '1';
+  list.addEventListener('focusin', (e) => {
+    const row = /** @type {HTMLElement} */ (e.target);
+    if (row.getAttribute('role') !== 'treeitem') return;
+    for (const r of items()) if (r !== row && r.tabIndex === 0) r.tabIndex = -1;
+    row.tabIndex = 0;
+  });
+  // Up, Down, Home and End over the rows a reader can see, for every tree (Files, Bookmarks).
+  list.addEventListener('keydown', (e) => {
+    const row = /** @type {HTMLElement} */ (e.target);
+    if (row.getAttribute('role') !== 'treeitem' || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    const shown = items().filter((r) => r.offsetParent);
+    const i = shown.indexOf(row);
+    const to = { ArrowDown: shown[i + 1], ArrowUp: shown[i - 1], Home: shown[0], End: shown.at(-1) }[/** @type {'ArrowDown'} */ (e.key)];
+    if (!to) return;
+    e.preventDefault();
+    to.focus();
+  });
 }
 
 /** @param {string} text @param {boolean} [bad] */
@@ -1837,31 +2007,39 @@ function button(label, title, fn) {
   return b;
 }
 
-/**
- * A button for what can't be undone: the first click turns it into "<label>?" for 4 s, the second acts.
- * @param {string} label @param {string} title @param {() => void} fn
- */
 /** Say something through the window's status region. @param {string} text */
-function say(text) {
+export function say(text) {
   const live = document.getElementById('sr-status');
   if (live) live.textContent = text;
 }
 
-function confirmButton(label, title, fn) {
-  let armed = 0;
-  const b = button(label, title, () => {
-    if (Date.now() - armed > 4000) {
-      armed = Date.now();
-      b.textContent = `${label}?`;
-      // Armed and disarmed are said, not only shown (HOU-UX-008).
-      b.setAttribute('aria-label', armedLabel(title));
-      say(`${armedLabel(title)}. Waits 4 seconds.`);
-      setTimeout(() => { b.textContent = label; b.setAttribute('aria-label', title); }, 4000);
-      return;
-    }
-    fn();
+/**
+ * A button for what can't be undone (HOU-UX-013): a click opens a sentence under the row saying
+ * what will happen, with the action and Cancel. It stays until one is pressed or Esc, with no
+ * timer; focus goes to Cancel, and back to the row when it closes.
+ * @param {HTMLElement} row @param {string} label @param {string} title @param {string} sentence @param {() => void} fn
+ */
+function confirmInline(row, label, title, sentence, fn) {
+  return button(label, title, () => {
+    const open = row.nextElementSibling;
+    if (open?.classList.contains('confirm-inline')) { /** @type {HTMLElement} */ (q(/** @type {HTMLElement} */ (open), '.cancel')).focus(); return; }
+    const bar = document.createElement('div');
+    bar.className = 'confirm-inline';
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', title);
+    const text = document.createElement('span');
+    text.textContent = sentence;
+    const close = () => { bar.remove(); row.tabIndex = -1; row.focus(); say('Cancelled.'); };
+    const yes = button(label, title, () => { bar.remove(); fn(); });
+    yes.classList.add('danger');
+    const no = button('Cancel', 'Keep it', close);
+    no.classList.add('cancel');
+    bar.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } });
+    bar.append(text, yes, no);
+    row.after(bar);
+    say(sentence);
+    no.focus();
   });
-  return b;
 }
 
 /** @param {string} text */
@@ -1894,21 +2072,22 @@ function ago(at) {
 /** @param {string} text */
 /**
  * A note in the bottom left; several stack instead of covering each other. An action adds
- * one button (Show in folder) and keeps the note up a little longer.
+ * one button (Show in folder) and keeps the note up a little longer. The stack (index.html) is
+ * a polite status region from load; an error is said at once through the alert region instead
+ * (HOU-UX-007), and its note is hidden from screen readers so it isn't read twice.
  * @param {string} text
- * @param {{ label: string, run: () => void }} [action]
+ * @param {{ label: string, run: () => void } | null} [action]
+ * @param {{ error?: boolean }} [opts]
  */
-export function toast(text, action) {
-  let stack = document.getElementById('toasts');
-  if (!stack) {
-    stack = document.createElement('div');
-    stack.id = 'toasts';
-    stack.setAttribute('role', 'status');
-    Object.assign(stack.style, { position: 'fixed', left: '12px', bottom: '12px', zIndex: '10', display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'flex-start' });
-    document.body.append(stack);
-  }
+export function toast(text, action, { error = false } = {}) {
+  const stack = /** @type {HTMLElement} */ (document.getElementById('toasts'));
   const t = document.createElement('div');
   t.textContent = text;
+  if (error) {
+    t.setAttribute('aria-hidden', 'true');
+    const alert = document.getElementById('sr-alert');
+    if (alert) alert.textContent = text;
+  }
   Object.assign(t.style, {
     maxWidth: '420px', padding: '10px 12px',
     background: '#1f2937', border: '1px solid #374151', borderRadius: '8px', color: '#f4f4f5', whiteSpace: 'pre-line',

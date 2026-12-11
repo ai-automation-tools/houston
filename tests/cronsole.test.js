@@ -4,10 +4,10 @@ import { DEFAULT_UI, cronsoleConfig, docsTasks, exportedTask, failedTasks, filte
 
 test('cronsoleConfig reads the server path and the UI origin, http(s) only', () => {
   assert.deepEqual(cronsoleConfig({}), { server: '', ui: DEFAULT_UI });
-  assert.deepEqual(cronsoleConfig({ ACC_CRONSOLE_MCP: ' "D:/work/cronsole/mcp-server/dist/index.js" ', ACC_CRONSOLE_UI: 'http://127.0.0.1:8080/tasks?x=1' }),
+  assert.deepEqual(cronsoleConfig({ HOUSTON_CRONSOLE_MCP: ' "D:/work/cronsole/mcp-server/dist/index.js" ', HOUSTON_CRONSOLE_UI: 'http://127.0.0.1:8080/tasks?x=1' }),
     { server: 'D:/work/cronsole/mcp-server/dist/index.js', ui: 'http://127.0.0.1:8080' });
   for (const bad of ['javascript:alert(1)', 'file:///C:/Users/dev', 'localhost:7373', '   ', 'acc://shell/index.html']) {
-    assert.equal(cronsoleConfig({ ACC_CRONSOLE_UI: bad }).ui, DEFAULT_UI, bad);
+    assert.equal(cronsoleConfig({ HOUSTON_CRONSOLE_UI: bad }).ui, DEFAULT_UI, bad);
   }
 });
 

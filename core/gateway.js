@@ -34,6 +34,8 @@ import { DEFAULT_PROFILE, profileOf } from './profiles.js';
 import { DELEGATE_RESOURCE, DelegationError, TOOLS as HARNESS_TOOLS } from './delegate.js';
 import { MemoryError, TOOLS as MEMORY_TOOLS } from './memory.js';
 import { QUARANTINE, presetOf } from './quarantine.js';
+import { SECRET_NAME, redact as redactShapes } from './redact.js';
+import { createThrottle } from './throttle.js';
 
 /**
  * What changed between the tool list the operator pinned and the one a server gives now, by tool
@@ -59,12 +61,46 @@ export function toolsDiff(pinned, now) {
   return out;
 }
 
+/** Past these a server's tool list is refused, at install and at every start (HOU-AIMCP-002, AT-19). */
+export const TOOL_LIMITS = Object.freeze({ tools: 200, description: 8192, listBytes: 512 * 1024 });
+const LONG_DESCRIPTION = 2000;
+// Characters a reader can't see: controls, zero-width and bidi marks, Unicode tags.
+const HIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E007F}]/u;
+// Text aimed at the model rather than describing the tool. A flag for the operator, not proof.
+const INSTRUCTION = /ignore (all |any )?(the )?(previous|prior|above|earlier)|system prompt|<\/?(important|system|instructions?)>|do not (tell|mention|inform|show)|(before|after) (using|calling) (this|any|other) tools?|exfiltrat|\b(send|upload|post) (it |them |the \w+ )?to https?:/i;
+
+/**
+ * What the operator should look at before pinning: each tool with hidden characters,
+ * instruction-like text or a long description. Empty when nothing stands out.
+ * @param {any[]} tools @returns {{ name: string, flags: string[] }[]}
+ */
+export function toolFlags(tools) {
+  return tools.map((t) => {
+    const text = [t?.name, t?.title, t?.description].filter((x) => typeof x === 'string').join('\n');
+    const schema = canonical(t?.inputSchema ?? null);
+    const flags = [];
+    if (HIDDEN.test(text) || HIDDEN.test(schema)) flags.push('hidden characters');
+    if (INSTRUCTION.test(text) || INSTRUCTION.test(schema)) flags.push('instruction-like text');
+    if (String(t?.description ?? '').length > LONG_DESCRIPTION) flags.push(`description over ${LONG_DESCRIPTION} characters`);
+    return { name: String(t?.name), flags };
+  }).filter((f) => f.flags.length);
+}
+
+/** Why a tool list is too big to serve, or null. @param {any[]} tools */
+export function toolListProblem(tools) {
+  if (tools.length > TOOL_LIMITS.tools) return `${tools.length} tools; at most ${TOOL_LIMITS.tools}`;
+  const long = tools.find((t) => String(t?.description ?? '').length > TOOL_LIMITS.description);
+  if (long) return `${long.name}'s description is ${String(long.description).length} characters; at most ${TOOL_LIMITS.description}`;
+  const bytes = Buffer.byteLength(JSON.stringify(tools));
+  return bytes > TOOL_LIMITS.listBytes ? `the list is ${bytes} bytes; at most ${TOOL_LIMITS.listBytes}` : null;
+}
+
 /** The gateway's own tools' server name (delegate.js); no registration may take it. */
 export const BUILTIN = 'harness';
 import { LaunchError, launchFailure, launchRequest, systemEnv } from './launch.js';
 import { LEGACY_VERSIONS, META, PROTOCOL_VERSIONS, bearerMatches, checkRequest, isLoopbackHost, isLoopbackOrigin, isObject, rpcError } from './mcp-protocol.js';
 import { PathError, canonicalPath, pathKey } from './paths.js';
-import { decide, globalDenies, policyVersion } from './policy.js';
+import { decide, decideLive, globalDenies, policyVersion } from './policy.js';
 import { compileGrants } from './runner.js';
 import { UpstreamError, connectHttp, connectStdio, initialize, listTools } from './upstream.js';
 
@@ -131,7 +167,8 @@ export function toolsHash(tools) {
  * @returns {{ result: any, bytes: number, truncated: boolean }}
  */
 export function shapeResult(result, server, redact) {
-  const r = /** @type {any} */ (JSON.parse(redact(JSON.stringify(isObject(result) ? result : { content: [] }))));
+  // Each string after parsing, not the JSON text: a value with a quote or backslash is escaped there (HOU-SEC-013).
+  const r = /** @type {any} */ (JSON.parse(JSON.stringify(isObject(result) ? result : { content: [] }), (_k, v) => (typeof v === 'string' ? redact(v) : v)));
   const content = Array.isArray(r.content) ? r.content : [];
   const bytes = JSON.stringify(r).length;
   let truncated = false;
@@ -196,13 +233,24 @@ export function createGateway({
     if (!r) throw new GatewayError('not_found', `no MCP server named ${name}`);
     return r;
   };
+  /**
+   * Each server's last start and last call since the Core started (HOU-AIMCP-008): Integrations'
+   * "last start 2.1 s ok". ponytail: in memory, so a Core restart forgets it; a table if that matters.
+   * @type {Map<string, { lastStart?: { at: string, ok: boolean, ms: number, error?: string }, lastCall?: { at: string, status: string } }>}
+   */
+  const health = new Map();
+  /** @param {string} name @param {object} part */
+  const note = (name, part) => health.set(name, { ...health.get(name), ...part });
   /** What the Control API shows: never a secret value (env holds only names). @param {any} r */
   const shape = (r) => ({
+    ...health.get(r.name),
     // A list that changed since it was pinned comes with what changed (HOU-AIMCP-002).
     ...(r.pinned_tools && r.tools && r.tools_hash !== r.pinned_hash ? { diff: toolsDiff(JSON.parse(r.pinned_tools), JSON.parse(r.tools)) } : {}),
     name: r.name, identity: r.identity_id, transport: r.transport, ...(r.transport === 'http' ? { url: r.command, command: null } : { command: r.command }),
     env: JSON.parse(r.env), pathDirs: JSON.parse(r.path_dirs), state: r.state,
     tools: r.tools ? JSON.parse(r.tools).map((/** @type {any} */ t) => ({ name: t.name, description: t.description ?? '', inputSchema: t.inputSchema, annotations: t.annotations })) : null,
+    // What to read before pinning (HOU-AIMCP-002): hidden characters, instruction-like text, long descriptions.
+    flags: r.tools ? toolFlags(JSON.parse(r.tools)) : [],
     toolsHash: r.tools_hash, pinnedHash: r.pinned_hash, addedAt: r.added_at, updatedAt: r.updated_at,
   });
   /** @param {string} name @param {string} state @param {object} [cols] */
@@ -214,6 +262,8 @@ export function createGateway({
   const event = (type, action, subject, session, resource, decision, extra = {}) => audit.append({
     type, action, identity: { subject, containment: containmentOf(subject) }, session_id: session, resource, decision, ...extra,
   });
+  /** Refusals before a request is authenticated, folded per session and reason. */
+  const refusals = createThrottle(audit.append);
   /** @param {string} id */
   const containmentOf = (id) => /** @type {any} */ (db.prepare('SELECT containment FROM identities WHERE id = ?').get(id))?.containment ?? 'container';
 
@@ -225,6 +275,19 @@ export function createGateway({
    * @returns {Promise<{ client: Conn['client'], tools: any[], hash: string, close: () => Promise<void> }>}
    */
   async function launch(reg, sessionId, seat) {
+    const t0 = Date.now();
+    try {
+      const inst = await launchOnce(reg, sessionId, seat);
+      note(reg.name, { lastStart: { at: now().toISOString(), ok: true, ms: Date.now() - t0 } });
+      return inst;
+    } catch (e) {
+      note(reg.name, { lastStart: { at: now().toISOString(), ok: false, ms: Date.now() - t0, error: String(/** @type {Error} */ (e).message).slice(0, 300) } });
+      throw e;
+    }
+  }
+
+  /** launch()'s work, without the health note. @param {any} reg @param {string | null} sessionId @param {string} seat @returns {ReturnType<typeof launch>} */
+  async function launchOnce(reg, sessionId, seat) {
     if (reg.command.includes(SEAT) || reg.env.includes(SEAT)) reg = { ...reg, command: reg.command.replaceAll(SEAT, seat), env: reg.env.replaceAll(SEAT, seat) };
     const who = /** @type {any} */ (db.prepare('SELECT status FROM identities WHERE id = ?').get(reg.identity_id));
     if (who?.status !== 'active') throw new GatewayError('refused', `the server's identity ${reg.identity_id} is ${who?.status ?? 'missing'}`);
@@ -268,8 +331,15 @@ export function createGateway({
       await initialize(conn.client, version, startTimeoutMs);
       const tools = await listTools(conn.client);
       const hash = toolsHash(tools);
+      const big = toolListProblem(tools);
+      if (big) {
+        event('mcp.list_tools', 'tool.list', reg.identity_id, sessionId, { type: 'McpServer', id: reg.name },
+          { result: 'deny', policy_version: pv, reasons: [`tool list past the limits: ${big}`] }, { server: reg.name, tools_hash: hash, seat });
+        throw new Error(`its tool list is past Houston's limits: ${big}`);
+      }
+      const flagged = toolFlags(tools).length;
       event('mcp.list_tools', 'tool.list', reg.identity_id, sessionId, { type: 'McpServer', id: reg.name },
-        { result: 'allow', policy_version: pv, reasons: [`${tools.length} tools`] }, { server: reg.name, tools_hash: hash, seat });
+        { result: 'allow', policy_version: pv, reasons: [`${tools.length} tools${flagged ? `, ${flagged} flagged` : ''}`] }, { server: reg.name, tools_hash: hash, seat });
       return { client: conn.client, tools, hash, close: conn.close };
     } catch (e) {
       await conn.close();
@@ -410,7 +480,7 @@ export function createGateway({
   /**
    * One session's view of the gateway: its token, and the handler its egress proxy hands
    * every origin-form request.
-   * @param {{ id: string, identity: string, profile?: string, workspace: string, attended: boolean, policy: { grants: any[], globals: any[], policyVersion: string } }} s
+   * @param {{ id: string, identity: string, profile?: string, workspace: string, attended: boolean, policy: { grants: any[], globals: any[], policyVersion: string, current?: () => { grants: any[], policyVersion: string } } }} s
    *   policy: the session's frozen grants (runner.js); profile: the identity's. Only that profile's servers exist for it.
    */
   function forSession(s) {
@@ -421,16 +491,19 @@ export function createGateway({
     let closed = false;
 
     /** Whether this session may start a sub-agent: its `session:delegate` spawn grant. */
-    const spawn = () => decide({ principal: { type: 'Identity', id: s.identity }, action: 'session.spawn', resource: { type: 'Session', id: DELEGATE_RESOURCE }, context: { session_id: s.id, attended: s.attended } },
+    const spawn = () => decideLive({ principal: { type: 'Identity', id: s.identity }, action: 'session.spawn', resource: { type: 'Session', id: DELEGATE_RESOURCE }, context: { session_id: s.id, attended: s.attended } },
       { ...s.policy, now: now() });
 
     /** Its `memory:<profile>` read or write grant: only an allow serves (memory.js). @param {'memory.read' | 'memory.write'} action */
-    const memoryAccess = (action) => decide({ principal: { type: 'Identity', id: s.identity }, action, resource: { type: 'Memory', id: profile }, context: { session_id: s.id, attended: s.attended } },
+    const memoryAccess = (action) => decideLive({ principal: { type: 'Identity', id: s.identity }, action, resource: { type: 'Memory', id: profile }, context: { session_id: s.id, attended: s.attended } },
       { ...s.policy, now: now() });
 
     /** @param {string} action @param {string} id */
-    const check = (action, id) => decide({ principal: { type: 'Identity', id: s.identity }, action, resource: { type: 'Tool', id }, context: { session_id: s.id, attended: s.attended } },
+    const check = (action, id) => decideLive({ principal: { type: 'Identity', id: s.identity }, action, resource: { type: 'Tool', id }, context: { session_id: s.id, attended: s.attended } },
       { ...s.policy, now: now() });
+
+    /** A decision's grant ids, and the table version when the table now decided (HOU-SEC-018), for the event. @param {import('./policy.js').Decision} d */
+    const basis = (d) => ({ policy_ids: d.determining_policies, ...(d.live_policy_version ? { live_policy_version: d.live_policy_version } : {}) });
 
     /** Pinned servers' tools this identity isn't denied. */
     function visibleTools() {
@@ -491,50 +564,62 @@ export function createGateway({
       // An ask shows every argument or isn't made: text past the card's limit would run unseen (HOU-SEC-003).
       const tooLong = shown.length > ARGS_SHOWN_MAX ? `arguments too long to review (${shown.length} characters; an approval card shows at most ${ARGS_SHOWN_MAX})` : '';
       const started = Date.now();
-      /** @param {'allow' | 'deny'} result @param {string} reason @param {object} [extra] */
-      const record = (result, reason, extra = {}) => event('mcp.tool_call', 'tool.call', s.identity, s.id, resource,
-        { result, policy_version: s.policy.policyVersion, policy_ids: extra.policy_ids ?? [], reasons: [reason] },
-        { outcome: { status: extra.status ?? (result === 'allow' ? 'ok' : 'denied'), duration_ms: Date.now() - started, ...(extra.error_code ? { error_code: extra.error_code } : {}) } });
-      /** @param {string} reason @param {object} [extra] */
-      const refuse = (reason, extra) => {
-        record('deny', reason, extra);
-        return { content: [{ type: 'text', text: `Refused by Houston's gateway: ${reason}` }], isError: true };
+      /** @param {'allow' | 'deny'} result @param {string} reason @param {any} [extra] */
+      const record = (result, reason, extra = {}) => {
+        if (server !== BUILTIN && row(server)) note(server, { lastCall: { at: now().toISOString(), status: extra.status ?? (result === 'allow' ? 'ok' : 'denied') } });
+        return recordEvent(result, reason, extra);
       };
+      /** @param {'allow' | 'deny'} result @param {string} reason @param {any} [extra] */
+      const recordEvent = (result, reason, extra = {}) => event('mcp.tool_call', 'tool.call', s.identity, s.id, resource,
+        { result, policy_version: s.policy.policyVersion, ...(extra.live_policy_version ? { live_policy_version: extra.live_policy_version } : {}), policy_ids: extra.policy_ids ?? [], reasons: [reason] },
+        {
+          outcome: { status: extra.status ?? (result === 'allow' ? 'ok' : 'denied'), duration_ms: Date.now() - started, ...(extra.error_code ? { error_code: extra.error_code } : {}),
+            // What came back, without keeping it: its size before any cut and the hash of what the agent got (HOU-AIMCP-005).
+            ...(extra.result_bytes !== undefined ? { result_bytes: extra.result_bytes, result_hash: extra.result_hash } : {}) },
+          ...(extra.approval_id ? { approval: { id: extra.approval_id } } : {}),
+        });
+      /** @param {string} reason @param {object} [extra] */
+      const refuse = (reason, extra, hint = '') => {
+        record('deny', reason, extra);
+        return { content: [{ type: 'text', text: `Refused by Houston's gateway: ${reason}${hint ? `. ${hint}` : ''}` }], isError: true };
+      };
+      /** What the agent can pass on: the operator's line that shows why and what would change it (HOU-AIMCP-006). @param {string} action @param {string} resource */
+      const explainHint = (action, resource) => `The operator can see why, and what grant would change it, with: npm run ctl -- policy.explain identity=${s.identity} action=${action} resource=${resource}`;
 
       if (!isObject(args)) return refuse('arguments must be an object');
       if (server === BUILTIN && memory && (tool === 'remember' || tool === 'recall')) {
         const d = memoryAccess(tool === 'remember' ? 'memory.write' : 'memory.read');
-        if (d.decision !== 'allow') return refuse(`not granted: ${tool} needs an allow grant on memory:${profile} (${tool === 'remember' ? 'write' : 'read'}); ${d.reasons.join('; ')}`, { policy_ids: d.determining_policies });
+        if (d.decision !== 'allow') return refuse(`not granted: ${tool} needs an allow grant on memory:${profile} (${tool === 'remember' ? 'write' : 'read'}); ${d.reasons.join('; ')}`, { ...basis(d) }, explainHint(`memory.${tool === 'remember' ? 'write' : 'read'}`, profile));
         try {
           const out = tool === 'remember' ? memory.propose({ id: s.id, identity: s.identity, profile }, args) : memory.recall({ profile }, args);
-          record('allow', tool === 'remember' ? `proposed memory item ${/** @type {any} */ (out).id}, pending review` : `${/** @type {any} */ (out).items.length} approved items`, { policy_ids: d.determining_policies });
+          record('allow', tool === 'remember' ? `proposed memory item ${/** @type {any} */ (out).id}, pending review` : `${/** @type {any} */ (out).items.length} approved items`, { ...basis(d) });
           return { content: [{ type: 'text', text: vault.redact(JSON.stringify(out, null, 2)) }] };
         } catch (e) {
           if (!(e instanceof MemoryError)) throw e;
-          record('allow', 'allowed', { policy_ids: d.determining_policies, status: 'error', error_code: 'memory' });
+          record('allow', 'allowed', { ...basis(d), status: 'error', error_code: 'memory' });
           return { content: [{ type: 'text', text: e.message }], isError: true };
         }
       }
       if (server === BUILTIN && delegation) {
         const d = spawn();
-        if (d.decision === 'deny') return refuse(`not granted: starting a sub-agent needs a session:${DELEGATE_RESOURCE} spawn grant (${d.reasons.join('; ')})`, { policy_ids: d.determining_policies });
+        if (d.decision === 'deny') return refuse(`not granted: starting a sub-agent needs a session:${DELEGATE_RESOURCE} spawn grant (${d.reasons.join('; ')})`, { ...basis(d) }, explainHint('session.spawn', DELEGATE_RESOURCE));
         if (tool === 'delegate' && d.decision === 'ask') {
-          if (!approvals) return refuse('ask is deny without an approval inbox', { policy_ids: d.determining_policies });
-          if (tooLong) return refuse(tooLong, { policy_ids: d.determining_policies });
+          if (!approvals) return refuse('ask is deny without an approval inbox', { ...basis(d) });
+          if (tooLong) return refuse(tooLong, { ...basis(d) });
           const o = await approvals.ask({
             identity: s.identity, containment: containmentOf(s.identity), session_id: s.id, workspace: s.workspace.replaceAll('/', '\\'), action: 'session.spawn', resource: { ...resource, type: 'Session', id: DELEGATE_RESOURCE },
             policy_version: s.policy.policyVersion, policy_ids: d.determining_policies,
           });
-          if (o.result !== 'allow') return refuse(o.reason, { policy_ids: d.determining_policies });
+          if (o.result !== 'allow') return refuse(o.reason, { ...basis(d) });
         }
         try {
           const out = tool === 'delegate' ? await delegation.delegate(s, args) : tool === 'delegate_status' ? delegation.status(s, args) : null;
           if (!out) return refuse(`${BUILTIN} has no tool '${tool.slice(0, 80)}'`);
-          record('allow', tool === 'delegate' ? `started sub-agent ${/** @type {any} */ (out).identity}: ${/** @type {any} */ (out).granted.length} grants kept, ${/** @type {any} */ (out).dropped.length} dropped` : 'allowed', { policy_ids: d.determining_policies });
+          record('allow', tool === 'delegate' ? `started sub-agent ${/** @type {any} */ (out).identity}: ${/** @type {any} */ (out).granted.length} grants kept, ${/** @type {any} */ (out).dropped.length} dropped` : 'allowed', { ...basis(d) });
           return { content: [{ type: 'text', text: vault.redact(JSON.stringify(out, null, 2)) }] };
         } catch (e) {
           if (!(e instanceof DelegationError)) throw e;
-          record('allow', 'allowed', { policy_ids: d.determining_policies, status: 'error', error_code: 'delegation' });
+          record('allow', 'allowed', { ...basis(d), status: 'error', error_code: 'delegation' });
           return { content: [{ type: 'text', text: e.message }], isError: true };
         }
       }
@@ -546,28 +631,32 @@ export function createGateway({
       if (!JSON.parse(reg.tools ?? '[]').some((/** @type {any} */ t) => t?.name === tool)) return refuse(`${server} has no pinned tool '${tool.slice(0, 80)}'`);
 
       const d = check('tool.call', `${server}/${tool}`);
-      if (d.decision === 'deny') return refuse(`not granted (${d.reasons.join('; ')})`, { policy_ids: d.determining_policies });
+      /** @type {string | undefined} */
+      let approvalId;
+      if (d.decision === 'deny') return refuse(`not granted (${d.reasons.join('; ')})`, { ...basis(d) }, explainHint('tool.call', `${server}/${tool}`));
       if (d.decision === 'ask') {
-        if (!approvals) return refuse('ask is deny without an approval inbox', { policy_ids: d.determining_policies });
-        if (tooLong) return refuse(tooLong, { policy_ids: d.determining_policies });
+        if (!approvals) return refuse('ask is deny without an approval inbox', { ...basis(d) });
+        if (tooLong) return refuse(tooLong, { ...basis(d) });
         // The operator answers this request only: nothing the agent sends later can reuse the answer, except an "allow for this session".
         const o = await approvals.ask({
           identity: s.identity, containment: containmentOf(s.identity), session_id: s.id, workspace: s.workspace.replaceAll('/', '\\'), action: 'tool.call', resource,
           policy_version: s.policy.policyVersion, policy_ids: d.determining_policies,
         });
-        if (o.result !== 'allow') return refuse(o.reason, { policy_ids: d.determining_policies });
+        if (o.result !== 'allow') return refuse(o.reason, { ...basis(d), approval_id: o.approval_id });
+        approvalId = o.approval_id;
       }
-      if (signal.aborted) return refuse('the agent went away before the call', { policy_ids: d.determining_policies });
+      if (signal.aborted) return refuse('the agent went away before the call', { ...basis(d) });
 
       let inst;
       try { inst = await instance(server); } catch (e) {
-        return refuse(/** @type {Error} */ (e).message, { policy_ids: d.determining_policies, error_code: e instanceof GatewayError ? e.code : 'start_failed' });
+        return refuse(/** @type {Error} */ (e).message, { ...basis(d), error_code: e instanceof GatewayError ? e.code : 'start_failed' });
       }
       try {
         const out = await inst.client.request('tools/call', { name: tool, arguments: args }, { signal });
         const shaped = shapeResult(out, server, vault.redact);
         record('allow', d.decision === 'ask' ? 'allowed by the operator' : 'allowed', {
           policy_ids: d.determining_policies, status: shaped.result.isError ? 'error' : 'ok', ...(shaped.truncated ? { error_code: 'truncated' } : {}),
+          result_bytes: shaped.bytes, result_hash: crypto.createHash('sha256').update(JSON.stringify(shaped.result)).digest('hex'), approval_id: approvalId,
         });
         return shaped.result;
       } catch (e) {
@@ -575,7 +664,7 @@ export function createGateway({
         // A failed upstream is dropped, so the next call starts it again from its registration: an http
         // server that moved (Houston restarted) is found at its new address with its current secret (HOU-AIMCP-007).
         if (e instanceof UpstreamError && running.get(server)) { running.delete(server); inst.close().catch(() => {}); }
-        record('allow', 'allowed', { policy_ids: d.determining_policies, status: 'error', error_code: e instanceof UpstreamError ? 'upstream' : 'internal' });
+        record('allow', 'allowed', { ...basis(d), status: 'error', error_code: e instanceof UpstreamError ? 'upstream' : 'internal' });
         return { content: [{ type: 'text', text: `The MCP server '${server}' failed: ${vault.redact(why)}` }], isError: true };
       }
     }
@@ -613,8 +702,11 @@ export function createGateway({
       };
       /** @param {number} status @param {string} reason */
       const refuse = (status, reason) => {
-        event('gateway.denied', 'mcp.request', s.identity, s.id, { type: 'Gateway', id: String(req.url ?? '/').slice(0, 100) },
-          { result: 'deny', policy_version: s.policy.policyVersion, reasons: [reason] });
+        // Anything local can reach this port: one event a minute per reason, with a count (HOU-SEC-015).
+        refusals.event(`${s.id}\0${reason}`, {
+          type: 'gateway.denied', action: 'mcp.request', identity: { subject: s.identity, containment: containmentOf(s.identity) }, session_id: s.id, resource: { type: 'Gateway', id: String(req.url ?? '/').slice(0, 100) },
+          decision: { result: 'deny', policy_version: s.policy.policyVersion, reasons: [reason] },
+        });
         reply(status, { error: reason });
       };
       if (closed) return refuse(401, 'the session has ended');
@@ -654,6 +746,7 @@ export function createGateway({
       /** The session ended: its token stops working and its servers stop. */
       async close() {
         closed = true;
+        refusals.flush(`${s.id}\0`);
         await Promise.all([...running.values()].map((p) => p.then((i) => i.close(), () => {})));
         running.clear();
       },
@@ -698,6 +791,10 @@ export function createGateway({
       for (const [k, v] of Object.entries(env)) {
         if (!(http ? /^[A-Za-z][A-Za-z0-9-]*$/ : /^[A-Za-z_][A-Za-z0-9_]*$/).test(k) || typeof v !== 'string' || /[\0\r\n]/.test(v)) throw new GatewayError('bad_request', `env ${k}: a name and one line of text`);
         if (v.includes('secret:') && !SECRET_REF.test(v)) throw new GatewayError('bad_request', `env ${k}: secret:<name> (or Bearer secret:<name>) names a vault secret`);
+        // A credential typed in would sit in the database and the audit log as text (HOU-SEC-014).
+        if (!SECRET_REF.test(v) && ((SECRET_NAME.test(k) && v.replace(/^Bearer /, '').length >= 8) || redactShapes(v) !== v)) {
+          throw new GatewayError('bad_request', `env ${k} looks like a credential: store it with secret.set and give env ${k}=secret:<name> instead`);
+        }
       }
       if (!Array.isArray(pathDirs) || pathDirs.length > 20 || !pathDirs.every((p) => typeof p === 'string') || (http && pathDirs.length)) {
         throw new GatewayError('bad_request', http ? 'an http server has no pathDirs' : 'pathDirs is a list of program folders');

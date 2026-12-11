@@ -22,3 +22,18 @@ test('childEnv drops the chat key under either name and any casing, keeps the re
   assert.equal(JSON.stringify(out).includes('sentinel'), false);
   assert.equal('ACC_CHAT_API_KEY' in base, true, 'base untouched');
 });
+
+test('each renamed variable is read under its old ACC_ name too, with a warning, and the new name wins (HOU-DEVEX-002)', async () => {
+  const { RENAMED, withAliases } = await import('../src/main/env.js');
+  for (const n of RENAMED) {
+    const warned = [];
+    assert.equal(withAliases({ [`ACC_${n}`]: 'old' }, (m) => warned.push(m))[`HOUSTON_${n}`], 'old', n);
+    assert.match(warned[0], new RegExp(`ACC_${n} is now HOUSTON_${n}`));
+    assert.equal(withAliases({ [`ACC_${n}`]: 'old', [`HOUSTON_${n}`]: 'new' })[`HOUSTON_${n}`], 'new', n);
+    assert.deepEqual(withAliases({ [`HOUSTON_${n}`]: 'new' }, () => assert.fail('no warning for the new name')), { [`HOUSTON_${n}`]: 'new' });
+  }
+});
+
+test('the chat key is kept from children under its new name as well as its old one', () => {
+  assert.deepEqual(childEnv({ HOUSTON_CHAT_API_KEY: 'a', acc_chat_api_key: 'b', X: '1' }), { X: '1' });
+});

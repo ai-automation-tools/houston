@@ -1,6 +1,7 @@
 # A GitHub Release for a pushed version tag (audit 2026-12-09, HOU-RELEASE-002): lint and tests
 # again, the tag must match package.json's version, and the notes are that version's section of
-# docs/CHANGELOG.md. Source only: no binaries until the installer (ROADMAP). The abuse gate isn't
+# docs/CHANGELOG.md. On Windows, because it also builds the installer (`npm run dist`, ADR-006),
+# unsigned until there's a certificate, and attaches it with its SHA-256. The abuse gate isn't
 # run here (it needs a desktop and real containers): `npm run gate` passes locally before the tag.
 name: Release
 
@@ -13,12 +14,16 @@ permissions:
 
 jobs:
   release:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     env:
+      # electron-builder fetches the Electron it packages itself.
       ELECTRON_SKIP_BINARY_DOWNLOAD: 1
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -34,7 +39,21 @@ jobs:
           # The lines under "## <version>" up to the next "## ".
           awk -v h="## ${GITHUB_REF_NAME#v}" 'index($0, h) == 1 { on = 1; next } on && /^## / { exit } on' docs/CHANGELOG.md > notes.md
           [ -s notes.md ] || { echo "::error::docs/CHANGELOG.md has no section headed ## ${GITHUB_REF_NAME#v}"; exit 1; }
+          # Where its source is: GitHub attaches the tag's source archives to every release (HOU-RELEASE-008).
+          printf '\nSource for this build: tag %s (the source archives below). Third-party licences: THIRD_PARTY_NOTICES.txt.\n' "$GITHUB_REF_NAME" >> notes.md
+          printf '\nThe installer is not code-signed yet, so Windows SmartScreen warns before it runs. Check it against SHA256SUMS.txt first.\n' >> notes.md
+      # Every production package with its licence text (HOU-RELEASE-008).
+      - name: Third-party notices
+        run: node scripts/third-party-notices.mjs THIRD_PARTY_NOTICES.txt
+      # What it's built from, as CycloneDX: npm's own (npm 10+), runtime dependencies only (HOU-RELEASE-007).
+      - name: SBOM
+        run: npm sbom --sbom-format cyclonedx --omit dev > houston-sbom.cdx.json
+      # The installer, per user, no admin (ADR-006); the commit goes into its package.json for Health.
+      - name: Installer
+        run: |
+          npm run dist
+          cd dist && sha256sum Houston-Setup-*.exe > ../SHA256SUMS.txt
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --title "Houston $GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" dist/Houston-Setup-*.exe SHA256SUMS.txt houston-sbom.cdx.json THIRD_PARTY_NOTICES.txt --title "Houston $GITHUB_REF_NAME" --notes-file notes.md --verify-tag

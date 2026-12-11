@@ -29,12 +29,14 @@ import { coreHealth } from './health.js';
 import { exportLogs } from './logs.js';
 import { VaultError } from './vault.js';
 import { BACKENDS } from './backends.js';
+import { createThrottle } from './throttle.js';
 
 export const METHODS = [
   'core.status', 'core.health', 'session.start', 'session.stop', 'session.list', 'stop.all', 'audit.query',
   'profile.list', 'profile.create', 'profile.export', 'profile.restore', 'skill.list', 'skill.install', 'skill.remove',
   'memory.list', 'memory.add', 'memory.review', 'memory.remove', 'runtime.list', 'identity.allowStanding',
   'identity.list', 'identity.get', 'identity.create', 'identity.activate', 'identity.suspend', 'identity.retire', 'identity.learn',
+  'identity.review', 'identity.reach', 'policy.explain',
   'grant.add', 'grant.remove', 'backend.list', 'backend.check', 'session.attach', 'approval.list', 'approval.decide', 'transcript.get',
   'transcript.delete', 'audit.prune', 'log.export',
   'mcp.list', 'mcp.get', 'mcp.add', 'mcp.update', 'mcp.install', 'mcp.pin', 'mcp.disable', 'mcp.remove', 'secret.list', 'secret.set', 'secret.delete',
@@ -108,11 +110,14 @@ const address = (dir, name) => (process.platform === 'win32' ? `\\\\.\\pipe\\${n
  *
  * Every caller holds the operator's token, so every call acts as the operator.
  *
- * @param {{ dir: string, runner: ReturnType<typeof import('./runner.js').createRunner>, registry: ReturnType<typeof import('./identities.js').createRegistry>, audit: ReturnType<typeof import('./audit.js').openAudit>, schema?: number, approvals?: ReturnType<typeof import('./approvals.js').createApprovals>, transcripts?: ReturnType<typeof import('./transcripts.js').createTranscripts>, gateway?: ReturnType<typeof import('./gateway.js').createGateway>, vault?: Awaited<ReturnType<typeof import('./vault.js').openVault>>, standing?: ReturnType<typeof import('./standing.js').createStanding>, profiles?: ReturnType<typeof import('./profiles.js').createProfiles>, skills?: ReturnType<typeof import('./skills.js').createSkills>, memory?: ReturnType<typeof import('./memory.js').createMemory> }} opts
+ * @param {{ dir: string, runner: ReturnType<typeof import('./runner.js').createRunner>, registry: ReturnType<typeof import('./identities.js').createRegistry>, audit: ReturnType<typeof import('./audit.js').openAudit>, schema?: number, approvals?: ReturnType<typeof import('./approvals.js').createApprovals>, transcripts?: ReturnType<typeof import('./transcripts.js').createTranscripts>, gateway?: ReturnType<typeof import('./gateway.js').createGateway>, vault?: Awaited<ReturnType<typeof import('./vault.js').openVault>>, standing?: ReturnType<typeof import('./standing.js').createStanding>, profiles?: ReturnType<typeof import('./profiles.js').createProfiles>, skills?: ReturnType<typeof import('./skills.js').createSkills>, memory?: ReturnType<typeof import('./memory.js').createMemory>, onSessionEnd?: () => void }} opts
  *   schema: the database's schema version, for core.status
+ *   onSessionEnd: after a session's transcript is closed (main.js runs log retention)
  * @returns {Promise<{ pipe: string, file: string, close: () => Promise<void> }>}
  */
-export async function startControl({ dir, runner, registry, audit, schema = 0, approvals, transcripts, gateway, vault, standing, profiles, skills, memory, checkContainment = containmentCheck }) {
+export async function startControl({ dir, runner, registry, audit, schema = 0, approvals, transcripts, gateway, vault, standing, profiles, skills, memory, checkContainment = containmentCheck, onSessionEnd = () => {} }) {
+  /** Bad-token requests, one event a minute per reason (HOU-SEC-015). */
+  const refusals = createThrottle(audit.append);
   /** The containment probe, run once at the first core.status. @type {Promise<{ ok: boolean, tier?: string, error?: string }> | null} */
   let containmentProbe = null;
   const startedAt = new Date().toISOString();
@@ -156,6 +161,7 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
       if (script) safely(() => script?.close(end.reason));
       terms.delete(s.id);
       for (const sub of t.subs) { send(sub, { end }); sub.end(); }
+      onSessionEnd();
     });
   }
 
@@ -179,12 +185,23 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
   }
 
   /** @type {Record<string, (p: any) => unknown>} */
+  /**
+   * A grant change, with the identity's running sessions and what the change does to them (HOU-SEC-018):
+   * a removal or a deny applies to their next network or tool request, an allow waits for a new session,
+   * and file access is fixed when a container starts.
+   * @param {{ identity: string, effect: string }} g
+   */
+  const withRunning = (g) => {
+    const running = runner.list().filter((x) => x.identity === g.identity).map((x) => x.id);
+    if (!running.length) return { ...g, running };
+    return { ...g, running, runningNote: `${running.length} running session${running.length === 1 ? '' : 's'} of ${g.identity}: a removed grant or a deny applies to their next network or tool request; an allow waits for a new session; file access stays as it was at start until they end. session.stop to end one.` };
+  };
   const handlers = {
     // What the window's Connections row shows. The runner starts containers only: there is no fallback rung (ADR-004, amended 2026-11-22).
     // limits: the defaults the window's Settings page shows (null when this Core has no inbox or transcripts).
     'core.status': async () => ({
       pid: process.pid, startedAt, schema, containment: CONTAINMENT, check: await (containmentProbe ??= checkContainment()), sessions: runner.list().length,
-      limits: { approvalSeconds: approvals ? approvals.timeoutMs / 1000 : null, logBytes: transcripts?.capBytes ?? null, sessionTranscriptBytes: transcripts?.sessionCapBytes ?? null },
+      limits: { ...runner.limits, approvalSeconds: approvals ? approvals.timeoutMs / 1000 : null, logBytes: transcripts?.capBytes ?? null, sessionTranscriptBytes: transcripts?.sessionCapBytes ?? null },
     }),
     // The health screen and diagnostics bundle: the audit chain checked now, folder sizes, core.log's newest lines redacted.
     'core.health': (p) => coreHealth({ dir, audit, redact: vault?.redact }, p),
@@ -285,8 +302,10 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
     'identity.retire': (p) => deactivate(str(p.id, 'id'), 'retired', p.reason),
     'identity.review': (p) => registry.review(str(p.id, 'id'), p.days, OPERATOR),
     'identity.reach': (p) => registry.reach(str(p.id, 'id')),
-    'grant.add': (p) => registry.addGrant(p, OPERATOR),
-    'grant.remove': (p) => registry.removeGrant(str(p.id, 'id'), OPERATOR),
+    // Why a request is denied or asks, and the ctl line that would change it (HOU-AIMCP-006).
+    'policy.explain': (p) => registry.explain({ identity: str(p.identity, 'identity'), action: str(p.action, 'action'), resource: str(p.resource, 'resource'), attended: p.attended !== false }),
+    'grant.add': (p) => withRunning(registry.addGrant(p, OPERATOR)),
+    'grant.remove': (p) => withRunning(registry.removeGrant(str(p.id, 'id'), OPERATOR)),
 
     // The MCP gateway's servers (gateway.js): add shows the command, install runs it once to read
     // its tools, pin accepts that list by its hash.
@@ -365,10 +384,11 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
     const id = typeof req.id === 'string' || typeof req.id === 'number' ? req.id : null;
     const given = typeof req.token === 'string' ? Buffer.from(req.token) : null;
     if (!given || given.length !== token.length || !crypto.timingSafeEqual(given, token)) {
-      audit.append({
+      const why = given ? 'wrong token' : 'no token';
+      refusals.event(why, {
         type: 'control.denied', action: 'control.call', identity: { subject: 'unknown' }, session_id: null,
         resource: { type: 'ControlMethod', id: String(req.method || '?').slice(0, 100) },
-        decision: { result: 'deny', policy_version: 'none', reasons: [given ? 'wrong token' : 'no token'] },
+        decision: { result: 'deny', policy_version: 'none', reasons: [why] },
       });
       send(sock, { id, error: { code: 'unauthorized', message: 'bad or missing token' } });
       return sock.end();

@@ -10,13 +10,14 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { appendLog, logCrashes, logError } from './applog.js';
+import { mark } from './startup.js';
 import { builtIn, hub, importHub, subscribeHubEvents } from './hub.js';
 import { chat } from './chat.js';
 import { cronsole } from './cronsole.js';
 import { mcpLog, startMcp } from './mcp.js';
 import { store } from './store.js';
 import { activeProfile, setNextProfile } from './profile.js';
-import { browsePartition } from '../shared/profiles.js';
+import { browsePartition, switchWarning } from '../shared/profiles.js';
 import { Tabs } from './tabs.js';
 import { setupDownloads, showDownload } from './downloads.js';
 import { Terminals, ptyDrainMs } from './terminal.js';
@@ -27,14 +28,14 @@ import { serveDocs, invalidateDocsIndex } from './docs.js';
 import { diffPage as gitDiff, status as gitStatus } from './git.js';
 import { DevServers } from './devservers.js';
 import { fileListing, isLocalFileUrl, toUrl } from '../shared/url.js';
-import { chromeUserAgent, cleanSavedTabs, savedActiveIndex } from '../shared/session.js';
+import { chromeUserAgent } from '../shared/session.js';
+import { createWorkspaces } from './workspace.js';
+import { createRunTracker } from './runs.js';
 import { allTools } from '../shared/tools.js';
 import { conptyInfo } from '../shared/shells.js';
 import { elementLine, pageHost } from '../shared/pageactions.js';
 import { Confirmations } from '../shared/confirm.js';
-import { Runs, changedFiles, runIdFromUrl, runInfo, runRows, runStateText } from '../shared/runs.js';
-import { docPage, escapeHtml, runLogPage } from '../shared/docs.js';
-import { cleanOutput } from '../shared/output.js';
+import { docPage, escapeHtml } from '../shared/docs.js';
 import { Activity, activityRows } from '../shared/activity.js';
 import { menuItems } from '../shared/menu.js';
 import { rootFolders } from '../shared/tree.js';
@@ -43,7 +44,6 @@ import { COLLECTION_PREFIX, isBrowserSource } from '../shared/bookmarks.js';
 import { bookmarkOp, bookmarks } from './bookmarks.js';
 import { isPermissionAllowed } from '../shared/permissions.js';
 import { mergeNews, parseNews } from '../shared/news.js';
-import { addWorkspace, drivePath, removeWorkspace, saveWorkspace, workspaceSummary } from '../shared/workspaces.js';
 import { chatRow, coreRow, cronsoleRow, hubRow, mcpRow, shellRows } from '../shared/connections.js';
 import { core } from './core.js';
 import { coreSettings, createAgents, identitiesPage, integrations, transcriptPage } from './agents.js';
@@ -55,7 +55,7 @@ import { bundleName, coreHealthRows, diagnosticsBundle, healthBody } from '../sh
 import { projectsBody, projectsData } from '../shared/projects.js';
 import { tailLines } from '../../core/health.js';
 import { secureDirOnce } from '../../core/acl.js';
-import { appSecretValues, childEnv } from './env.js';
+import { appSecretValues, childEnv, renamedWarnings } from './env.js';
 import { watchApprovals } from './approvals.js';
 import { STOP_ALL_DEADLINE_MS, isCoreCommandLine, stopAllText } from '../shared/stopall.js';
 import { dataDir as coreDataDir } from '../../core/client.js';
@@ -66,6 +66,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const execFileAsync = promisify(execFile);
 const ROOT = path.resolve(HERE, '..', '..');
 const CONFIRM_TIMEOUT_MS = 5 * 60 * 1000;
+const TERM_WAIT_MS = 2000;
 
 // acc://shell/... serves the shell UI. Mapped prefixes only, and every resolved path is
 // checked to stay under its folder, so a crafted URL can't read anything else on disk.
@@ -83,7 +84,9 @@ protocol.registerSchemesAsPrivileged([
 
 // ACC_USER_DATA: run on another profile (npm run smoke's throwaway one). Before the
 // single-instance lock, which is per profile, so a smoke run works beside the real app.
-if (process.env.ACC_USER_DATA) app.setPath('userData', process.env.ACC_USER_DATA);
+// The data folder keeps its first name while the app is called Houston (productName), until the
+// move is decided before the installer (HOU-DEVEX-002). ACC_USER_DATA is the old name of HOUSTON_USER_DATA.
+app.setPath('userData', process.env.HOUSTON_USER_DATA || process.env.ACC_USER_DATA || path.join(app.getPath('appData'), 'ai-command-center'));
 // A smoke run's downloads stay in its throwaway profile, out of the real Downloads folder.
 if (process.env.ACC_SMOKE_DIR) app.setPath('downloads', path.join(app.getPath('userData'), 'downloads'));
 
@@ -262,6 +265,7 @@ async function endCore() {
 
 /** @param {string} channel @param {...unknown} args */
 function send(channel, ...args) {
+  if (channel === 'term:data') mark('termData');
   if (shellView && !shellView.webContents.isDestroyed()) shellView.webContents.send(channel, ...args);
 }
 
@@ -511,7 +515,7 @@ async function createWindow() {
     run: { title: 'Cronsole run', render: (url) => cron.page(url) },
     git: { title: 'Git diff', render: (url) => gitDiff(current().folder, url) },
     dev: { title: 'Dev server', render: async (url) => devs.page(url) },
-    runlog: { title: 'Run', render: async (url) => runLog(url) },
+    runlog: { title: 'Run', render: async (url) => tracker.page(url) },
     transcript: { title: 'Transcript', render: transcriptPage },
     settings: { title: 'Settings', render: () => settingsPage() },
     health: { title: 'Health', render: async () => docPage({ title: 'Health', trail: 'Houston › Health', body: healthBody(await healthSnapshot(), escapeHtml, { home: os.homedir(), secrets: appSecretValues() }) }) },
@@ -531,35 +535,13 @@ async function createWindow() {
     onVisit: (url, title) => { const item = visitItem(url, title); if (item) send('recent:changed', store.addRecent(item)); },
   });
   const terminals = new Terminals(send);
-  // terminal_run's runs: a run ends when its session exits, and that exit code is its result.
-  // runs.json keeps the history across restarts (the smoke run's is on its throwaway profile).
-  const runs = new Runs(store.runs());
-  const saveRuns = () => {
-    try {
-      store.saveRuns(runs.list);
-    } catch (err) {
-      logError('runs.json', err);
-    }
-    send('runs:changed');
-  };
-  /** The workspace repo's files by git status, or null outside a repo. @param {string} dir */
-  const gitFiles = (dir) => gitStatus(dir).then((st) => (st.repo ? st.files : null), () => null);
-  /** Each running run's git status from just before it started. @type {Map<number, Promise<import('../shared/git.js').GitFile[] | null>>} */
-  const beforeRun = new Map();
   // The MCP panel's agent work: every ask from the confirm bar to its end.
   const activity = new Activity();
   const workChanged = () => send('activity:changed', activityRows(activity.list));
-  /** @param {import('../shared/runs.js').Run | undefined} r */
-  const runEnded = async (r) => {
-    if (!r) return;
-    if (activity.runEnded(r)) workChanged();
-    saveRuns();
-    const before = beforeRun.get(r.run);
-    beforeRun.delete(r.run);
-    if (!before) return;
-    r.changed = changedFiles(await before, await gitFiles(r.cwd));
-    saveRuns();
-  };
+  const tracker = createRunTracker({
+    store, terminals, activity, workChanged, send, logError,
+    gitFiles: (dir) => gitStatus(dir).then((st) => (st.repo ? st.files : null), () => null),
+  });
   /** The active profile and the Core's list, for the 🧭 menu and Settings. The list is just the active one when the Core is down. */
   const profileInfo = async () => {
     const id = activeProfile();
@@ -576,111 +558,44 @@ async function createWindow() {
       quickLinks: settings.quickLinks.length, newsSources: settings.newsSources.length, feedIndex: settings.feedIndex, bookmarkSource: layout.bookmarkSource,
       adBlock: layout.adBlock, closeToTray: layout.closeToTray,
       chat: conversation.info(), cronsole: cron.info(), mcpUrl: mcp?.url ?? '',
-      workspaces: spaces.list.length,
-      workspace: { name: ws.name, folder: ws.folder ?? '', tabs: tabs.list().length, terminals: terminals.listSessions().filter((t) => t.ws === spaces.active).length },
+      workspaces: workspaces.count,
+      workspace: { name: ws.name, folder: ws.folder ?? '', tabs: tabs.list().length, terminals: terminals.listSessions().filter((t) => t.ws === workspaces.active).length },
       core: await coreSettings(),
       profile: await profileInfo(),
     };
   };
   const settingsPage = async () => docPage({ title: 'Settings', trail: 'Houston › Settings', body: settingsBody(await settingsData(), escapeHtml) });
 
-  /** The acc://runlog/<id> page. @param {string} url */
-  const runLog = (url) => {
-    const id = runIdFromUrl(url);
-    const r = id === null ? undefined : runs.get(id);
-    if (!r) throw new Error('No run has this address. Only the last 50 are kept.');
-    const raw = r.state === 'running' ? terminals.read(r.terminal)?.raw ?? '' : r.output ?? '';
-    const ms = runInfo(r).durationMs;
-    return runLogPage({
-      run: r.run,
-      command: r.command,
-      cwd: r.cwd,
-      state: runStateText(r),
-      started: new Date(r.startedAt).toLocaleString(),
-      took: ms === null ? null : `${(ms / 1000).toFixed(1)} s`,
-      changed: r.changed,
-      output: cleanOutput(raw).trimEnd(),
-    });
-  };
-  terminals.onExit = (id, code) => runEnded(runs.end(id, code, terminals.read(id)?.raw ?? undefined));
-
-  // Workspaces (workspaces.json): switching swaps the tabs and the conversation, and shows
-  // that workspace's terminals. Terminals keep running while hidden; a workspace's saved
-  // folders open as fresh shells, so a switch never re-runs a command.
-  let spaces = store.workspaces();
-  /** Workspaces shown this run: their saved terminal folders follow the live ones. */
-  const visited = new Set([spaces.active]);
-  const current = () => spaces.list.find((w) => w.id === spaces.active) ?? spaces.list[0];
-  // The smoke run neither restores nor saves, so it can't disturb the real profile.
-  const persistSpaces = () => { if (!process.env.ACC_SMOKE_DIR) store.saveWorkspaces(spaces); };
-  persistSpaces();
-  /** The workspace whose saved tabs Home stood in for at start (Start and new tab: Home). */
-  let unopened = '';
-  /** Fold the open tabs and this run's terminal folders into the saved state. */
-  const snapshot = () => {
-    const { urls, active } = tabs.snapshot();
-    const kept = cleanSavedTabs(urls);
-    // Left on Home, the workspace keeps the tabs it never reopened, as every other one does.
-    // ponytail: a tab opened and closed again between snapshots still counts as never opened.
-    if (kept.length) unopened = '';
-    const keep = spaces.active === unopened;
-    // Dropped entries (blank pages) shift the index; point it at the same URL if kept.
-    if (!keep) spaces = saveWorkspace(spaces, spaces.active, { tabs: kept, activeTab: active >= 0 ? kept.indexOf(urls[active]) : -1 });
-    for (const id of visited) spaces = saveWorkspace(spaces, id, { terminals: terminals.folders(id) });
-  };
-  /** @param {import('../shared/workspaces.js').Workspace} w */
-  const openTabs = (w) => {
-    // acc://start/ was the start page until Home replaced it (2026-12-03): a saved one isn't reopened.
-    const created = w.tabs.filter((url) => !/^acc:\/\/start\//i.test(url)).map((url) => tabs.create(url, { activate: false }));
-    const i = savedActiveIndex(w.activeTab, created.length);
-    if (i >= 0) tabs.activate(created[i].id);
-  };
-  /** What the shell gets: the list, and the active one's folder and terminal folders. */
-  const workspaceInfo = () => {
-    const w = current();
-    return { ...workspaceSummary(spaces), folder: w.folder, terminals: w.terminals, live: terminals.folders(w.id).length > 0 };
-  };
-  /** @param {string} id */
-  const switchTo = (id) => {
-    if (id === spaces.active) return workspaceInfo();
-    if (!spaces.list.some((w) => w.id === id)) throw new Error(`No workspace ${id}`);
-    if (conversation.busy) throw new Error('Wait for the chat to answer, or press Stop, before switching.');
-    snapshot();
-    unopened = '';
-    spaces = { ...spaces, active: id };
-    visited.add(id);
-    persistSpaces();
-    tabs.closeAll();
-    openTabs(current());
-    convs = store.conversations(id);
-    conversation.reload();
-    const out = workspaceInfo();
-    send('workspace:changed', out);
-    return out;
-  };
-  handle('workspace:info', () => workspaceInfo());
+  const workspaces = createWorkspaces({
+    store, tabs, terminals, send,
+    chatBusy: () => conversation.busy,
+    onSwitched: (id) => { convs = store.conversations(id); conversation.reload(); },
+    persist: !process.env.ACC_SMOKE_DIR,
+  });
+  const current = () => workspaces.current();
+  handle('workspace:info', () => workspaces.info());
   handle('profile:info', () => profileInfo());
   // Switching relaunches: every file, the browser partition and every Core query start over in the new profile.
   handle('profile:switch', async (id) => {
     const want = String(id);
     if (want === activeProfile()) return false;
     const known = await core.call('profile.list').catch(() => []);
-    if (!known.some((/** @type {any} */ p) => p.id === want)) throw new Error(`The Core has no profile ${want}. Make one with npm run ctl -- profile.create.`);
+    const target = known.find((/** @type {any} */ p) => p.id === want);
+    if (!target) throw new Error(`The Core has no profile ${want}. Make one with npm run ctl -- profile.create.`);
+    // What would close is said first, Cancel the default (HOU-UX-012). A smoke run records it and goes on.
+    const warn = switchWarning({ name: target.displayName ?? want, terminals: terminals.sessions.size, devServers: [...devs.servers.values()].filter((d) => d.child).length });
+    if (warn) {
+      const go = process.env.ACC_SMOKE_DIR ? (smokeDialogs.push(warn.message), true)
+        : (await dialog.showMessageBox(/** @type {any} */ (win), { type: 'question', ...warn, buttons: ['Cancel', 'Switch and restart'], defaultId: 0, cancelId: 0, noLink: true })).response === 1;
+      if (!go) return false;
+    }
     setNextProfile(want);
     app.relaunch();
     app.quit();
     return true;
   });
-  handle('workspace:switch', (id) => switchTo(String(id)));
-  handle('workspace:add', (input) => {
-    const { folder, name, hubId } = input && typeof input === 'object' ? input : {};
-    const dir = drivePath(folder);
-    if (!dir || !fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`Not a folder: ${folder}`);
-    const added = addWorkspace(spaces, { folder: dir, name, hubId });
-    spaces = added.state;
-    persistSpaces();
-    return switchTo(added.id);
-  });
+  handle('workspace:switch', (id) => workspaces.switchTo(String(id)));
+  handle('workspace:add', (input) => workspaces.add(input));
   // Add a workspace (Home, the 🧭 menu): Windows' own folder dialog, opened in the sidebar's first
   // folder. Only the folder the user picks comes back; workspace:add checks it again.
   handle('workspace:pick', async () => {
@@ -688,17 +603,7 @@ async function createWindow() {
     const r = await dialog.showOpenDialog(/** @type {any} */ (win), { title: 'Open a folder as a workspace', properties: ['openDirectory'], ...(start ? { defaultPath: start } : {}) });
     return r.canceled ? null : r.filePaths[0] ?? null;
   });
-  handle('workspace:remove', (id) => {
-    const target = String(id);
-    if (target === spaces.active) switchTo(spaces.list[0].id);
-    spaces = removeWorkspace(spaces, target);
-    visited.delete(target);
-    store.removeChats(target);
-    persistSpaces();
-    const out = workspaceInfo();
-    send('workspace:changed', out);
-    return out;
-  });
+  handle('workspace:remove', (id) => workspaces.remove(String(id)));
 
   /** @param {string} id @param {'code' | 'reveal' | 'default'} how @param {string} label */
   const openInHub = async (id, how, label) => {
@@ -780,28 +685,21 @@ async function createWindow() {
       const w = await askFor({ kind: 'command', asked: command, target: dir }, { command, cwd: dir, client }, signal);
       if (!w) return null;
       // Read git status before the command can touch anything, to list what it changed.
-      const before = gitFiles(dir);
+      const before = tracker.gitBefore(dir);
       await before;
       let t;
       try {
-        t = terminals.create({ cwd: dir, ws: spaces.active, run: command });
+        t = terminals.create({ cwd: dir, ws: workspaces.active, run: command });
       } catch (err) {
         workEnded(w.id, 'failed', err);
         throw err;
       }
-      const r = runs.start({ terminal: t.id, command, cwd: t.cwd });
-      beforeRun.set(r.run, before);
-      saveRuns();
-      activity.ranAs(w.id, r.run);
-      workChanged();
+      const r = tracker.start({ terminal: t.id, command, cwd: t.cwd, before, work: w.id });
       send('term:opened', t);
       return { run: r.run, terminal: t.id, cwd: t.cwd };
     },
     // While it runs, its output is the terminal's; once it ends, what the run kept.
-    runStatus: (id) => {
-      const r = runs.get(id);
-      return r && { info: runInfo(r), raw: r.state === 'running' ? terminals.read(r.terminal)?.raw ?? '' : r.output ?? '' };
-    },
+    runStatus: (id) => tracker.status(id),
     listCronTasks: () => cron.tasks(),
     runCronTask: async (id, signal, client) => {
       const task = (await cron.tasks()).find((t) => t.id === id);
@@ -843,13 +741,14 @@ async function createWindow() {
   const callLog = mcpLog(send);
   handle('mcp:log', () => callLog.entries);
   handle('activity:list', () => activityRows(activity.list));
-  handle('runs:list', (query) => runRows(runs.list, typeof query === 'string' ? query.slice(0, 200) : ''));
+  handle('runs:list', (query) => tracker.rows(query));
   // Terminals get the address and token, so `claude` in one can reach the app (README,
   // "Drive the app from Claude Code"). The shell loads after this, so even the first has them.
   const mcpReady = startMcp(allTools(sources), (e) => callLog.add(e))
     .then((m) => {
       mcp = m;
-      terminals.env = { ACC_MCP_URL: m.url, ACC_MCP_TOKEN: m.token };
+      // HOUSTON_APP_MCP_* is the name (the window's own server; HOUSTON_MCP_* is a session's gateway). ACC_MCP_* stays one more release (HOU-DEVEX-002).
+      terminals.env = { HOUSTON_APP_MCP_URL: m.url, HOUSTON_APP_MCP_TOKEN: m.token, ACC_MCP_URL: m.url, ACC_MCP_TOKEN: m.token };
       console.log(`[mcp] listening on ${m.url}`);
       offerMcp();
     })
@@ -858,29 +757,29 @@ async function createWindow() {
   // The chat panel: Claude with this app's MCP server as its tools. Each workspace has
   // its own conversations (shared/conversations.js); `convs.active` is the open one,
   // null for a new one until its first message.
-  convs = store.conversations(spaces.active);
+  convs = store.conversations(workspaces.active);
   const conversation = chat({
     mcp: () => mcp,
     send,
-    load: () => store.chat(spaces.active, convs.active),
+    load: () => store.chat(workspaces.active, convs.active),
     save: (m) => {
       if (!m.length) return;
       convs = touchConversation(convs, m, Date.now());
-      store.saveChat(spaces.active, /** @type {string} */ (convs.active), m);
-      store.saveConversations(spaces.active, convs);
+      store.saveChat(workspaces.active, /** @type {string} */ (convs.active), m);
+      store.saveConversations(workspaces.active, convs);
     },
   });
   /** The Chat tab's list, every word of `query` matched against names and text. @param {unknown} query */
   const conversationList = (query) => {
     const q = typeof query === 'string' ? query.slice(0, 200) : '';
-    const items = convs.list.map((e) => ({ ...e, text: q.trim() ? conversationText(store.chat(spaces.active, e.id)) : '' }));
+    const items = convs.list.map((e) => ({ ...e, text: q.trim() ? conversationText(store.chat(workspaces.active, e.id)) : '' }));
     return { active: convs.active, name: convs.list.find((e) => e.id === convs.active)?.name ?? '', list: searchConversations(items, q) };
   };
   /** Change which conversation is open, then load it; never while Claude is answering. @param {(ix: typeof convs) => typeof convs} change */
   const switchConversation = (change) => {
     if (conversation.busy) throw new Error('Wait for the answer to the last message, or press Stop.');
     convs = change(convs);
-    store.saveConversations(spaces.active, convs);
+    store.saveConversations(workspaces.active, convs);
     conversation.reload();
     return conversationList('');
   };
@@ -895,13 +794,13 @@ async function createWindow() {
     return { ...ix, active: /** @type {string} */ (id) };
   }));
   handle('chat:rename', (id, name) => {
-    convs = renameConversation(convs, id, name, isConversationId(id) ? titleFrom(store.chat(spaces.active, String(id))) : '');
-    store.saveConversations(spaces.active, convs);
+    convs = renameConversation(convs, id, name, isConversationId(id) ? titleFrom(store.chat(workspaces.active, String(id))) : '');
+    store.saveConversations(workspaces.active, convs);
     return conversationList('');
   });
   handle('chat:delete', (id) => {
     const out = switchConversation((ix) => removeConversation(ix, id));
-    store.deleteChat(spaces.active, String(id));
+    store.deleteChat(workspaces.active, String(id));
     return out;
   });
 
@@ -967,13 +866,16 @@ async function createWindow() {
     : core.call('core.health', { log }, 30_000).catch((/** @type {Error & { code?: string }} */ e) => ({ error: e.message, code: e.code })));
   /** @param {number} [log] */
   // The commit it runs from: there are no tagged versions yet, so the version alone says little (HOU-RELEASE-002).
-  const commit = () => execFileAsync('git', ['-C', ROOT, 'rev-parse', '--short', 'HEAD'], { env: childEnv(process.env), windowsHide: true, timeout: 5000 })
-    .then(({ stdout }) => stdout.trim(), () => 'unknown');
+  // An installed build has no .git: npm run dist stamps buildCommit into its package.json (ADR-006).
+  const built = /** @type {{ buildCommit?: string }} */ (JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))).buildCommit;
+  const commit = () => (built ? Promise.resolve(built) : execFileAsync('git', ['-C', ROOT, 'rev-parse', '--short', 'HEAD'], { env: childEnv(process.env), windowsHide: true, timeout: 5000 })
+    .then(({ stdout }) => stdout.trim(), () => 'unknown'));
   const healthSnapshot = async (log = 0) => {
     const [rows, h, sha] = await Promise.all([connectionRows(), coreHealth(log), commit()]);
     const info = {
       Houston: `${app.getVersion()} (${sha})`, Electron: process.versions.electron, Chromium: process.versions.chrome, Node: process.versions.node,
       Windows: `${os.version()} (${os.release()})`, Profile: activeProfile(), 'Data folder': app.getPath('userData'),
+      Licence: 'GPL-3.0-or-later; third-party licences in THIRD_PARTY_NOTICES.txt on each release, or npm run notices',
     };
     return { app: info, rows: [...rows, ...coreHealthRows(h)], core: h };
   };
@@ -990,7 +892,9 @@ async function createWindow() {
     return file;
   };
 
-  handle('app:info', async () => (await terminals.ready, {
+  // Not waiting for the WSL distributions: the shell list is asked for when the menu opens (HOU-PERF-001).
+  handle('app:shells', () => terminals.ready.then(() => terminals.list()));
+  handle('app:info', () => Promise.resolve(({
     quickLinks: store.settings().quickLinks,
     versions: { electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node },
     shell: terminals.shell,
@@ -998,7 +902,7 @@ async function createWindow() {
     windowsPty: conptyInfo(process.platform, os.release()),
     layout,
     browsePartition: BROWSE_PARTITION,
-  }));
+  })).finally(() => mark('appInfo')));
   // Pane sizes and open panes only: a preference goes through prefs:set and its checks (HOU-SEC-009).
   handle('layout:save', (patch) => store.saveLayout(layoutPatch(patch)));
 
@@ -1016,6 +920,7 @@ async function createWindow() {
   };
   handle('hub:scan', async (fresh) => {
     const s = await hub.scan(Boolean(fresh));
+    mark('hubScan');
     sidebarRoots = rootFolders(s);
     return s;
   });
@@ -1069,8 +974,7 @@ async function createWindow() {
     if (restored) return 0;
     restored = true;
     // Settings › Start and new tab: Home instead of the last session's tabs.
-    if (store.layout().startTab === 'start') { unopened = spaces.active; return 0; }
-    openTabs(current());
+    workspaces.restore(store.layout().startTab === 'start');
     return tabs.list().length;
   });
   handle('tabs:openExternal', (url) => {
@@ -1079,10 +983,13 @@ async function createWindow() {
   });
 
   handle('term:create', async (opts) => {
+    // The window no longer waits for these at load (HOU-PERF-001); a terminal does, at most 2 s, so the
+    // first one still has the MCP address and a WSL default shell is in the list.
+    await Promise.race([Promise.all([terminals.ready, mcpReady]), new Promise((r) => setTimeout(r, TERM_WAIT_MS))]);
     // No folder named (a workspace without one): Settings › Terminal › Terminals open in.
     const cwd = opts?.cwd || terminalStart(store.layout().terminalFolder, await sidebarFolders(), os.homedir());
     // Each field by name: a `run` from the renderer would start a managed run with no confirm (HOU-SEC-009).
-    const t = terminals.create({ cwd, cols: opts?.cols, rows: opts?.rows, auto: !opts?.cwd, shell: opts?.shell ?? store.layout().defaultShell, ws: spaces.active });
+    const t = terminals.create({ cwd, cols: opts?.cols, rows: opts?.rows, auto: !opts?.cwd, shell: opts?.shell ?? store.layout().defaultShell, ws: workspaces.active });
     send('recent:changed', store.addRecent({ type: 'terminal', target: t.cwd, label: t.cwd }));
     return t;
   });
@@ -1091,19 +998,27 @@ async function createWindow() {
   on('term:resize', (id, cols, rows) => terminals.resize(Number(id), cols, rows));
   // Closing a run's terminal before it ends is its Cancel.
   handle('term:kill', (id) => {
-    runEnded(runs.cancel(Number(id), terminals.read(Number(id))?.raw ?? undefined));
+    tracker.cancel(Number(id));
     terminals.kill(Number(id));
   });
 
   // The Agents tab: the renderer names an identity or a session; the Core decides (agents.js).
-  const agents = createAgents({ terminals, send, workspace: () => ({ id: spaces.active, folder: current().folder }) });
+  const agents = createAgents({ terminals, send, workspace: () => ({ id: workspaces.active, folder: current().folder }) });
   handle('agents:info', () => agents.info());
   handle('agents:start', (identity) => agents.start(identity));
   handle('agents:open', (session) => agents.open(session));
   handle('agents:stop', (session) => agents.stop(session));
   handle('agents:lifecycle', (identity, action) => agents.lifecycle(identity, action));
   handle('agents:stopAll', () => stopAllSessions());
+  handle('agents:plan', (draft) => agents.plan(draft));
+  handle('agents:create', (input) => agents.create(input));
+  // New agent's folder: Windows' own dialog; only the folder picked comes back, and create checks it again.
+  handle('agents:pickFolder', async () => {
+    const r = await dialog.showOpenDialog(/** @type {any} */ (win), { title: 'Choose the folder this agent may read and change', properties: ['openDirectory'] });
+    return r.canceled ? null : r.filePaths[0] ?? null;
+  });
   handle('logs:query', (filter) => agents.logs(filter));
+  handle('logs:explain', (req) => agents.explain(req));
   handle('integrations:info', () => integrations.info());
   handle('integrations:install', async (name) => {
     // A server that will run as you is confirmed on its own, Cancel first (HOU-SEC-004).
@@ -1149,8 +1064,7 @@ async function createWindow() {
   handle('ext:list', () => listExtensions(browseSession));
 
   win.on('close', (e) => {
-    snapshot();
-    persistSpaces();
+    workspaces.saveNow();
     // Hidden, not closed: terminals, dev servers and the MCP server keep running.
     if (!quitting && tray && store.layout().closeToTray) {
       e.preventDefault();
@@ -1250,7 +1164,9 @@ async function createWindow() {
 
   // Loaded only for a smoke run, so the 1,500-line harness isn't parsed on every launch (HOU-ARCH-002).
   if (process.env.ACC_SMOKE_DIR) (await import('./smoke.js')).smoke(process.env.ACC_SMOKE_DIR, shellView.webContents, tabs, terminals, browseSession, saveDiagnostics);
-  await mcpReady;
+  // Not waiting for the MCP server: the first terminal does, briefly, so it still gets the address (HOU-PERF-001).
+  mark('loadURL');
+  shellView.webContents.once('dom-ready', () => mark('domReady'));
   await shellView.webContents.loadURL('acc://shell/index.html');
 }
 
@@ -1264,13 +1180,16 @@ app.on('will-quit', (e) => {
   if (ms > 0) { e.preventDefault(); setTimeout(() => app.quit(), ms); }
 });
 
+mark('modules');
 logCrashes();
 app.whenReady().then(() => {
+  mark('whenReady');
   // The MCP server's token goes in this folder (mcp.json), and its settings say what terminals run.
   // It inherits %APPDATA%'s access, which can name other local accounts (a CodexSandboxUsers
   // group on the dev machine), so it becomes the operator's alone, as the Core's folder is.
   try {
     if (secureDirOnce(app.getPath('userData'))) appendLog('app.log', `${new Date().toISOString()} acl restricted the app folder to the operator and SYSTEM\n`);
+    for (const w of renamedWarnings) appendLog('app.log', `${new Date().toISOString()} env ${w}\n`);
   } catch (err) { logError('acl', err); }
   nativeTheme.themeSource = store.layout().theme;
   serveShell();

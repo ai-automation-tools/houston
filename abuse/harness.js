@@ -130,7 +130,9 @@ export async function createHarness({ root, data }) {
       const q = "ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process | ForEach-Object { @{ pid = $_.ProcessId; ppid = $_.ParentProcessId; name = $_.Name; created = [string]$_.CreationDate; cmd = $_.CommandLine } })";
       const r = spawnSync(ps, ['-NoProfile', '-NonInteractive', '-Command', q], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
       if (r.status !== 0) throw new Error(`listing processes failed: ${r.stderr}`);
-      return /** @type {{ pid: number, ppid: number, name: string, created: string, cmd: string | null }[]} */ (JSON.parse(r.stdout));
+      // Windows PowerShell's ConvertTo-Json passes some control characters through raw, and any process's
+      // command line can hold one; compressed JSON has no whitespace of its own, so a space stands in.
+      return /** @type {{ pid: number, ppid: number, name: string, created: string, cmd: string | null }[]} */ (JSON.parse(r.stdout.trim().replace(/[\u0000-\u001f]/g, ' ')));
     },
 
     /**

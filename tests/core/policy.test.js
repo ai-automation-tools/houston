@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { openDb, migrate } from '../../core/db.js';
 import { PathError, canonicalPath, pathKey, resolvePath } from '../../core/paths.js';
-import { ACTIONS, check, compile, decide, globalDenies, policyVersion } from '../../core/policy.js';
+import { ACTIONS, check, compile, decide, decideLive, fixFor, globalDenies, policyVersion } from '../../core/policy.js';
 
 const NOW = new Date('2026-06-01T00:00:00Z');
 const PAST = '2026-01-01T00:00:00Z';
@@ -219,4 +219,39 @@ test('check: the identity must exist, be active and not expired; the version fol
   assert.deepEqual(check(db, { ...r, principal: 'local:me' }, opts).reasons, ['malformed request']);
   // Another identity's grants never answer for this one.
   assert.deepEqual(check(db, { ...r, principal: { type: 'Identity', id: 'local:me' } }, opts).reasons, ['no grant matches']);
+});
+
+test('decideLive: the stricter of the grants at start and the table now (HOU-SEC-018)', () => {
+  const req = { principal: { type: 'Identity', id: 'local:dev' }, action: 'net.connect', resource: { type: 'Host', id: 'api.github.com:443' }, context: { session_id: 's', attended: true } };
+  const allow = { id: 'g1', resource: 'net:api.github.com:443', permission: 'connect', effect: 'allow', expires_at: null };
+  const deny = { ...allow, id: 'g2', effect: 'deny' };
+  const atStart = { grants: [allow], policyVersion: 'v1' };
+  assert.equal(decideLive(req, atStart).decision, 'allow', 'no table: as decide');
+  assert.equal(decideLive(req, { ...atStart, current: () => ({ grants: [], policyVersion: 'v1' }) }).decision, 'allow', 'same version: not read again');
+  const removed = decideLive(req, { ...atStart, current: () => ({ grants: [], policyVersion: 'v2' }) });
+  assert.deepEqual([removed.decision, removed.policy_version, removed.live_policy_version], ['deny', 'v1', 'v2']);
+  assert.match(removed.reasons.at(-1) ?? '', /policy v1 then, v2 now/);
+  assert.equal(decideLive(req, { ...atStart, current: () => ({ grants: [allow, deny], policyVersion: 'v3' }) }).decision, 'deny', 'a new deny');
+  const added = decideLive(req, { grants: [], policyVersion: 'v1', current: () => ({ grants: [allow], policyVersion: 'v4' }) });
+  assert.deepEqual([added.decision, added.live_policy_version], ['deny', undefined], 'an addition waits');
+});
+
+test('fixFor says what would change each kind of decision, and never offers a grant past a global deny (HOU-AIMCP-006)', () => {
+  const req = (action, id) => ({ principal: { type: 'Identity', id: 'local:dev' }, action, resource: { type: ACTIONS[action][2], id }, context: { session_id: null, attended: true } });
+  const globals = [{ id: 'g-ssh', resource: 'file:C:/Users/me/.ssh/**' }];
+  const at = (grants, r, attended = true) => { const q = { ...r, context: { ...r.context, attended } }; const d = decide(q, { grants, globals, policyVersion: 'v1' }); return { d, fix: fixFor(d, q, globals) }; };
+  const none = at([], req('net.connect', 'api.example.com:443'));
+  assert.equal(none.fix, 'No grant names it. The narrowest that would: npm run ctl -- grant.add identity=local:dev resource=net:api.example.com:443 permission=connect');
+  const g = at([], req('file.read', 'C:\\Users\\me\\.ssh\\id_rsa'));
+  assert.equal(g.d.reasons[0], 'global deny');
+  assert.match(g.fix ?? '', /^No grant can open this: it is always denied \(file:C:\/Users\/me\/\.ssh\/\*\*\)/);
+  assert.doesNotMatch(g.fix ?? '', /grant\.add/);
+  const denied = at([{ id: 'd1', resource: 'tool:gh/*', permission: 'call', effect: 'deny' }], req('tool.call', 'gh/delete_repo'));
+  assert.match(denied.fix ?? '', /deny grant decides it \(d1\).*grant\.add identity=local:dev resource=tool:gh\/delete_repo permission=call$/);
+  const ask = at([{ id: 'a1', resource: 'net:example.org:443', permission: 'connect', effect: 'ask' }], req('net.connect', 'example.org:443'), false);
+  assert.match(ask.fix ?? '', /nobody answers an unattended run.*effect=allow$/);
+  const asks = at([{ id: 'a1', resource: 'net:example.org:443', permission: 'connect', effect: 'ask' }], req('net.connect', 'example.org:443'));
+  assert.match(asks.fix ?? '', /^It asks/);
+  assert.equal(at([{ id: 'ok', resource: 'net:example.org:443', permission: 'connect', effect: 'allow' }], req('net.connect', 'example.org:443')).fix, null);
+  assert.match(fixFor({ decision: 'deny', policy_version: 'v', determining_policies: [], reasons: ['the identity is suspended'], approval_id: null }, req('net.connect', 'x:1')) ?? '', /identity\.activate id=local:dev/);
 });

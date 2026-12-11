@@ -11,12 +11,17 @@
 // highest segment number deleted on purpose so far, so missing segments up to it aren't breaks.
 //
 // What the chain shows: a line that was edited, removed, added or reordered, and a missing
-// segment. What it cannot show: lines cut off the end of the newest segment. Nothing kept on
-// the same disk can, since whoever can cut the file can fix a marker beside it.
+// segment. What it cannot show alone: lines cut off the end, the newest segment deleted, the
+// folder replaced by an older copy or emptied. For those the Core keeps an anchor, the head's
+// `{seq, hash}`, in its database (HOU-SEC-012): `openAudit` is given it and records an
+// `audit.break` when the log no longer reaches it. That holds against a process that can write
+// the audit folder but not also the database.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { VAULT_REF, redactText } from './redact.js';
 
 export const SCHEMA = 'houston.audit/v0.1';
 export const GENESIS = '0'.repeat(64);
@@ -88,11 +93,13 @@ function checkLine(text, last, first, prev) {
  * @param {string} file
  * @param {boolean} first
  * @param {Link | null} [prev] see checkLine
+ * @param {boolean} [writing] the open segment, read while the Core may be writing to it: a last line with no
+ *   line end yet is that write, not a tear (a tear from a crash is found at start, when nothing writes)
  * @returns {Generator<any, { last: Link | null, bad: { line: number, reason: string } | null }>}
  */
-function* walk(file, first, prev = null) {
+function* walk(file, first, prev = null, writing = false) {
   const lines = fs.readFileSync(file, 'utf8').split('\n');
-  if (lines.at(-1) === '') lines.pop();
+  if (lines.at(-1) === '' || writing) lines.pop();
   if (!lines.length && !first) return { last: null, bad: { line: 0, reason: 'the segment is empty' } };
   /** @type {Link | null} */
   let last = null;
@@ -115,11 +122,13 @@ function segments(dir) {
 /**
  * Check every segment in `dir`.
  * @param {string} dir
- * @returns {{ breaks: Break[], recorded: Set<string>, head: Link | null, tail: { n: number, intact: boolean } | null, events: number, pruned: number }}
+ * @param {number} [at] a seq whose hash to report as `atHash` (the anchor's)
+ * @param {{ live?: boolean }} [o] live: the Core is running and may be writing the newest segment
+ * @returns {{ breaks: Break[], recorded: Set<string>, head: Link | null, tail: { n: number, intact: boolean } | null, events: number, pruned: number, atHash: string | null }}
  *   `recorded` holds the breaks an `audit.break` event already names; `head` is the newest good event; `tail` the newest
  *   segment; `pruned` the highest segment number retention deleted (0 for none).
  */
-export function verifyDir(dir) {
+export function verifyDir(dir, at = -1, { live = false } = {}) {
   const have = segments(dir);
   /** @type {(Break & { n: number })[]} */
   const found = [];
@@ -128,17 +137,20 @@ export function verifyDir(dir) {
   let tail = null;
   let events = 0;
   let pruned = 0;
+  /** @type {string | null} */
+  let atHash = null;
   /** @type {Link | null} */
   let prev = null;
   for (const n of have) {
     const segment = segmentName(n);
-    const it = walk(path.join(dir, segment), n === 1, have.includes(n - 1) ? prev : null);
+    const it = walk(path.join(dir, segment), n === 1, have.includes(n - 1) ? prev : null, live && n === have.at(-1));
     let step = it.next();
     for (; !step.done; step = it.next()) {
       events++;
       const e = step.value;
       if (e.type === 'audit.break' && e.break) recorded.add(breakKey(e.break));
       if (Number.isInteger(e.pruned_through)) pruned = Math.max(pruned, e.pruned_through);
+      if (e.audit.seq === at) atHash = e.audit.hash;
     }
     const { last, bad } = step.value;
     if (bad) found.push({ n, segment, ...bad });
@@ -149,7 +161,37 @@ export function verifyDir(dir) {
   // A missing segment is a break unless retention says it deleted it.
   for (let n = pruned + 1; n < (have.at(-1) ?? 0); n++) if (!have.includes(n)) found.push({ n, segment: segmentName(n), line: 0, reason: 'the segment file is missing' });
   const breaks = found.sort((a, b) => a.n - b.n || a.line - b.line).map(({ n: _, ...b }) => b);
-  return { breaks, recorded, head, tail, events, pruned };
+  return { breaks, recorded, head, tail, events, pruned, atHash };
+}
+
+/**
+ * verifyDir on a worker thread, for a running Core: a check of a large log takes seconds, and on
+ * the Core's own loop it would hold up everything else, Stop All included (HOU-SEC-005, AT-24).
+ * @param {string} dir @returns {Promise<{ breaks: Break[], events: number, head: Link | null }>}
+ */
+export function verifyDirAsync(dir) {
+  return new Promise((resolve, reject) => {
+    const w = new Worker(new URL(import.meta.url), { workerData: { verifyDir: dir } });
+    w.once('message', resolve);
+    w.once('error', reject);
+    w.once('exit', (code) => { if (code) reject(new Error(`the audit check stopped with code ${code}`)); });
+  });
+}
+if (!isMainThread && workerData?.verifyDir) {
+  const { breaks, events, head } = verifyDir(workerData.verifyDir, -1, { live: true });
+  parentPort?.postMessage({ breaks, events, head });
+}
+
+/**
+ * Whether the log still reaches an anchor: why not, or null when it does.
+ * @param {{ head: Link | null, atHash: string | null }} found verifyDir's, asked about anchor.seq
+ * @param {Link} anchor
+ */
+export function anchorBreak({ head, atHash }, anchor) {
+  if (!head) return `the log is empty, but the database anchored it at seq ${anchor.seq}: it was deleted or replaced`;
+  if (head.seq < anchor.seq) return `the log ends at seq ${head.seq}, before the anchor at seq ${anchor.seq}: events were cut off or the log was rolled back`;
+  if (atHash !== null && atHash !== anchor.hash) return `the event at seq ${anchor.seq} is not the one anchored: the log was rewritten or replaced`;
+  return null;
 }
 
 /** The time of a segment's newest event, or '' when it can't be read. @param {string} file */
@@ -160,11 +202,28 @@ function newestTime(file) {
   } catch { return ''; }
 }
 
+/** The parts of an event that carry text from a caller: a command, arguments, a server's env. */
+const SCRUBBED = ['resource', 'launch', 'server', 'standing_grant'];
+
+/**
+ * Every string in `v` redacted, except an object's `type` and `id` (names the Core and the
+ * operator chose) and a `secret:<name>` reference (HOU-SEC-014).
+ * @param {unknown} v @param {(s: string) => string} clean @param {string} [key]
+ * @returns {any}
+ */
+export function scrub(v, clean, key = '') {
+  if (typeof v === 'string') return key === 'type' || key === 'id' || VAULT_REF.test(v) ? v : clean(v);
+  if (Array.isArray(v)) return v.map((x) => scrub(x, clean));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrub(x, clean, k)]));
+  return v;
+}
+
 /**
  * Fill in and check what a caller hands to `append`. Throws a TypeError on a bad event.
  * @param {any} e
+ * @param {(s: string) => string} [clean] what every caller-supplied string goes through
  */
-function shaped(e) {
+function shaped(e, clean = redactText) {
   const str = (v) => typeof v === 'string' && v.length > 0;
   if (!e || typeof e !== 'object') throw new TypeError('an audit event is an object');
   if (!str(e.type) || !str(e.action)) throw new TypeError('an audit event needs a type and an action');
@@ -173,7 +232,9 @@ function shaped(e) {
   if (!DECISIONS.includes(e.decision?.result) || !str(e.decision?.policy_version)) throw new TypeError('an audit event needs decision.result (allow, ask or deny) and decision.policy_version');
   if (e.session_id != null && !str(e.session_id)) throw new TypeError('session_id is a string or null');
   const resource = typeof e.resource.args_preview === 'string' ? { ...e.resource, args_preview: e.resource.args_preview.slice(0, 500) } : e.resource;
-  return { ...e, resource, session_id: e.session_id ?? null };
+  const out = { ...e, resource, session_id: e.session_id ?? null };
+  for (const k of SCRUBBED) if (out[k] !== undefined) out[k] = scrub(out[k], clean);
+  return out;
 }
 
 /**
@@ -184,18 +245,22 @@ function shaped(e) {
  * Only one process may have a log open. The Core's database lock sees to that.
  *
  * @param {string} dir
- * @param {{ now?: () => string, segmentBytes?: number }} [opts]
+ * @param {{ now?: () => string, segmentBytes?: number, anchor?: Link | null }} [opts] anchor: the head the database last saw (HOU-SEC-012)
  */
-export function openAudit(dir, { now = () => new Date().toISOString(), segmentBytes = SEGMENT_BYTES } = {}) {
+export function openAudit(dir, { now = () => new Date().toISOString(), segmentBytes = SEGMENT_BYTES, anchor = null } = {}) {
   fs.mkdirSync(dir, { recursive: true });
-  const found = verifyDir(dir);
+  const found = verifyDir(dir, anchor?.seq);
   const fresh = found.breaks.filter((b) => !found.recorded.has(breakKey(b)));
+  const lost = anchor ? anchorBreak(found, anchor) : null;
+  if (lost) fresh.push({ segment: 'anchor', line: anchor?.seq ?? 0, reason: lost });
   const startNew = found.tail ? !found.tail.intact : false;
   let n = found.tail ? found.tail.n + (startNew ? 1 : 0) : 1;
   let last = found.head;
   let pruned = found.pruned;
   let fd = fs.openSync(path.join(dir, segmentName(n)), 'a');
   let size = fs.fstatSync(fd).size;
+  /** Shapes, and once the vault is open its stored values too (useRedact). @type {(s: string) => string} */
+  let clean = redactText;
 
   /** @param {any} event */
   function put(event) {
@@ -249,10 +314,16 @@ export function openAudit(dir, { now = () => new Date().toISOString(), segmentBy
      * Append one event. The log sets `schema`, `event_id`, `time` and `audit`.
      * @param {object} event the rest of an audit event; see the schema
      */
-    append: (event) => write(shaped(event)),
+    append: (event) => write(shaped(event, clean)),
+    /** Redact the vault's stored values too, before the shapes (main.js, once the vault is open). @param {(s: string) => string} exact */
+    useRedact(exact) { clean = (s) => redactText(exact(s)); },
     system,
     /** Check the files again, as they are on disk now. */
     verify: () => { const { breaks, events, head } = verifyDir(dir); return { breaks, events, head }; },
+    /** The same, off the Core's loop. */
+    verifyAsync: () => verifyDirAsync(dir),
+    /** The newest event's `{seq, hash}`, for the anchor. */
+    head: () => last,
     /** Bytes in every segment. */
     bytes,
     /**
@@ -290,7 +361,7 @@ export function openAudit(dir, { now = () => new Date().toISOString(), segmentBy
      * Write every good event to one JSON-lines file, from `since` on when it's given.
      * @param {string} dest
      * @param {{ since?: string }} [opts] an ISO time
-     * @returns {{ events: number, breaks: Break[], pruned: number }} the breaks and pruned segments tell the reader what the export is missing
+     * @returns {{ events: number, breaks: Break[], pruned: number, head: Link | null }} the breaks and pruned segments tell the reader what the export is missing; head is the log's newest event to compare with an anchor
      */
     exportTo(dest, { since } = {}) {
       const out = fs.openSync(dest, 'w');
@@ -302,8 +373,8 @@ export function openAudit(dir, { now = () => new Date().toISOString(), segmentBy
           count++;
         }
       } finally { fs.closeSync(out); }
-      const { breaks, pruned } = verifyDir(dir);
-      return { events: count, breaks, pruned };
+      const { breaks, pruned, head } = verifyDir(dir);
+      return { events: count, breaks, pruned, head };
     },
     close: () => fs.closeSync(fd),
   };

@@ -6,9 +6,10 @@
 // workspace's, the command is the identity's backend manifest or the fixed SHELL_COMMAND, and
 // PATH gets the operator's toolchain folders (toolchainPath), which grants nothing.
 
+import fs from 'node:fs';
 import os from 'node:os';
 import { attachSession, dataDir } from '../../core/client.js';
-import { SHELL_COMMAND, agentRows } from '../shared/agents.js';
+import { SHELL_COMMAND, agentRows, newAgentPlan } from '../shared/agents.js';
 import { backendRows, memoryDecision, memoryId, memoryRows, runtimeRows, secretName, secretRows, serverName, serverRows, standingId, standingRows, toolsHashArg } from '../shared/integrations.js';
 import { toolchainPath } from '../shared/toolchain.js';
 import { docsUrl } from '../shared/helpdocs.js';
@@ -202,6 +203,13 @@ export function createAgents({ terminals, send, workspace }) {
       }
     },
 
+    /** Why a Logs row was decided as it was, and what would change it (HOU-AIMCP-006). @param {unknown} req explainRequest()'s */
+    explain(req) {
+      const r = /** @type {any} */ (req);
+      if (!r || typeof r !== 'object' || ![r.identity, r.action, r.resource].every((v) => typeof v === 'string' && v.length < 2000)) throw new Error('explain takes an identity, an action and a resource');
+      return core.call('policy.explain', { identity: r.identity, action: r.action, resource: r.resource, attended: r.attended !== false });
+    },
+
     /**
      * The Logs tab: the Core's audit events, newest first, filtered by identity, session and
      * decision, with the choices for those filters. @param {unknown} filter
@@ -255,6 +263,33 @@ export function createAgents({ terminals, send, workspace }) {
       const r = await core.call(LIFECYCLE[/** @type {keyof typeof LIFECYCLE} */ (action)], { id: who });
       changed();
       return r;
+    },
+
+    /**
+     * The New agent dialog (HOU-UX-001): the identity, its grants and its activation, through the
+     * same Control API calls ctl makes. The folder is checked here again; the renderer names it only.
+     * @param {unknown} input { name, folder, backend }
+     */
+    async create(input) {
+      const { name, folder, backend, starter } = /** @type {any} */ (input && typeof input === 'object' ? input : {});
+      if (typeof folder !== 'string' || !fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`Not a folder: ${String(folder)}`);
+      const [backends, everyone] = await Promise.all([core.call('backend.list'), core.call('identity.list')]);
+      const plan = newAgentPlan({ name, folder, backend, starter }, backends, everyone.map((/** @type {any} */ i) => i.id));
+      await core.call('identity.create', { id: plan.id, kind: 'ai-agent', displayName: plan.displayName, purpose: 'Made in the New agent dialog', profile: activeProfile(), ...(plan.backend ? { backend: plan.backend } : {}) });
+      for (const g of plan.grants) await core.call('grant.add', { identity: plan.id, resource: g.resource, permission: g.permission, effect: g.effect });
+      await core.call('identity.activate', { id: plan.id, reason: 'made in the New agent dialog' });
+      changed();
+      return { id: plan.id, signIn: plan.signIn };
+    },
+
+    /** What New agent shows before it makes anything: backend.list, the workspace folder, and the plan for a draft. @param {unknown} draft */
+    async plan(draft) {
+      const backends = await core.call('backend.list');
+      const d = /** @type {any} */ (draft && typeof draft === 'object' ? draft : {});
+      let plan = null;
+      let problem = '';
+      try { plan = newAgentPlan({ name: d.name, folder: d.folder, backend: d.backend, starter: d.starter }, backends); } catch (e) { problem = why(e); }
+      return { backends: backends.map((/** @type {any} */ b) => ({ name: b.name, displayName: b.displayName, installed: b.installed })), folder: workspace().folder ?? '', plan, problem };
     },
 
     /** @param {unknown} session */

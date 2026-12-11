@@ -4,12 +4,12 @@ import { API_URL, STOPPED, addUserText, chatAttach, chatConfig, chatText, cleanM
 import { createMcpServer } from '../src/shared/mcp.js';
 
 test('chatConfig reads the key and model from the environment, with no default model', () => {
-  assert.deepEqual(chatConfig({}), { apiKey: '', model: '', missing: ['ANTHROPIC_API_KEY (or ACC_CHAT_API_KEY)', 'ACC_CHAT_MODEL (or ANTHROPIC_MODEL)'] });
+  assert.deepEqual(chatConfig({}), { apiKey: '', model: '', missing: ['ANTHROPIC_API_KEY (or HOUSTON_CHAT_API_KEY)', 'HOUSTON_CHAT_MODEL (or ANTHROPIC_MODEL)'] });
   assert.deepEqual(chatConfig({ ANTHROPIC_API_KEY: ' k1 ', ANTHROPIC_MODEL: ' m1 ' }), { apiKey: 'k1', model: 'm1', missing: [] });
-  const both = chatConfig({ ANTHROPIC_API_KEY: 'k1', ACC_CHAT_API_KEY: 'k2', ANTHROPIC_MODEL: 'm1', ACC_CHAT_MODEL: 'm2' });
+  const both = chatConfig({ ANTHROPIC_API_KEY: 'k1', HOUSTON_CHAT_API_KEY: 'k2', ANTHROPIC_MODEL: 'm1', HOUSTON_CHAT_MODEL: 'm2' });
   assert.equal(both.apiKey, 'k2');
   assert.equal(both.model, 'm2');
-  assert.deepEqual(chatConfig({ ANTHROPIC_API_KEY: '   ', ACC_CHAT_MODEL: 'm' }).missing, ['ANTHROPIC_API_KEY (or ACC_CHAT_API_KEY)']);
+  assert.deepEqual(chatConfig({ ANTHROPIC_API_KEY: '   ', HOUSTON_CHAT_MODEL: 'm' }).missing, ['ANTHROPIC_API_KEY (or HOUSTON_CHAT_API_KEY)']);
 });
 
 test('chatText trims and refuses blank, oversized and non-string input', () => {

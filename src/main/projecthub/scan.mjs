@@ -394,7 +394,8 @@ export const DOC_FILE = /\.(md|mdx|markdown|txt|rst|adoc|json|jsonc|ya?ml|toml|i
 const NOISE_FILE = /^(hub\.log|hub\.err\.log|watchdog\.log|scan\.json)(\.\d+)?$|\.log(\.\d+)?$|\.tmp(\.[\w.-]+)?$|~$/i;
 
 const SECRET_DIRS = new Set(['keys', 'secrets', '.secrets', 'credentials', 'certs', '.ssh', '.gnupg']);
-const SECRET_FILE = /(^|[._-])(secret|secrets|credential|credentials|apikey|api[_-]?keys?)|\.(key|pem|pfx|p12|crt|cer|keystore|jks|asc|ppk)$|^\.env/i;
+// The name half ends at a separator or the end, so `secretary.md` isn't pruned (HOU-QUALITY-004).
+const SECRET_FILE = /(^|[._-])(secrets?|credentials?|api[_-]?keys?)(?=$|[._-])|\.(key|pem|pfx|p12|crt|cer|keystore|jks|asc|ppk)$|^\.env/i;
 // The serve-layer subset: key material only, by extension. The name-pattern half of
 // SECRET_FILE is fine for pruning a scan but would refuse an innocent doc called
 // `secret-scanner.md`, and `.env` has always been viewable from a CLI runtime page.
@@ -447,7 +448,11 @@ export function createResolveId({ serveDirs, serveExact = [], base, home }) {
   const denied = (relPath, abs) => posix(relPath).split('/').some((s) => SECRET_DIRS.has(s.toLowerCase()))
     || CREDENTIAL_FILE.test(path.basename(abs));
   function resolveId(id) {
-    const abs = posix(id.startsWith('~/') ? path.resolve(home, id.slice(2)) : path.resolve(base, id));
+    const raw = posix(id.startsWith('~/') ? path.resolve(home, id.slice(2)) : path.resolve(base, id));
+    // Windows opens `id.pem::$DATA` and `id.pem.` as id.pem: a colon past the drive is a stream
+    // and is refused, and each name is judged as Windows will open it (HOU-QUALITY-004).
+    if (raw.slice(2).includes(':')) return null;
+    const abs = raw.split('/').map((seg, i) => (i === 0 ? seg : seg.replace(/[. ]+$/, '') || seg)).join('/');
     const lo = abs.toLowerCase();
     if (!serveExact.some((d) => lo === d.toLowerCase()) && !serveDirs.some((d) => within(lo, d))) return null;
     return denied(path.relative(base, abs), abs) ? null : abs;
@@ -1586,7 +1591,7 @@ function adoptWorkerScan(out) {
 // this module assigns them.
 export {
   argv, argOf, CONFIG_FILE, CONFIG, HUB_DIR, PROJECTS, SHARED_ROOTS, ROOTS, MOUNTED_ROOTS, USER_RUNTIMES, SKIP_DIRS,
-  DOT_OK, NOISE_FILE, SECRET_DIRS, SERVE_DIRS, posix, rel, resolveId, readHeadAsync, descCache, readErrors,
+  DOT_OK, NOISE_FILE, SECRET_DIRS, SECRET_FILE, SERVE_DIRS, posix, rel, resolveId, readHeadAsync, descCache, readErrors,
   READ_ERROR_MAX, readErrorLog, safeIsDir, repoChanges, repoDiff, contentDocs,
   contentSig, scan, scanPayload, adoptWorkerScan, mountSharedRoot, unmountSharedRoot,
 };

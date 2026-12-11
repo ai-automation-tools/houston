@@ -46,7 +46,7 @@ Houston is a local control plane for coding agents on Windows. Claude Code and C
 | Workbench: browser, terminals, files, palette | Stable |
 | Harness Core and containment | Done; the abuse suite is a release gate |
 | Window integration: Agents, approvals, Logs, Integrations | Done |
-| Installer and signing | Not yet: runs from a clone |
+| Installer and signing | Unsigned per-user installer from `npm run dist` (not yet on a release); or run from a clone |
 | Platform | Windows 11 with Execution Containers only |
 
 Milestones and history are on the [roadmap](docs/ROADMAP.md); the browser demo, on made-up data, is at <https://houston-demo.ai-automation-tools.dev/>.

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_PROFILE, activeFrom, browsePartition, profileId, profileParts, profileRows } from '../src/shared/profiles.js';
+import { DEFAULT_PROFILE, QUARANTINE_NOTE, activeFrom, browsePartition, profileId, profileParts, profileRows, switchWarning } from '../src/shared/profiles.js';
 import { controls, settingsBody } from '../src/shared/scopes.js';
 import { escapeHtml } from '../src/shared/docs.js';
 
@@ -39,4 +39,14 @@ test('Settings names the active profile on its table and counts the profiles', (
 test('profileRows marks a quarantine profile', () => {
   const m = profileRows([{ id: 'default', displayName: 'Default' }, { id: 'try', displayName: 'Try', preset: 'quarantine' }], 'default');
   assert.deepEqual(m.map((x) => x.quarantine), [false, true]);
+});
+
+test('switching profiles asks first when terminals or dev servers would close, and says agent sessions carry on (HOU-UX-012)', () => {
+  assert.equal(switchWarning({ name: 'Try a server', terminals: 0, devServers: 0 }), null);
+  assert.deepEqual(switchWarning({ name: 'Try a server', terminals: 2, devServers: 1 }), {
+    message: 'Switch to "Try a server"?',
+    detail: 'Houston restarts in that profile, and 2 terminals and 1 dev server open now will close. Agent sessions keep running in their own profile.',
+  });
+  assert.match(switchWarning({ name: 'Lab', terminals: 1, devServers: 0 })?.detail ?? '', /and 1 terminal open now/);
+  assert.match(QUARANTINE_NOTE, /no secrets.*one host per network grant.*own container/);
 });

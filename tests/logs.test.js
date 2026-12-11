@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LOG_LIMIT, logDay, logFilter, logRow, sessionChoices } from '../src/shared/logs.js';
+import { LOG_LIMIT, POLICY_ACTIONS, explainRequest, logDay, logFilter, logRow, sessionChoices } from '../src/shared/logs.js';
+import { ACTIONS } from '../core/policy.js';
 
 test('logDay heads events Today, Yesterday or with their date, in local time', () => {
   const now = new Date(2026, 10, 27, 0, 30);
@@ -70,4 +71,14 @@ test('logRow marks an unconfined identity other than the operator', () => {
   assert.match(logRow(e('local:wide', 'unconfined')).title, /unconfined: outside any container/);
   assert.match(logRow(e('local:operator', 'unconfined')).sub, /^local:operator/);
   assert.match(logRow(e('local:dev', 'container')).sub, /^local:dev/);
+});
+
+test('explainRequest: a denied or asked agent request becomes a policy.explain call; the operator\'s and the Core\'s never do (HOU-AIMCP-006)', () => {
+  assert.deepEqual(POLICY_ACTIONS, Object.keys(ACTIONS), 'the window\'s list is the policy\'s');
+  const e = { type: 'egress.connect', action: 'net.connect', identity: { subject: 'local:dev' }, resource: { type: 'Host', id: 'example.org:443' }, decision: { result: 'deny', reasons: ['no grant matches'] } };
+  assert.deepEqual(explainRequest(e), { identity: 'local:dev', action: 'net.connect', resource: 'example.org:443', attended: true });
+  assert.equal(explainRequest({ ...e, decision: { result: 'deny', reasons: ['ask is deny in an unattended run'] } })?.attended, false);
+  assert.equal(explainRequest({ ...e, decision: { result: 'allow' } }), null);
+  assert.equal(explainRequest({ ...e, identity: { subject: 'local:operator' } }), null);
+  assert.equal(explainRequest({ ...e, action: 'mcp.request' }), null);
 });

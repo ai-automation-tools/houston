@@ -1,6 +1,6 @@
 // Cronsole's MCP server as a child process, started on first use. It runs on this
 // app's own Electron binary in Node mode, so the only thing configurable is which
-// script, and that comes from .env or the environment (ACC_CRONSOLE_MCP), never from
+// script, and that comes from .env or the environment (HOUSTON_CRONSOLE_MCP), never from
 // the shell UI. The process gets the same variables minus the chat key, so it finds
 // CRONSOLE_TOKEN and CRONSOLE_API_URL the way it would under Claude Code.
 
@@ -20,7 +20,7 @@ export function cronsole() {
 
   /** @param {string} server */
   const start = (server) => {
-    if (!fs.existsSync(server)) throw new Error(`ACC_CRONSOLE_MCP points at ${server}, which doesn't exist.`);
+    if (!fs.existsSync(server)) throw new Error(`HOUSTON_CRONSOLE_MCP points at ${server}, which doesn't exist.`);
     const proc = spawn(process.execPath, [server], {
       env: childEnv(env, { ELECTRON_RUN_AS_NODE: '1' }),
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -44,7 +44,7 @@ export function cronsole() {
   /** The running server, started on first use. */
   const client = () => {
     const { server } = cronsoleConfig(env);
-    if (!server) throw new Error('Set ACC_CRONSOLE_MCP to the path of Cronsole\'s mcp-server/dist/index.js, then restart the app.');
+    if (!server) throw new Error('Set HOUSTON_CRONSOLE_MCP to the path of Cronsole\'s mcp-server/dist/index.js, then restart the app.');
     if (!ready) {
       ready = start(server);
       ready.catch(() => { ready = null; child?.kill(); });

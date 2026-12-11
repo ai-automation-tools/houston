@@ -32,7 +32,7 @@ export const ACTIONS = {
 /**
  * @typedef {{ id: string, resource: string, permission?: string, effect: 'allow' | 'ask' | 'deny', expires_at?: string | null }} Grant
  * @typedef {{ id: string, resource: string }} GlobalDeny  applies to every permission
- * @typedef {{ decision: 'allow' | 'ask' | 'deny', policy_version: string, determining_policies: string[], reasons: string[], approval_id: string | null }} Decision
+ * @typedef {{ decision: 'allow' | 'ask' | 'deny', policy_version: string, determining_policies: string[], reasons: string[], approval_id: string | null, live_policy_version?: string }} Decision
  */
 
 /**
@@ -191,6 +191,38 @@ export function decide(request, { grants, globals = [], policyVersion, now = new
 }
 
 /**
+ * What would change a decision (HOU-AIMCP-006): the ctl line that opens it, or why nothing can.
+ * A global deny never suggests a grant. Pure, like decide().
+ * @param {Decision} d decide()'s or check()'s answer for `request`
+ * @param {{ principal?: { id?: string }, action?: string, resource?: { id?: string } }} request
+ * @param {GlobalDeny[]} [globals]
+ * @returns {string | null} null when it is allowed
+ */
+export function fixFor(d, request, globals = []) {
+  const who = request.principal?.id ?? '<identity>';
+  const spec = ACTIONS[/** @type {keyof typeof ACTIONS} */ (request.action)];
+  const why = d.reasons[0] ?? '';
+  if (d.decision === 'allow') return null;
+  if (d.decision === 'ask') return `It asks: the operator answers a card in the window. To stop asking, change ${d.determining_policies.join(', ')} to an allow grant.`;
+  if (!spec || why === 'malformed request' || why.startsWith('resource refused') || why.includes(' takes a ')) return `Not a request the policy can open: ${why}.`;
+  if (why === 'unknown identity') return `There is no identity ${who}: make it with identity.create.`;
+  if (why.startsWith('the identity is ')) return `${why.slice(4)}: npm run ctl -- identity.activate id=${who}`;
+  if (why === 'the identity has expired') return `${who} has expired: make a new identity; ids are never reused.`;
+  if (why === 'global deny') {
+    const where = globals.filter((g) => d.determining_policies.includes(g.id)).map((g) => g.resource);
+    return `No grant can open this: it is always denied (${where.join(', ') || d.determining_policies.join(', ')}).`;
+  }
+  const [type, permission] = spec;
+  const id = String(request.resource?.id ?? '');
+  const resource = `${type}:${type === 'file' ? id.replaceAll('\\', '/') : id}`;
+  const add = `npm run ctl -- grant.add identity=${who} resource=${resource} permission=${permission}`;
+  if (why === 'explicit deny') return `A deny grant decides it (${d.determining_policies.join(', ')}); a deny beats any allow, so remove it first (grant.remove id=<grant>), then: ${add}`;
+  if (why === 'ask is deny in an unattended run') return `Its grant (${d.determining_policies.join(', ')}) asks, and nobody answers an unattended run. Run it attended, or allow it outright: ${add} effect=allow`;
+  if (why === 'no grant matches') return `No grant names it. The narrowest that would: ${add}`;
+  return null;
+}
+
+/**
  * The version of everything a decision is made against: every grant row and the global
  * denies. Any change to either gives a new version.
  *
@@ -200,6 +232,27 @@ export function decide(request, { grants, globals = [], policyVersion, now = new
 export function policyVersion(db, globals) {
   const rows = db.prepare('SELECT id, identity_id, resource, permission, effect, expires_at FROM grants ORDER BY id').all();
   return crypto.createHash('sha256').update(JSON.stringify([rows, globals])).digest('hex').slice(0, 16);
+}
+
+const STRICTNESS = { allow: 0, ask: 1, deny: 2 };
+
+/**
+ * A running session's decision (HOU-SEC-018): against its grants as they were at start and against
+ * the grant table now, the stricter winning. A removed grant or a new deny applies at once; a new
+ * allow waits for the next session. `policy_version` stays the session's; `live_policy_version`
+ * says the table now decided.
+ * @param {any} request
+ * @param {{ grants: Grant[], globals?: GlobalDeny[], policyVersion: string, now?: Date, current?: () => { grants: Grant[], policyVersion: string } }} policy
+ * @returns {Decision}
+ */
+export function decideLive(request, policy) {
+  const atStart = decide(request, policy);
+  const table = policy.current?.();
+  if (!table || table.policyVersion === policy.policyVersion) return atStart;
+  const live = decide(request, { ...policy, ...table });
+  if (STRICTNESS[live.decision] <= STRICTNESS[atStart.decision]) return atStart;
+  return { ...live, policy_version: policy.policyVersion, live_policy_version: table.policyVersion,
+    reasons: [...live.reasons, `the grants changed after this session started (policy ${policy.policyVersion} then, ${table.policyVersion} now)`] };
 }
 
 /**

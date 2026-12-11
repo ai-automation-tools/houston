@@ -389,6 +389,7 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
       layout: { sidebarWidth: 300, terminalHeight: 240, terminalOpen: true, chatWidth: 340, chatOpen: true, bookmarkSource: 'chrome', tabs: [], homeSections: HOME_SECTIONS.map(([id]) => id) },
       browsePartition: 'persist:browse',
     }),
+    shells: async () => SHELLS,
     saveLayout: async () => {},
     // The Settings pane: made-up preferences, changed in memory only, checked like the app's.
     prefs: {
@@ -696,7 +697,7 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
         hubRow({ ok: true, state: 'ready' }),
         cronsoleRow({ configured: true, ui: CRONSOLE_UI }, { count: tasks(now()).length }),
         ...shellRows([{ id: 'pwsh' }, { id: 'powershell' }, { id: 'cmd' }]),
-        chatRow({ model: '', missing: ['ACC_CHAT_API_KEY', 'ACC_CHAT_MODEL'] }),
+        chatRow({ model: '', missing: ['HOUSTON_CHAT_API_KEY', 'HOUSTON_CHAT_MODEL'] }),
         mcpRow({ url: 'http://127.0.0.1:52011/mcp' }),
       ].filter((r) => !id || r.id === id || (id === 'shells' && r.id.startsWith('shell:'))),
     },
