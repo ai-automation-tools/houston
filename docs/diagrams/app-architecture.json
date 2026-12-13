@@ -10,7 +10,7 @@
       "url": "https://github.com/ai-automation-tools/houston.git",
       "provider": "github",
       "link_mode": "web",
-      "revision": "b267bad2cf4dc96f668ebb88fc97a06e072bfbe3"
+      "revision": "50ab6b1831cf8e097aa77bf5d1cc54e6023d3a7c"
     }
   },
   "components": [
@@ -46,20 +46,20 @@
       "sources": [
         {
           "path": "src/main/main.js",
-          "line": 378,
-          "end_line": 403,
+          "line": 458,
+          "end_line": 483,
           "label": "shell WebContentsView"
         },
         {
           "path": "src/preload/shell.cjs",
           "line": 22,
-          "end_line": 216,
+          "end_line": 224,
           "label": "window.acc preload"
         },
         {
           "path": "src/renderer/app.js",
-          "line": 148,
-          "end_line": 250,
+          "line": 180,
+          "end_line": 311,
           "label": "confirm bar, approval inbox, run tabs"
         }
       ]
@@ -81,21 +81,21 @@
       "sources": [
         {
           "path": "src/main/main.js",
-          "line": 209,
-          "end_line": 234,
+          "line": 287,
+          "end_line": 312,
           "label": "handle() refuses other senders"
         },
         {
           "path": "src/main/main.js",
-          "line": 899,
-          "end_line": 1032,
+          "line": 906,
+          "end_line": 1064,
           "label": "IPC channels"
         },
         {
           "path": "src/main/main.js",
-          "line": 166,
-          "end_line": 187,
-          "label": "Stop All: navbar, hotkey, tray"
+          "line": 212,
+          "end_line": 264,
+          "label": "Stop All, and ending a Core that is silent"
         }
       ]
     },
@@ -116,20 +116,20 @@
       "sources": [
         {
           "path": "src/main/tabs.js",
-          "line": 86,
-          "end_line": 104,
+          "line": 92,
+          "end_line": 112,
           "label": "sandboxed view"
         },
         {
           "path": "src/main/tabs.js",
-          "line": 24,
-          "end_line": 41,
+          "line": 25,
+          "end_line": 49,
           "label": "navigation guard"
         },
         {
           "path": "src/main/main.js",
-          "line": 415,
-          "end_line": 432,
+          "line": 495,
+          "end_line": 512,
           "label": "deny-by-default permissions, file: guard"
         }
       ]
@@ -150,20 +150,20 @@
       "sources": [
         {
           "path": "src/main/hub.js",
-          "line": 111,
-          "end_line": 200,
+          "line": 49,
+          "end_line": 117,
           "label": "scan, webmarks, favorites"
         },
         {
           "path": "src/main/hub.js",
-          "line": 256,
-          "end_line": 308,
+          "line": 162,
+          "end_line": 172,
           "label": "change events"
         },
         {
           "path": "src/main/projecthub/engine.js",
           "line": 1,
-          "end_line": 196,
+          "end_line": 216,
           "label": "built-in engine, worker thread"
         }
       ]
@@ -213,7 +213,7 @@
         {
           "path": "src/main/store.js",
           "line": 1,
-          "end_line": 79,
+          "end_line": 77,
           "label": "atomic JSON files"
         },
         {
@@ -224,8 +224,8 @@
         },
         {
           "path": "src/main/store.js",
-          "line": 110,
-          "end_line": 118,
+          "line": 108,
+          "end_line": 116,
           "label": "runs.json history"
         }
       ]
@@ -252,8 +252,8 @@
         },
         {
           "path": "src/main/main.js",
-          "line": 787,
-          "end_line": 806,
+          "line": 786,
+          "end_line": 805,
           "label": "chat IPC"
         }
       ]
@@ -303,14 +303,14 @@
       "sources": [
         {
           "path": "src/main/terminal.js",
-          "line": 70,
-          "end_line": 99,
+          "line": 89,
+          "end_line": 118,
           "label": "pty.spawn: a shell or a run"
         },
         {
           "path": "src/shared/shells.js",
           "line": 1,
-          "end_line": 64,
+          "end_line": 86,
           "label": "fixed shell profiles"
         },
         {
@@ -344,14 +344,14 @@
         },
         {
           "path": "src/shared/mcp.js",
-          "line": 129,
-          "end_line": 150,
+          "line": 130,
+          "end_line": 151,
           "label": "host and token check"
         },
         {
           "path": "src/main/main.js",
-          "line": 655,
-          "end_line": 756,
+          "line": 648,
+          "end_line": 755,
           "label": "tools over app sources"
         }
       ]
@@ -372,8 +372,8 @@
       "sources": [
         {
           "path": "src/main/main.js",
-          "line": 747,
-          "end_line": 752,
+          "line": 745,
+          "end_line": 750,
           "label": "MCP address and token in terminal env"
         }
       ]
@@ -401,14 +401,14 @@
         },
         {
           "path": "src/main/main.js",
-          "line": 674,
-          "end_line": 738,
-          "label": "terminal_run, cron_run, tab_click, tab_fill"
+          "line": 665,
+          "end_line": 736,
+          "label": "open_tab, terminal_run, cron_run, tab_*"
         },
         {
           "path": "src/shared/tools.js",
-          "line": 347,
-          "end_line": 438,
+          "line": 345,
+          "end_line": 436,
           "label": "terminal_run, run_status, tab_click, tab_fill"
         }
       ]
@@ -493,8 +493,8 @@
         },
         {
           "path": "core/control.js",
-          "line": 331,
-          "end_line": 349,
+          "line": 376,
+          "end_line": 395,
           "label": "bad token: audited, closed"
         },
         {
@@ -522,8 +522,8 @@
       "sources": [
         {
           "path": "core/runner.js",
-          "line": 157,
-          "end_line": 211,
+          "line": 235,
+          "end_line": 303,
           "label": "refuses before anything starts"
         },
         {
@@ -534,8 +534,8 @@
         },
         {
           "path": "src/main/agents.js",
-          "line": 215,
-          "end_line": 229,
+          "line": 237,
+          "end_line": 251,
           "label": "Agents tab asks session.start"
         }
       ]
@@ -557,8 +557,8 @@
       "sources": [
         {
           "path": "core/backends.js",
-          "line": 48,
-          "end_line": 97,
+          "line": 51,
+          "end_line": 103,
           "label": "Claude Code and Codex manifests"
         },
         {
@@ -569,8 +569,8 @@
         },
         {
           "path": "core/runner.js",
-          "line": 342,
-          "end_line": 353,
+          "line": 498,
+          "end_line": 509,
           "label": "spawnWithPty in the container"
         }
       ]
@@ -592,20 +592,20 @@
       "sources": [
         {
           "path": "core/approvals.js",
-          "line": 72,
-          "end_line": 112,
+          "line": 82,
+          "end_line": 133,
           "label": "an ask waits; timeout denies"
         },
         {
           "path": "src/main/approvals.js",
           "line": 8,
-          "end_line": 45,
+          "end_line": 48,
           "label": "window lists and answers"
         },
         {
           "path": "src/renderer/app.js",
-          "line": 180,
-          "end_line": 226,
+          "line": 227,
+          "end_line": 285,
           "label": "approval bar, Deny has focus"
         }
       ]
@@ -633,14 +633,14 @@
         },
         {
           "path": "core/gateway.js",
-          "line": 517,
-          "end_line": 540,
+          "line": 633,
+          "end_line": 661,
           "label": "policy check, then the server"
         },
         {
           "path": "core/gateway.js",
-          "line": 572,
-          "end_line": 590,
+          "line": 696,
+          "end_line": 717,
           "label": "Host, Origin, session token"
         }
       ]
@@ -662,13 +662,13 @@
         {
           "path": "core/audit.js",
           "line": 1,
-          "end_line": 15,
+          "end_line": 19,
           "label": "what the hash chain shows"
         },
         {
           "path": "core/audit.js",
-          "line": 200,
-          "end_line": 211,
+          "line": 265,
+          "end_line": 276,
           "label": "append: hash, write, fsync"
         },
         {
@@ -701,14 +701,14 @@
         },
         {
           "path": "core/vault.js",
-          "line": 175,
-          "end_line": 188,
+          "line": 205,
+          "end_line": 218,
           "label": "reveal(): for the gateway only"
         },
         {
           "path": "core/gateway.js",
-          "line": 210,
-          "end_line": 226,
+          "line": 300,
+          "end_line": 316,
           "label": "use grant, then into server env"
         }
       ]
@@ -771,7 +771,7 @@
       "id": "main-hub",
       "from": "main",
       "to": "hub",
-      "label": "worker or fetch"
+      "label": "worker thread"
     },
     {
       "id": "main-cronsole",
@@ -922,7 +922,7 @@
       "title": "What an MCP client can do",
       "items": [
         "Look with no click: list_tabs, read_tab, sidebar_search, recent, list_terminals, terminal_read, run_status, cron_tasks, and tab_elements, tab_screenshot on the tab the user attached",
-        "Navigate: open_tab, and open_file by Hub node id (VS Code or Explorer, never the default app)",
+        "Navigate: open_tab (a host's first tab waits for Run, which allows that host until Houston restarts), and open_file by Hub node id (VS Code or Explorer, never the default app)",
         "Act only after Run: terminal_run starts a managed run in its own PowerShell, whose exit code is the result; cron_run asks Cronsole's run_task; tab_click and tab_fill click or type on the attached tab"
       ]
     },
@@ -954,7 +954,7 @@
       "items": [
         "Houston calls the Control API on a named pipe whose name and token change at every Core start; both sit in control.json in the Core's data folder, which sessions are denied. A bad token is audited and the connection closed",
         "The approval bar shows what the Core holds and sends back once, session or deny. Deny has the focus, and the Core denies an ask nobody answers in 2 minutes",
-        "Stop All, on the navbar, its hotkey (Ctrl+Shift+Backspace) and the tray, runs in the main process with no confirm: the Core pauses every standing grant, then stops every session",
+        "Stop All, on the navbar, its hotkey (Ctrl+Shift+Backspace) and the tray, runs in the main process with no confirm: the Core pauses every standing grant, then stops every session; if the Core does not answer in 5 s, the app ends the Core process and its tree",
         "The audit log is hash-chained JSON lines: every start, refusal, call and answer. Transcripts are redacted before they are written. The Logs tab only reads them"
       ]
     },
