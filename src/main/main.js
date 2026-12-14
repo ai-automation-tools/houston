@@ -31,17 +31,15 @@ import { fileListing, isLocalFileUrl, toUrl } from '../shared/url.js';
 import { chromeUserAgent } from '../shared/session.js';
 import { createWorkspaces } from './workspace.js';
 import { createRunTracker } from './runs.js';
-import { allTools, tabReadableUnasked } from '../shared/tools.js';
+import { allTools } from '../shared/tools.js';
 import { conptyInfo } from '../shared/shells.js';
-import { elementLine, pageHost } from '../shared/pageactions.js';
-import { Confirmations } from '../shared/confirm.js';
 import { docPage, escapeHtml } from '../shared/docs.js';
 import { Activity, activityRows } from '../shared/activity.js';
 import { menuItems } from '../shared/menu.js';
 import { rootFolders } from '../shared/tree.js';
 import { visitItem } from '../shared/recent.js';
-import { COLLECTION_PREFIX, isBrowserSource } from '../shared/bookmarks.js';
 import { bookmarkOp, bookmarks } from './bookmarks.js';
+import { createMcpSources } from './mcp-sources.js';
 import { isPermissionAllowed } from '../shared/permissions.js';
 import { mergeNews, parseNews } from '../shared/news.js';
 import { chatRow, coreRow, cronsoleRow, hubRow, mcpRow, shellRows } from '../shared/connections.js';
@@ -66,7 +64,6 @@ import { conversationText, isConversationId, removeConversation, renameConversat
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const execFileAsync = promisify(execFile);
 const ROOT = path.resolve(HERE, '..', '..');
-const CONFIRM_TIMEOUT_MS = 5 * 60 * 1000;
 const TERM_WAIT_MS = 2000;
 
 // acc://shell/... serves the shell UI. Mapped prefixes only, and every resolved path is
@@ -629,147 +626,11 @@ async function createWindow() {
     send('recent:changed', store.addRecent({ type: 'file', target: id, label }));
   };
 
-  // terminal_run, cron_run, tab_click and tab_fill: the shell shows the command, the task's
-  // name or the page action and answers yes or no. What runs and where stays here; the
-  // answer can't change it.
-  /** @type {Confirmations<boolean>} */
-  const confirmations = new Confirmations({
-    show: (ask) => {
-      send('mcp:confirm', ask);
-      nudge(`${ask.client ? `"${ask.client}"` : 'An MCP client'} wants an answer on the confirm bar (denied in ${Math.round(CONFIRM_TIMEOUT_MS / 60_000)} min)`);
-    },
-    cancel: (id) => send('mcp:cancel', id),
-    timeoutMs: CONFIRM_TIMEOUT_MS,
+  // The MCP server starts once there are tabs for its tools to look at; each risky tool asks on the bar first.
+  const { sources, confirmations } = createMcpSources({
+    send, nudge, activity, workChanged, tabs, terminals, hub, cron, tracker, store, bookmarks, openInHub,
+    folder: () => current().folder, workspace: () => workspaces.active,
   });
-  /**
-   * Ask on the bar, and track the ask in the activity list. True only for Run.
-   * @param {{ kind: import('../shared/activity.js').WorkKind, asked: string, target: string }} work
-   * @param {Record<string, unknown>} payload what the bar shows
-   * @param {AbortSignal | undefined} signal
-   */
-  const askFor = async (work, payload, signal) => {
-    const w = activity.ask(work);
-    workChanged();
-    const answer = await confirmations.ask(payload, signal);
-    activity.answered(w.id, answer, Boolean(signal?.aborted));
-    workChanged();
-    return answer === true ? w : null;
-  };
-  /** Addresses the user let MCP clients open, until Houston restarts: each new one asks (HOU-SEC-001). */
-  const openUrls = new Set();
-  /** The page each of the user's own tabs was last let be read at, by tab id: a new page there asks again. @type {Map<number, string>} */
-  const readPages = new Map();
-  /** @param {number} id @param {'started' | 'succeeded' | 'failed'} state @param {unknown} [err] */
-  const workEnded = (id, state, err) => {
-    activity.settle(id, state, err === undefined ? null : err instanceof Error ? err.message : String(err));
-    workChanged();
-  };
-
-  // The MCP server starts once there are tabs for its tools to look at.
-  /** @type {import('../shared/tools.js').Sources} */
-  const sources = {
-    listTabs: () => tabs.list(),
-    // The user's own tabs can be signed in: an MCP client reads one only after Run, once per page.
-    // A tab it opened itself (no cookies) or the attached tab it reads at once (HOU-SEC-001).
-    readTab: async (id, signal, client) => {
-      const info = tabs.list().find((t) => (id === undefined ? t.active : t.id === id));
-      if (info && !tabReadableUnasked(info) && readPages.get(info.id) !== info.url) {
-        const host = pageHost(info.url) || info.url;
-        const w = await askFor({ kind: 'page', asked: `read ${info.url}`, target: host }, { read: info.url, page: host, client }, signal);
-        if (!w) return null;
-        workEnded(w.id, 'succeeded');
-        readPages.set(info.id, info.url);
-      }
-      const page = await tabs.text(info?.id ?? id);
-      // It moved while the bar waited: what's read is the page that was approved, or nothing.
-      if (info && !tabReadableUnasked(info) && page.url !== info.url) throw new Error('The tab moved to another page while the user was asked; ask again');
-      return page;
-    },
-    scan: () => hub.scan(),
-    // The sidebar's source: a Houston collection, or a browser's bookmarks through Hub.
-    bookmarks: async () => {
-      const source = store.layout().bookmarkSource;
-      if (isBrowserSource(source) && store.layout().browserBookmarks) return hub.webmarks(source);
-      const s = await bookmarks();
-      const c = s.collections.find((x) => COLLECTION_PREFIX + x.id === source) ?? s.collections[0];
-      return { roots: c.items };
-    },
-    recent: () => store.recent(),
-    listTerminals: () => terminals.listSessions(),
-    readTerminal: (id) => terminals.read(id),
-    // Each new address an MCP client opens waits for Run, so it can't carry what it read out in a URL
-    // without the user seeing the whole of it, and the tab loads in the agent partition, with none of the
-    // user's cookies, so open-then-read never sees a signed-in page (HOU-SEC-001).
-    openTab: async (url, activate, signal, client) => {
-      if (!openUrls.has(url)) {
-        const host = new URL(url).host;
-        const w = await askFor({ kind: 'page', asked: `open ${url}`, target: host }, { open: url, page: host, client }, signal);
-        if (!w) return null;
-        workEnded(w.id, 'succeeded');
-        openUrls.add(url);
-      }
-      return tabs.create(url, { activate, cookieless: true });
-    },
-    openFile: (id, how) => openInHub(id, how, id.split('/').pop() || id),
-    // The command and folder are fixed here, before the bar shows them. On Run this opens
-    // the run's own PowerShell session there, which runs exactly that and ends; the shell
-    // only attaches a tab to it.
-    runCommand: async (command, cwd, signal, client) => {
-      const dir = cwd ?? terminals.defaultFolder(current().folder);
-      if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`cwd is not a folder: ${dir}`);
-      const w = await askFor({ kind: 'command', asked: command, target: dir }, { command, cwd: dir, client }, signal);
-      if (!w) return null;
-      // Read git status before the command can touch anything, to list what it changed.
-      const before = tracker.gitBefore(dir);
-      await before;
-      let t;
-      try {
-        t = terminals.create({ cwd: dir, ws: workspaces.active, run: command });
-      } catch (err) {
-        workEnded(w.id, 'failed', err);
-        throw err;
-      }
-      const r = tracker.start({ terminal: t.id, command, cwd: t.cwd, before, work: w.id });
-      send('term:opened', t);
-      return { run: r.run, terminal: t.id, cwd: t.cwd };
-    },
-    // While it runs, its output is the terminal's; once it ends, what the run kept.
-    runStatus: (id) => tracker.status(id),
-    listCronTasks: () => cron.tasks(),
-    runCronTask: async (id, signal, client) => {
-      const task = (await cron.tasks()).find((t) => t.id === id);
-      if (!task) throw new Error(`Cronsole has no task with id ${id}`);
-      const w = await askFor({ kind: 'task', asked: task.name, target: id }, { task: task.name, client }, signal);
-      if (!w) return null;
-      try {
-        const out = await cron.run(id);
-        workEnded(w.id, 'started');
-        return out;
-      } catch (err) {
-        workEnded(w.id, 'failed', err);
-        throw err;
-      }
-    },
-    tabElements: () => tabs.elements(),
-    tabScreenshot: () => tabs.screenshot(),
-    // The element, the text and the host are fixed here from the last list, before the bar shows them.
-    tabAct: async (ref, text, signal, client) => {
-      const { el, url } = tabs.listedElement(ref);
-      if (text !== undefined && !el.fillable) throw new Error(`Element ${ref} is a ${elementLine(el)}, which doesn't take text`);
-      const action = text === undefined ? `click ${elementLine(el)}` : `type "${text}" into ${elementLine(el)}`;
-      const host = pageHost(url);
-      const w = await askFor({ kind: 'page', asked: action, target: host }, { action, page: host, client }, signal);
-      if (!w) return null;
-      try {
-        const out = await tabs.act(el, text);
-        workEnded(w.id, 'succeeded');
-        return out;
-      } catch (err) {
-        workEnded(w.id, 'failed', err);
-        throw err;
-      }
-    },
-  };
   // The Core's gateway serves this server to sessions (core.js offerMcp); a Core that starts after the app is told at its next Connections check.
   let mcpOffered = false;
   const offerMcp = () => { if (mcp && !mcpOffered) core.offerMcp(mcp, (e) => logError('core.offerMcp', e)).then((ok) => { mcpOffered = ok; }); };
