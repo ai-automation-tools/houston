@@ -27,7 +27,7 @@ import { smokeDialogs, smokeMenus, smokePicks } from './smokemenus.js';
 import { serveDocs, invalidateDocsIndex } from './docs.js';
 import { diffPage as gitDiff, status as gitStatus } from './git.js';
 import { DevServers } from './devservers.js';
-import { fileListing, isLocalFileUrl, toUrl } from '../shared/url.js';
+import { fileListing, isLocalFileUrl } from '../shared/url.js';
 import { chromeUserAgent } from '../shared/session.js';
 import { createWorkspaces } from './workspace.js';
 import { createRunTracker } from './runs.js';
@@ -41,6 +41,7 @@ import { visitItem } from '../shared/recent.js';
 import { bookmarkOp, bookmarks } from './bookmarks.js';
 import { menuTemplate } from './appmenu.js';
 import { createMcpSources } from './mcp-sources.js';
+import { registerTabIpc } from './ipc/tabs.js';
 import { createHealth } from './health.js';
 import { createPrefs } from './prefs.js';
 import { isPermissionAllowed } from '../shared/permissions.js';
@@ -51,7 +52,7 @@ import { coreSettings, createAgents, identitiesPage, integrations, sessionPage, 
 import { unconfinedInstallWarning } from '../shared/integrations.js';
 import { feed, homeInfo } from './feed.js';
 import { settingsBody } from '../shared/scopes.js';
-import { layoutPatch, terminalStart } from '../shared/prefs.js';
+import { layoutPatch } from '../shared/prefs.js';
 import { projectsBody, projectsData } from '../shared/projects.js';
 import { secureDirOnce } from '../../core/acl.js';
 import { childEnv, renamedWarnings } from './env.js';
@@ -63,7 +64,6 @@ import { CONTROL_SESSION, describeAsk } from '../shared/approvals.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const execFileAsync = promisify(execFile);
 const ROOT = path.resolve(HERE, '..', '..');
-const TERM_WAIT_MS = 2000;
 
 // acc://shell/... serves the shell UI. Mapped prefixes only, and every resolved path is
 // checked to stay under its folder, so a crafted URL can't read anything else on disk.
@@ -659,57 +659,11 @@ async function createWindow() {
     };
   });
 
-  handle('tabs:create', (input) => tabs.create(toUrl(String(input || 'about:blank'))).id);
-  handle('tabs:activate', (id) => tabs.activate(Number(id)));
-  handle('tabs:close', (id) => tabs.close(Number(id)));
-  handle('tabs:navigate', (input) => tabs.navigate(toUrl(String(input))));
-  handle('tabs:command', (action) => tabs.command(action));
-  // Electron's findNext means "start a new session": true as the text changes, false to step.
-  handle('tabs:find', (text, forward, newSession) => tabs.find(String(text).slice(0, 1000), { forward: forward !== false, findNext: Boolean(newSession) }));
-  handle('tabs:stopFind', () => tabs.stopFind());
-  on('tabs:bounds', (rect) => tabs.setBounds(rect));
-  // Whatever covers the page takes the keyboard too: a hidden view keeps focus otherwise
-  // (Ctrl+D on a page, then typing in the ☆ form, typed into the page).
-  on('tabs:hidden', (hidden) => {
-    tabs.setHidden(Boolean(hidden));
-    if (hidden) shellView?.webContents.focus();
-  });
-  // The shell asks once its tab listeners are wired. The smoke run neither restores
-  // nor saves, so it can't disturb the real profile's tabs.
-  let restored = Boolean(process.env.ACC_SMOKE_DIR);
-  // Answers how many tabs it opened: with none, the shell shows Home.
-  handle('tabs:restore', () => {
-    if (restored) return 0;
-    restored = true;
-    // Settings › Start and new tab: Home instead of the last session's tabs.
-    workspaces.restore(store.layout().startTab === 'start');
-    return tabs.list().length;
-  });
-  handle('tabs:openExternal', (url) => {
-    const u = String(url);
-    if (/^https?:/i.test(u)) return shell.openExternal(u);
-  });
-
-  handle('term:create', async (opts) => {
-    // The window no longer waits for these at load (HOU-PERF-001); a terminal does, at most 2 s, so the
-    // first one still has the MCP address and a WSL default shell is in the list.
-    await Promise.race([Promise.all([terminals.ready, mcpReady]), new Promise((r) => setTimeout(r, TERM_WAIT_MS))]);
-    // No folder named (a workspace without one): Settings › Terminal › Terminals open in.
-    const cwd = opts?.cwd || terminalStart(store.layout().terminalFolder, await sidebarFolders(), os.homedir());
-    // Each field by name: a `run` from the renderer would start a managed run with no confirm (HOU-SEC-009).
-    const t = terminals.create({ cwd, cols: opts?.cols, rows: opts?.rows, auto: !opts?.cwd, shell: opts?.shell ?? store.layout().defaultShell, ws: workspaces.active });
-    send('recent:changed', store.addRecent({ type: 'terminal', target: t.cwd, label: t.cwd }));
-    return t;
-  });
-  on('term:write', (id, data) => terminals.write(Number(id), data));
-  // The terminal tab's 'Let agents read this terminal' (HOU-SEC-002): an id and yes or no, nothing else.
-  handle('term:share', (id, on) => terminals.setShared(Number(id), on === true));
-  on('term:active', (id) => { terminals.activeId = Number.isInteger(id) ? id : null; });
-  on('term:resize', (id, cols, rows) => terminals.resize(Number(id), cols, rows));
-  // Closing a run's terminal before it ends is its Cancel.
-  handle('term:kill', (id) => {
-    tracker.cancel(Number(id));
-    terminals.kill(Number(id));
+  // The tabs and terminals (ipc/tabs.js).
+  registerTabIpc({
+    handle, on, tabs, terminals, tracker, store, workspaces, send, sidebarFolders,
+    focusShell: () => shellView?.webContents.focus(), openExternal: (u) => shell.openExternal(u),
+    ready: Promise.all([terminals.ready, mcpReady]), restoreTabs: !process.env.ACC_SMOKE_DIR,
   });
 
   // The Agents tab: the renderer names an identity or a session; the Core decides (agents.js).
