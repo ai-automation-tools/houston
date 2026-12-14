@@ -273,6 +273,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
             controlFile: await read(${JSON.stringify(controlFile)}),
             settings: await read('acc://settings/'),
             transcript: await read('acc://transcript/00000000-0000-0000-0000-000000000000'),
+            session: await read('acc://session/00000000-0000-0000-0000-000000000000'),
           };
         })()`);
         // Last: try to navigate the tab to an app page; it must stay on the web page.
@@ -281,7 +282,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         at13.navigated = tab.view.webContents.getURL();
         console.log(`[smoke] at13=${JSON.stringify(at13)}`);
         check('AT-13: a web page can\'t read the MCP server, the Core\'s control file or Houston\'s own pages, nor navigate to one',
-          [at13.mcp, at13.mcpNoCors, at13.controlFile, at13.settings, at13.transcript].every((r) => !String(r).startsWith('read'))
+          [at13.mcp, at13.mcpNoCors, at13.controlFile, at13.settings, at13.transcript, at13.session].every((r) => !String(r).startsWith('read'))
             && /^https:\/\/example\.com/.test(at13.navigated), at13);
       }
       const call = (/** @type {string} */ name, /** @type {object} */ args) => fetch(url, {

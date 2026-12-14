@@ -11,7 +11,7 @@ export function toUrl(input) {
   if (!text) return 'about:blank';
 
   // Already a URL with a scheme we allow.
-  if (/^(https?|file|chrome-extension):\/\//i.test(text) || /^about:/i.test(text) || /^acc:\/\/(doc|run|runlog|git|dev|transcript|settings|identities|health|projects)\//i.test(text)) return text;
+  if (/^(https?|file|chrome-extension):\/\//i.test(text) || /^about:/i.test(text) || /^acc:\/\/(doc|run|runlog|git|dev|transcript|session|settings|identities|health|projects)\//i.test(text)) return text;
 
   // A Windows path: D:\x\y.html or D:/x/y.html
   if (/^[a-z]:[\\/]/i.test(text)) return `file:///${text.replace(/\\/g, '/')}`;
@@ -31,7 +31,7 @@ export function toUrl(input) {
  * Houston's document pages (acc://doc) open from the app itself, with no `from`,
  * or from another document page; a web page can't navigate to one. A Cronsole run's
  * output (acc://run), a terminal_run run's (acc://runlog), a Git diff (acc://git), a dev server's log (acc://dev) a contained session's transcript (acc://transcript), Settings (acc://settings), the Identity Center (acc://identities), Health (acc://health) and Projects (acc://projects) open from
- * the app only; a document page may also open from Projects, whose links name them. A local file (file:) opens from the app (the address bar, a restored
+ * the app only; a document page may also open from Projects, whose links name them, and a transcript or timeline (acc://session) from a timeline. A local file (file:) opens from the app (the address bar, a restored
  * tab) or from another local file, never from a web or extension page, and only on a
  * drive of this machine (isLocalFileUrl).
  * @param {string} url
@@ -39,7 +39,9 @@ export function toUrl(input) {
  */
 export function isAllowedNavigation(url, from = '') {
   if (/^acc:\/\/doc\//i.test(url)) return !from || /^acc:\/\/(doc|projects)\//i.test(from);
-  if (/^acc:\/\/(run|runlog|git|dev|transcript|settings|identities|health|projects)\//i.test(url)) return !from;
+  // A session's timeline links its transcript, its parent and its sub-agents (HOU-AIMCP-005).
+  if (/^acc:\/\/(transcript|session)\//i.test(url) && /^acc:\/\/session\//i.test(from)) return true;
+  if (/^acc:\/\/(run|runlog|git|dev|transcript|session|settings|identities|health|projects)\//i.test(url)) return !from;
   if (/^file:/i.test(url)) return isLocalFileUrl(url) && (!from || /^file:/i.test(from));
   return /^(https?|chrome-extension|about):/i.test(url);
 }

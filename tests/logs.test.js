@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LOG_LIMIT, POLICY_ACTIONS, explainRequest, logDay, logFilter, logRow, sessionChoices } from '../src/shared/logs.js';
+import { LOG_LIMIT, POLICY_ACTIONS, explainRequest, logDay, logFilter, logRow, sessionChoices, sessionIdFromUrl, sessionUrl, timelineBody } from '../src/shared/logs.js';
+import { isAllowedNavigation } from '../src/shared/url.js';
 import { ACTIONS } from '../core/policy.js';
 
 test('logDay heads events Today, Yesterday or with their date, in local time', () => {
@@ -81,4 +82,34 @@ test('explainRequest: a denied or asked agent request becomes a policy.explain c
   assert.equal(explainRequest({ ...e, decision: { result: 'allow' } }), null);
   assert.equal(explainRequest({ ...e, identity: { subject: 'local:operator' } }), null);
   assert.equal(explainRequest({ ...e, action: 'mcp.request' }), null);
+});
+
+test('a session timeline lists its events in order, from its start, with what came back and its links (HOU-AIMCP-005)', () => {
+  const esc = (/** @type {string} */ t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const id = 'aaaaaaaa-1111-2222-3333-444444444444';
+  const who = { subject: 'local:dev', containment: 'container' };
+  const events = [
+    { time: '2026-12-14T10:00:00.000Z', type: 'session.start', action: 'session.start', identity: who, session_id: id, resource: { type: 'Session', id }, decision: { result: 'allow', policy_version: 'pv-7', reasons: ['started'] }, parent_session_id: 'pppppppp-0000' },
+    { time: '2026-12-14T10:00:05.000Z', type: 'mcp.tool_call', action: 'tool.call', identity: who, session_id: id, resource: { type: 'Tool', id: 'fs/read<x>' }, decision: { result: 'allow', reasons: ['granted'] }, outcome: { status: 'ok', duration_ms: 12, result_bytes: 2048, result_hash: 'sha256:abcdef0123456789' }, approval: { id: 'card1234xyz', answer: 'once' } },
+    { time: '2026-12-14T10:01:02.000Z', type: 'net.connect', action: 'net.connect', identity: who, session_id: id, resource: { type: 'Host', id: 'evil.example:443' }, decision: { result: 'deny', reasons: ['no grant'] } },
+    { time: '2026-12-14T11:02:03.000Z', type: 'session.end', action: 'session.end', identity: who, session_id: id, resource: { type: 'Session', id }, decision: { result: 'allow' }, outcome: { status: 'error', error_code: '1' } },
+  ];
+  const html = timelineBody({ id, events, truncated: false, children: [{ id: 'cccccccc-9', identity: 'local:helper', time: '2026-12-14T10:00:30.000Z' }], transcript: true }, esc);
+  const order = ['session.start', 'mcp.tool_call', 'net.connect', 'session.end'].map((t) => html.indexOf(t));
+  assert.deepEqual([...order].sort((a, b) => a - b), order, 'oldest first');
+  for (const want of ['+0:00', '+0:05', '+1:02', '+1:02:03', '2,048 bytes back', 'hash abcdef012345', 'card card1234 (once)', 'pv-7', 'no grant', '(error, 1)', 'fs/read&lt;x&gt;']) assert.ok(html.includes(want), want);
+  assert.ok(!html.includes('<x>'), 'escaped');
+  assert.ok(html.includes(`href="acc://transcript/${id}"`));
+  assert.ok(html.includes('href="acc://session/pppppppp-0000"'), 'its parent');
+  assert.ok(html.includes('href="acc://session/cccccccc-9"') && html.includes('local:helper, +0:30'), 'its sub-agent');
+  assert.match(timelineBody({ id, events: [], truncated: true, children: [], transcript: false }, esc), /no transcript[\s\S]*newest 1,000[\s\S]*No events/);
+  assert.equal(sessionUrl(id), `acc://session/${id}`);
+  assert.equal(sessionIdFromUrl(sessionUrl(id)), id);
+  assert.equal(sessionIdFromUrl('acc://session/../x'), null);
+  // The page opens from the app, and its links from a timeline only.
+  assert.equal(isAllowedNavigation(sessionUrl(id)), true);
+  assert.equal(isAllowedNavigation(`acc://transcript/${id}`, sessionUrl('other')), true);
+  assert.equal(isAllowedNavigation(sessionUrl('x'), sessionUrl('y')), true);
+  assert.equal(isAllowedNavigation(sessionUrl(id), 'https://evil.example/'), false);
+  assert.equal(isAllowedNavigation('acc://settings/', sessionUrl(id)), false);
 });

@@ -9,6 +9,72 @@ export function transcriptIdFromUrl(url) {
   return /^acc:\/\/transcript\/([A-Za-z0-9-]{1,64})\/?$/i.exec(url)?.[1] ?? null;
 }
 
+/** A session's timeline page (HOU-AIMCP-005). @param {string} session */
+export const sessionUrl = (session) => `acc://session/${encodeURIComponent(session)}`;
+
+/** The session id in an acc://session/<id> address, or null. @param {string} url */
+export function sessionIdFromUrl(url) {
+  return /^acc:\/\/session\/([A-Za-z0-9-]{1,64})\/?$/i.exec(url)?.[1] ?? null;
+}
+
+/** "+0:05", "+1:02:03": how long after the start. @param {number} ms */
+function since(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return '';
+  const s = Math.floor(ms / 1000);
+  const [h, m, sec] = [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60];
+  return `+${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(sec).padStart(2, '0')}`;
+}
+
+/** What a timeline row adds past logRow's name: the result's size and hash, the card, the reasons. @param {any} e */
+function detailOf(e) {
+  const o = e.outcome ?? {};
+  return [
+    o.status && o.status !== 'ok' ? o.status : '',
+    o.error_code ? `code ${o.error_code}` : '',
+    Number.isFinite(o.result_bytes) ? `${o.result_bytes.toLocaleString('en')} bytes back` : '',
+    typeof o.result_hash === 'string' ? `hash ${o.result_hash.replace(/^sha256:/, '').slice(0, 12)}` : '',
+    e.approval?.id ? `card ${String(e.approval.id).slice(0, 8)}${e.approval.answer ? ` (${e.approval.answer})` : ''}` : '',
+    Number.isFinite(o.duration_ms) ? `${o.duration_ms} ms` : '',
+    ...(e.decision?.reasons ?? []).filter((/** @type {unknown} */ r) => typeof r === 'string' && r !== 'started'),
+  ].filter(Boolean).join(' · ');
+}
+
+/**
+ * One session's timeline as a script-free page body (HOU-AIMCP-005): who ran it and how, then every audit
+ * event it made, in order, with its time from the start, what was decided and what came back.
+ * @param {{ id: string, events: any[], truncated: boolean, children: { id: string, identity: string, time: string }[], transcript: boolean }} t
+ *   events: the session's own, oldest first; children: the sub-agents it started; transcript: whether the Core kept one
+ * @param {(s: string) => string} esc HTML escaping
+ */
+export function timelineBody({ id, events, truncated, children, transcript }, esc) {
+  const start = events.find((e) => e.type === 'session.start');
+  const end = events.findLast((e) => e.type === 'session.end');
+  const t0 = Date.parse(start?.time ?? events[0]?.time ?? '');
+  const who = start?.identity ?? events[0]?.identity ?? {};
+  const facts = [
+    ['Identity', who.subject ?? '?'],
+    ['Containment', who.containment === 'unconfined' ? 'unconfined: broad access, outside any container' : who.containment ?? '?'],
+    ['Policy', start?.decision?.policy_version ?? '?'],
+    ['Started', start ? new Date(start.time).toLocaleString() : 'not in the log'],
+    ['Ended', end ? `${new Date(end.time).toLocaleString()}${end.outcome?.status && end.outcome.status !== 'ok' ? ` (${end.outcome.status}${end.outcome.error_code ? `, ${end.outcome.error_code}` : ''})` : ''}` : 'still running, or not in the log'],
+  ];
+  const parent = start?.parent_session_id;
+  const rows = events.map((e) => {
+    const r = logRow(e);
+    return `<tr class="${esc(r.result)}"><td>${esc(since(Date.parse(e.time) - t0))}</td><td>${esc(r.icon)} ${esc(r.result || '·')}</td><td><code>${esc(r.name)}</code></td><td>${esc(detailOf(e))}</td></tr>`;
+  });
+  return [
+    `<h1>Session ${esc(id.slice(0, 8))}</h1>`,
+    `<p class="note">${esc(id)}. Every event the Core logged for it, oldest first. What a tool returned isn't kept, only its size and hash.${transcript ? ` <a href="${esc(transcriptUrl(id))}">Its transcript</a> has what it printed.` : ' The Core kept no transcript of it.'}</p>`,
+    `<table><tbody>${facts.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</tbody></table>`,
+    parent ? `<p>Started by <a href="${esc(sessionUrl(parent))}">session ${esc(parent.slice(0, 8))}</a>.</p>` : '',
+    children.length ? `<h2>Sub-agents</h2><ul>${children.map((c) => `<li><a href="${esc(sessionUrl(c.id))}">${esc(c.id.slice(0, 8))}</a> ${esc(c.identity)}, ${esc(since(Date.parse(c.time) - t0))}</li>`).join('')}</ul>` : '',
+    `<h2>Events</h2>`,
+    truncated ? '<p class="note">Only the newest 1,000 events are shown.</p>' : '',
+    rows.length ? `<table><thead><tr><th>When</th><th>Decision</th><th>What</th><th>Detail</th></tr></thead><tbody>${rows.join('')}</tbody></table>` : '<p class="note">No events for this session.</p>',
+  ].join('');
+}
+
 /**
  * A transcript as a script-free page body: the Core's text, already redacted.
  * @param {{ id: string, text: string, bytes: number, truncated: boolean }} t

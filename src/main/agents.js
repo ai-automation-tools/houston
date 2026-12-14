@@ -15,7 +15,7 @@ import { toolchainPath } from '../shared/toolchain.js';
 import { docsUrl } from '../shared/helpdocs.js';
 import { docPage, escapeHtml } from '../shared/docs.js';
 import { identitiesBody } from '../shared/identities.js';
-import { logFilter, sessionChoices, transcriptBody, transcriptIdFromUrl } from '../shared/logs.js';
+import { logFilter, sessionChoices, sessionIdFromUrl, timelineBody, transcriptBody, transcriptIdFromUrl } from '../shared/logs.js';
 import { core } from './core.js';
 import { logError } from './applog.js';
 import { activeProfile } from './profile.js';
@@ -40,6 +40,25 @@ export async function transcriptPage(url) {
     throw new Error(/** @type {any} */ (e).code === 'not_found' ? 'The Core has no transcript for this session. Transcripts start with the Core that writes them, and the oldest are deleted past the size cap.' : why(e));
   }
   return docPage({ title: `Transcript ${id.slice(0, 8)}`, trail: `Agents › Transcripts › ${id}`, body: transcriptBody(t, escapeHtml) });
+}
+
+/**
+ * The acc://session/<id> page, one session's timeline (HOU-AIMCP-005): its events, the sub-agents it
+ * started and whether the Core kept a transcript.
+ * @param {string} url
+ */
+export async function sessionPage(url) {
+  const id = sessionIdFromUrl(url);
+  if (!id) throw new Error('This address doesn\'t name a session.');
+  let mine, starts;
+  try {
+    [mine, starts] = await Promise.all([core.call('audit.query', { session_id: id, limit: 1000 }), core.call('audit.query', { type: 'session.start', limit: 1000 })]);
+  } catch (e) { throw new Error(why(e)); }
+  if (!mine.events.length) throw new Error('The Core has no events for this session. The log may have been pruned, or the id is wrong.');
+  const children = starts.events.filter((/** @type {any} */ e) => e.parent_session_id === id)
+    .map((/** @type {any} */ e) => ({ id: e.session_id, identity: e.identity?.subject ?? '?', time: e.time }));
+  const transcript = await core.call('transcript.get', { id }).then(() => true, () => false);
+  return docPage({ title: `Session ${id.slice(0, 8)}`, trail: `Agents › Sessions › ${id}`, body: timelineBody({ id, events: mine.events, truncated: mine.truncated, children, transcript }, escapeHtml) });
 }
 
 /** The acc://identities/ page, the Identity Center (H5): every identity, what its grants open, its sessions. */
