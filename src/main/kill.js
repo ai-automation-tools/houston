@@ -6,19 +6,29 @@ import { execFile, execFileSync } from 'node:child_process';
 import path from 'node:path';
 
 const TASKKILL = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
+/** At shutdown, the longest the app waits for taskkill. */
+const SHUTDOWN_KILL_MS = 5000;
 
 /**
  * @param {number | undefined} pid
- * @param {boolean} [sync] at shutdown, so it's done before the app exits
  * @returns {boolean} false off Windows or without a pid: the caller kills it its own way
  */
-export function killTree(pid, sync = false) {
+export function killTree(pid) {
   if (process.platform !== 'win32' || !pid) return false;
-  const args = ['/pid', String(pid), '/t', '/f'];
-  if (sync) {
-    try { execFileSync(TASKKILL, args, { stdio: 'ignore', windowsHide: true }); } catch { /* already gone */ }
-  } else {
-    execFile(TASKKILL, args, { windowsHide: true }, () => {});
-  }
+  execFile(TASKKILL, ['/pid', String(pid), '/t', '/f'], { windowsHide: true }, () => {});
+  return true;
+}
+
+/**
+ * At shutdown: end several process trees with one taskkill, which goes on past a pid
+ * that's already gone, waiting at most SHUTDOWN_KILL_MS. Off Windows, kills nothing.
+ * @param {number[]} pids
+ * @returns {boolean} false off Windows: the caller kills them its own way
+ */
+export function killTreesSync(pids) {
+  if (process.platform !== 'win32') return false;
+  if (!pids.length) return true;
+  const args = [...pids.flatMap((p) => ['/pid', String(p)]), '/t', '/f'];
+  try { execFileSync(TASKKILL, args, { stdio: 'ignore', windowsHide: true, timeout: SHUTDOWN_KILL_MS }); } catch { /* some already gone */ }
   return true;
 }

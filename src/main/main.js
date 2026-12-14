@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { appendLog, logCrashes, logError } from './applog.js';
 import { mark } from './startup.js';
-import { builtIn, hub, importHub, subscribeHubEvents } from './hub.js';
+import { hub, importHub, stopBuiltIn, subscribeHubEvents } from './hub.js';
 import { chat } from './chat.js';
 import { cronsole } from './cronsole.js';
 import { mcpLog, startMcp } from './mcp.js';
@@ -1211,7 +1211,7 @@ app.on('quit', () => {
   mcp?.close();
   cron.close();
   stopEvents?.();
-  builtIn().stop();
+  stopBuiltIn();
   // process.exitCode: the smoke run's verdict; 0 otherwise.
   setImmediate(() => app.exit(Number(process.exitCode ?? 0)));
 });

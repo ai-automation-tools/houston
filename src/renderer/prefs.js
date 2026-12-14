@@ -7,6 +7,7 @@ import { SCOPES, SETTINGS_URL } from './shared/scopes.js';
 import { DEPTH_MAX, DEPTH_MIN } from './shared/hubsettings.js';
 import { HOME_SECTIONS } from './shared/home.js';
 import { TERM_FONT_SIZES, TERM_SCROLLBACKS } from './shared/prefs.js';
+import { LAYOUT_PRESETS } from './shared/splitter.js';
 
 /** @typedef {{ label: string, url: string }} Row */
 
@@ -29,9 +30,9 @@ function el(tag, attrs = {}, kids = []) {
 }
 
 /**
- * @param {{ api: any, onOpen: () => void, onClose: () => void, openUrl: (url: string) => void, openHome: () => void, onSaved?: (prefs: any) => void, resetLayout?: () => void }} deps
+ * @param {{ api: any, onOpen: () => void, onClose: () => void, openUrl: (url: string) => void, openHome: () => void, onSaved?: (prefs: any) => void, layoutPreset?: (name: string) => void }} deps
  */
-export function createPrefs({ api, onOpen, onClose, openUrl, openHome, onSaved, resetLayout }) {
+export function createPrefs({ api, onOpen, onClose, openUrl, openHome, onSaved, layoutPreset }) {
   const pane = /** @type {HTMLElement} */ (document.getElementById('prefs'));
   const main = /** @type {HTMLElement} */ (document.getElementById('prefs-main'));
   const status = /** @type {HTMLElement} */ (document.getElementById('prefs-status'));
@@ -164,6 +165,23 @@ export function createPrefs({ api, onOpen, onClose, openUrl, openHome, onSaved, 
       try { say(await act()); } catch (err) { say(message(err), true); } finally { btn.disabled = false; }
     });
     return el('div', { class: 'pref' }, [btn, el('p', { class: 'pref-hint', text: hint })]);
+  }
+
+  /**
+   * Panel layout (HOU-UX-009): one button per preset, the way to size the sidebar, chat pane and
+   * terminal panel without dragging a splitter. Default is the old Reset panel sizes.
+   * @param {(name: string) => void} apply
+   */
+  function presets(apply) {
+    const buttons = LAYOUT_PRESETS.map(([name, label]) => {
+      const btn = el('button', { type: 'button', text: label, 'data-preset': name });
+      btn.addEventListener('click', () => { apply(name); say(`Panel layout: ${label}`); });
+      return btn;
+    });
+    return el('div', { class: 'pref', role: 'group', 'aria-label': 'Panel layout' }, [
+      el('div', { class: 'pref-buttons' }, buttons),
+      el('p', { class: 'pref-hint', text: 'Sizes the sidebar, chat pane and terminal panel at once; Default puts them back to their first sizes. The splitters still move them from there, by drag or with their arrow keys.' }),
+    ]);
   }
 
   /**
@@ -324,7 +342,7 @@ export function createPrefs({ api, onOpen, onClose, openUrl, openHome, onSaved, 
       section('files', 'Files', [
         toggle('dotsFirst', 'Dot-folders first', 'On: .claude, .github and dot-files sort to the top of their folder, as in Windows Explorer. Off: they come after the other folders and files.'),
         action('Clear Recent', 'Empties the Recent tab. Your files, bookmarks and history are left alone.', async () => { await api.recent.clear(); return 'Recent cleared'; }),
-        ...(resetLayout ? [action('Reset panel sizes', 'The sidebar, chat pane and terminal panel go back to their first sizes.', async () => { resetLayout(); return 'Panel sizes reset'; })] : []),
+        ...(layoutPreset ? [presets(layoutPreset)] : []),
       ]),
       section('terminal', 'Terminal', [
         toggle('startTerminal', 'Open the terminal panel at start', 'Off: Houston starts with the terminal panel closed and no shell running until you open it.'),
@@ -359,6 +377,9 @@ export function createPrefs({ api, onOpen, onClose, openUrl, openHome, onSaved, 
     hubSettings(hubBox);
   }
 
+  /** Where focus was when the pane opened, to go back to when it closes. @type {HTMLElement | null} */
+  let opener = null;
+
   /** @param {KeyboardEvent} e */
   const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
 
@@ -372,6 +393,7 @@ export function createPrefs({ api, onOpen, onClose, openUrl, openHome, onSaved, 
     }
     render();
     if (pane.hidden) {
+      opener = document.activeElement instanceof HTMLElement && !pane.contains(document.activeElement) ? document.activeElement : null;
       pane.hidden = false;
       onOpen();
       document.addEventListener('keydown', onKey);
@@ -392,6 +414,8 @@ export function createPrefs({ api, onOpen, onClose, openUrl, openHome, onSaved, 
   function close() {
     hide();
     onClose();
+    if (opener?.isConnected) opener.focus();
+    opener = null;
   }
 
   document.getElementById('prefs-close')?.addEventListener('click', close);

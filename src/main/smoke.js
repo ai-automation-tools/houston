@@ -205,13 +205,15 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       const treeInfo = { label: tree?.getAttribute('aria-label') ?? null, items: items.length, levels: [...new Set(items.map((i) => i.getAttribute('aria-level')))], expanded: items.filter((i) => i.hasAttribute('aria-expanded')).map((i) => i.getAttribute('aria-expanded')), tabStops: items.filter((i) => i.tabIndex === 0).length, downMoved, endMoved };
       const live = ['toasts', 'sr-status', 'sr-alert'].filter((id) => document.getElementById(id)?.matches('[role=status],[role=alert],[aria-live]'));
       const noisy = ['mcp-list', 'panel-dev', 'panel-agents', 'logs-list', 'panel-integrations'].filter((id) => document.getElementById(id)?.hasAttribute('aria-live'));
-      return { expandedRows: expanded, searchResults: results, groups, terminals, hubDot: document.getElementById('hub-status').className, live, noisy, tree: treeInfo };
+      const csp = document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content') ?? '';
+      return { expandedRows: expanded, searchResults: results, groups, terminals, hubDot: document.getElementById('hub-status').className, live, noisy, tree: treeInfo, csp };
     })()`);
     console.log(`[smoke] shell checks=${JSON.stringify(checks)}`);
     check('a terminal opened at start', checks.terminals >= 1, checks);
     check('Hub: the Files tree loads and expands', checks.expandedRows > 1 && /ok/.test(checks.hubDot), checks);
     check('Hub: the search box finds README files', checks.searchResults > 0, checks);
     check('Files is a tree: treeitems with levels and open state, one Tab stop (HOU-UX-006)', checks.tree.label === 'Files' && checks.tree.items > 1 && checks.tree.levels.includes('2') && checks.tree.expanded.includes('true') && checks.tree.tabStops === 1 && checks.tree.downMoved && checks.tree.endMoved, checks.tree);
+    check("the shell's CSP shuts base, forms, objects and frames (HOU-SEC-025)", ["base-uri 'none'", "form-action 'none'", "object-src 'none'", "frame-src 'none'", "script-src 'self'"].every((d) => checks.csp.includes(d)), checks.csp);
     check('the status and alert regions are there from load, and no list is a live region (HOU-UX-007)', checks.live.length === 3 && !checks.noisy.length, { live: checks.live, noisy: checks.noisy });
     fs.mkdirSync(dir, { recursive: true });
     await shot('tab.png', tab.view.webContents);
@@ -525,10 +527,30 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       const on = document.getElementById('pref-dotsFirst').checked;
       document.getElementById('pref-dotsFirst').click();
       await pause(500);
-      return { folders, depth, refused, on, off: !document.getElementById('pref-dotsFirst').checked };
+      const off = !document.getElementById('pref-dotsFirst').checked;
+      // Panel layout presets (HOU-UX-009): Focus on the terminal sizes it past the default, Default puts it back.
+      const termH = () => getComputedStyle(document.documentElement).getPropertyValue('--term-h').trim();
+      document.querySelector('[data-preset="terminal"]')?.click();
+      await pause(200);
+      const focused = termH();
+      document.querySelector('[data-preset="default"]')?.click();
+      await pause(200);
+      return { folders, depth, refused, on, off, presets: { focused, reset: termH() } };
     })()`).catch((/** @type {Error} */ err) => ({ error: err.message }));
     await wc.executeJavaScript(`document.getElementById('prefs-close')?.click()`);
+    // Closing Settings gives focus back to what opened it (HOU-UX-016).
+    hubPrefs.focusBack = await wc.executeJavaScript(`(async () => {
+      const b = document.getElementById('settings-open');
+      b.focus();
+      b.click();
+      for (let i = 0; i < 20 && document.getElementById('prefs').hidden; i++) await new Promise((r) => setTimeout(r, 100));
+      document.getElementById('prefs-close')?.click();
+      return document.activeElement?.id ?? null;
+    })()`).catch((/** @type {Error} */ err) => err.message);
     console.log(`[smoke] hub settings=${JSON.stringify(hubPrefs)}`);
+    check('Settings › Files: Focus on the terminal sizes the terminal panel, Default puts it back to 280 px and saves it (HOU-UX-009)',
+      Boolean(hubPrefs.presets && parseInt(hubPrefs.presets.focused, 10) > 280 && hubPrefs.presets.reset === '280px' && store.layout().terminalHeight === 280), hubPrefs.presets);
+    check('closing Settings gives focus back to the button that opened it (HOU-UX-016)', hubPrefs.focusBack === 'settings-open', hubPrefs.focusBack);
     check("Settings shows Project Hub's folders and scan depth, and refuses a network folder before the scanner hears of it",
       hubPrefs.folders > 0 && hubPrefs.depth >= 1 && hubPrefs.depth <= 32 && /full path to a folder on this machine/.test(hubPrefs.refused), hubPrefs);
     check('Settings › Files › Dot-folders first saves and turns off again', hubPrefs.on === true && hubPrefs.off === true && store.layout().dotsFirst === false, hubPrefs);
@@ -1245,8 +1267,14 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           for (let i = 0; i < 100; i++) { left = (await window.acc.agents.info()).rows?.[0]?.sessions.length; if (left === 0) break; await pause(50); }
           const ms = Date.now() - t0;
           let toast = null;
-          for (let i = 0; i < 50 && !toast; i++) { toast = [...document.querySelectorAll('#toasts > div')].find((d) => d.textContent.startsWith('Stop All:'))?.textContent ?? null; if (!toast) await pause(100); }
-          return { running, left, ms, toast };
+          let el = null;
+          for (let i = 0; i < 50 && !el; i++) { el = [...document.querySelectorAll('#toasts > .toast')].find((d) => d.querySelector('.toast-text')?.textContent.startsWith('Stop All:')) ?? null; if (!el) await pause(100); }
+          toast = el?.querySelector('.toast-text')?.textContent ?? null;
+          // Its result stays until it's closed (HOU-UX-016): still there past the 6 s a note gets, then the × takes it.
+          if (el) await pause(6500);
+          const kept = Boolean(el?.isConnected);
+          el?.querySelector('.toast-close')?.click();
+          return { running, left, ms, toast, kept, closed: Boolean(el && !el.isConnected) };
         })()`);
         agentRun.stopAll.audit = (await ctl('audit.query', { type: 'stop.all' })).events.map((/** @type {any} */ e) => `${e.identity.subject} ${e.decision.reasons[0]}`);
         agentRun.stopAll.key = Menu.getApplicationMenu()?.getMenuItemById('stop-all')?.accelerator ?? null;
@@ -1538,7 +1566,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           && agentRun.approvals.decided.join() === 'example.org:443 deny deny,example.com:443 session allow' && agentRun.barAfter === true), agentRun);
       check('Stop All on the navbar ends every running session within 5 s, says how many, and is audited; the menu gives it Ctrl+Shift+Backspace',
         Boolean(agentRun?.stopAll?.running === 2 && agentRun.stopAll.left === 0 && agentRun.stopAll.ms < 5000
-          && agentRun.stopAll.toast === 'Stop All: stopped 2 agent sessions.' && agentRun.stopAll.audit?.join() === 'local:operator 2 running'
+          && agentRun.stopAll.toast === 'Stop All: stopped 2 agent sessions.' && agentRun.stopAll.kept && agentRun.stopAll.closed && agentRun.stopAll.audit?.join() === 'local:operator 2 running'
           && agentRun.stopAll.key === 'CmdOrCtrl+Shift+Backspace'), agentRun?.stopAll);
       const lg = agentRun?.logs;
       check('the Logs tab lists the audit log newest first, filters by decision and by session, and shows an event whole on a click',

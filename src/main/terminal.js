@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import pty from 'node-pty';
 import { parseWslList, pickShell, runShell, shellProfiles } from '../shared/shells.js';
-import { appendOutput, outputBatcher } from '../shared/output.js';
+import { appendOutput, outputBatcher, tailOutput } from '../shared/output.js';
 import { RUN_SCRIPT } from '../shared/runs.js';
 import { childEnv, onPath } from './env.js';
 import { killTree } from './kill.js';
@@ -26,7 +26,9 @@ export const ptyDrainMs = () => Math.max(0, lastEnd + PTY_DRAIN_MS - Date.now())
 function wslDistros() {
   if (process.platform !== 'win32') return Promise.resolve([]);
   return new Promise((resolve) => {
-    execFile('wsl.exe', ['-l', '-q'], { encoding: 'buffer', timeout: 5000, windowsHide: true }, (err, out) => resolve(err ? [] : parseWslList(out)));
+    // By full path: a bare name is looked up in the current folder first on Windows.
+    const wsl = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wsl.exe');
+    execFile(wsl, ['-l', '-q'], { encoding: 'buffer', timeout: 5000, windowsHide: true }, (err, out) => resolve(err ? [] : parseWslList(out)));
   });
 }
 
@@ -172,7 +174,9 @@ export class Terminals {
    */
   read(id) {
     const pick = id ?? (this.activeId !== null && this.meta.has(this.activeId) ? this.activeId : [...this.meta.keys()].pop());
-    return pick === undefined ? null : { id: pick, raw: this.output.get(pick) ?? null };
+    if (pick === undefined) return null;
+    const raw = this.output.get(pick);
+    return { id: pick, raw: raw === undefined ? null : tailOutput(raw) };
   }
 
   /** @param {number} id what list_terminals reports for one session, or undefined */

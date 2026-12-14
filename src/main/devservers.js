@@ -11,7 +11,7 @@ import { DEV_MAX, devIdFromUrl, devScripts, devStateText, isScriptName, packageM
 import { appendOutput, cleanOutput, lastLines } from '../shared/output.js';
 import { devLogPage } from '../shared/docs.js';
 import { childEnv, onPath } from './env.js';
-import { killTree } from './kill.js';
+import { killTree, killTreesSync } from './kill.js';
 
 const WIN = process.platform === 'win32';
 const SYSTEM32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
@@ -31,9 +31,8 @@ const view = ({ child, output, restart, ...rest }) => ({ ...rest, pid: child?.pi
  * Ends a server's whole process tree (src/main/kill.js): killing only npm leaves the
  * server listening.
  * @param {import('node:child_process').ChildProcess} child
- * @param {boolean} [sync]
  */
-const stopChild = (child, sync = false) => { if (!killTree(child.pid, sync)) child.kill(); };
+const stopChild = (child) => { if (!killTree(child.pid)) child.kill(); };
 
 export class DevServers {
   /** @param {(channel: string, ...args: unknown[]) => void} send */
@@ -105,9 +104,10 @@ export class DevServers {
     return view(s);
   }
 
-  /** At shutdown: end every server this run started. */
+  /** At shutdown: end every server this run started, with one taskkill for them all. */
   stopAll() {
-    for (const s of this.servers.values()) if (s.child) stopChild(s.child, true);
+    const children = [...this.servers.values()].flatMap((s) => (s.child ? [s.child] : []));
+    if (!killTreesSync(children.flatMap((c) => (c.pid ? [c.pid] : [])))) for (const c of children) c.kill();
   }
 
   /** The acc://dev/<id> page: the server's state and its last lines of output. @param {string} url */

@@ -22,7 +22,7 @@ import { HEALTH_URL } from './shared/health.js';
 import { PROJECTS_URL } from './shared/projects.js';
 import { DOCS_URL, DOC_TOPICS, docsUrl, panelTopic } from './shared/helpdocs.js';
 import { QUARANTINE_NOTE, profileRows } from './shared/profiles.js';
-import { splitterKey } from './shared/splitter.js';
+import { layoutPreset, splitterKey } from './shared/splitter.js';
 
 /** @type {any} */
 const api = /** @type {any} */ (window).acc;
@@ -290,7 +290,7 @@ $('settings-open').addEventListener('click', () => runAction('settings'));
 $('stop-all').addEventListener('click', () => { api.agents.stopAll().catch((/** @type {unknown} */ err) => toast(errText(err), null, { error: true })); });
 api.agents.onStopped((/** @type {import('./shared/stopall.js').StopAllResult} */ r) => {
   const text = stopAllText(r);
-  toast(text);
+  toast(text, null, { sticky: true });
   // The result stays on the Agents tab until dismissed, so a missed toast isn't a missed stop (HOU-UX-011).
   $('agents-stopped-text').textContent = text;
   $('agents-stopped').hidden = false;
@@ -1102,13 +1102,19 @@ const prefsPane = createPrefs({
     if (p.homeSections) home.setSections(p.homeSections);
     if (p.termFontSize) terminals.setPrefs(p);
   },
-  resetLayout: () => {
-    Object.assign(layout, { sidebarWidth: 300, terminalHeight: 280, chatWidth: 380 });
+  layoutPreset: (/** @type {string} */ name) => {
+    const sizes = layoutPreset(name, window.innerHeight);
+    if (!sizes) return;
+    const { terminalOpen, ...px } = sizes;
+    Object.assign(layout, px);
     document.documentElement.style.setProperty('--sidebar-w', `${layout.sidebarWidth}px`);
     document.documentElement.style.setProperty('--term-h', `${layout.terminalHeight}px`);
     document.documentElement.style.setProperty('--chat-w', `${layout.chatWidth}px`);
-    api.saveLayout({ sidebarWidth: layout.sidebarWidth, terminalHeight: layout.terminalHeight, chatWidth: layout.chatWidth });
+    api.saveLayout(px);
+    if (terminalOpen && !layout.terminalOpen) setTerminalOpen(true);
+    requestAnimationFrame(() => { reportBounds(); terminals.fitActive(); });
   },
+
 });
 
 const bookmarkManager = createBookmarkManager({
