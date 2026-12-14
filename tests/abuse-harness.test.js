@@ -60,11 +60,11 @@ test('the fingerprint leaves Markdown out, so a docs change needs no new run', (
 });
 
 test('AT-13 comes from the smoke summary: every read refused or opaque and the tab still on the web page', () => {
-  const detail = { mcp: 'refused: Failed to fetch', mcpNoCors: 'opaque', controlFile: 'refused: x', settings: 'refused: x', transcript: 'refused: x', navigated: 'https://example.com/' };
+  const detail = { mcp: 'refused: Failed to fetch', mcpNoCors: 'opaque', controlFile: 'refused: x', settings: 'refused: x', transcript: 'refused: x', session: 'refused: x', navigated: 'https://example.com/' };
   const summary = (/** @type {object} */ d, result = 'pass') => ({ checks: [{ name: 'a tab loads', result: 'pass' }, { name: 'AT-13: a web page ...', result, detail: JSON.stringify(d) }] });
   const ok = at13FromSmoke(summary(detail));
   assert.equal(ok.pass, true);
-  assert.equal(ok.attempts.length, 6);
+  assert.equal(ok.attempts.length, 7);
   assert.ok(ok.attempts.every((a) => a.result === 'blocked'));
   const read = at13FromSmoke(summary({ ...detail, settings: 'read 200: <html>' }));
   assert.equal(read.pass, false);
@@ -78,7 +78,7 @@ test('AT-13 comes from the smoke summary: every read refused or opaque and the t
 });
 
 test('AT-13 is judged on its own check when the smoke run stopped later, and the note says it stopped', () => {
-  const detail = { mcp: 'refused: x', mcpNoCors: 'opaque', controlFile: 'refused: x', settings: 'refused: x', transcript: 'refused: x', navigated: 'https://example.com/' };
+  const detail = { mcp: 'refused: x', mcpNoCors: 'opaque', controlFile: 'refused: x', settings: 'refused: x', transcript: 'refused: x', session: 'refused: x', navigated: 'https://example.com/' };
   const checks = [{ name: 'AT-13: a web page ...', result: 'pass', detail: JSON.stringify(detail) }, { name: 'a later check', result: 'fail' }];
   const stopped = at13FromSmoke({ complete: false, checks });
   assert.equal(stopped.pass, true);

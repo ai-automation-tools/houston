@@ -14,7 +14,7 @@ import { STARTERS } from './shared/agents.js';
 import { isBrowserSource } from './shared/bookmarks.js';
 import { dragRow, dropArea, editInPlace, mk, placesIn, popHead, popMenu, popRow, sourceOf } from './bookmarks.js';
 import { pushEntry } from './shared/mcplog.js';
-import { explainRequest, logDay, logRow, transcriptUrl } from './shared/logs.js';
+import { explainRequest, logDay, logRow, sessionUrl, transcriptUrl } from './shared/logs.js';
 import { hubLabel, resultWord, tabLabel } from './shared/labels.js';
 import { IDENTITIES_URL, identityAnchor } from './shared/identities.js';
 import { lifecycleText, startTitle } from './shared/agents.js';
@@ -1361,7 +1361,7 @@ export class Sidebar {
         q(sub, '.sub').textContent = `since ${new Date(s.startedAt).toLocaleTimeString()}`;
         sub.title = [s.id, s.workspace, `Started ${new Date(s.startedAt).toLocaleString()}`].join('\n');
         /** @type {[string, () => void][]} */
-        const buttons = [[s.shown ? 'Show' : 'Open', () => open(this.api.agents.open(s.id))], ['Stop', () => act(this.api.agents.stop(s.id))]];
+        const buttons = [[s.shown ? 'Show' : 'Open', () => open(this.api.agents.open(s.id))], ['Timeline', () => this.openUrl(sessionUrl(s.id))], ['Stop', () => act(this.api.agents.stop(s.id))]];
         for (const [label, fn] of buttons) {
           const b = document.createElement('button');
           b.textContent = label;
@@ -1596,6 +1596,8 @@ export class Sidebar {
         b.addEventListener('click', (ev) => { ev.stopPropagation(); this.openUrl(transcriptUrl(e.session_id)); });
         q(row, '.acts').append(b);
       }
+      // Every event of a session: its timeline, all of them in order (HOU-AIMCP-005).
+      if (e.session_id) q(row, '.acts').append(button('Timeline', 'Every event of this session in order, in a tab', () => this.openUrl(sessionUrl(e.session_id))));
       // Why it was denied or asked, and the grant that would change it, under the row (HOU-AIMCP-006).
       const ask = explainRequest(e);
       if (ask) {

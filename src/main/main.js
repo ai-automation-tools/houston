@@ -47,7 +47,7 @@ import { mergeNews, parseNews } from '../shared/news.js';
 import { chatRow, coreRow, cronsoleRow, hubRow, mcpRow, shellRows } from '../shared/connections.js';
 import { core } from './core.js';
 import { windowKeyLoader } from './window-key.js';
-import { coreSettings, createAgents, identitiesPage, integrations, transcriptPage } from './agents.js';
+import { coreSettings, createAgents, identitiesPage, integrations, sessionPage, transcriptPage } from './agents.js';
 import { unconfinedInstallWarning } from '../shared/integrations.js';
 import { feed, homeInfo } from './feed.js';
 import { controls, settingsBody } from '../shared/scopes.js';
@@ -527,6 +527,7 @@ async function createWindow() {
     dev: { title: 'Dev server', render: async (url) => devs.page(url) },
     runlog: { title: 'Run', render: async (url) => tracker.page(url) },
     transcript: { title: 'Transcript', render: transcriptPage },
+    session: { title: 'Session', render: sessionPage },
     settings: { title: 'Settings', render: () => settingsPage() },
     health: { title: 'Health', render: async () => docPage({ title: 'Health', trail: 'Houston › Health', body: healthBody(await healthSnapshot(), escapeHtml, { home: os.homedir(), secrets: appSecretValues() }) }) },
     identities: { title: 'Identity Center', render: () => identitiesPage() },

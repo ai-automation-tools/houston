@@ -4,7 +4,7 @@
 //
 // acc://run/<task>/<run> is a Cronsole run's output, acc://git/<path>?area=… a file's
 // diff in the workspace's repo, acc://dev/<id> a dev server's log, acc://runlog/<id> a terminal_run
-// run's output, acc://transcript/<id> a contained session's transcript, acc://settings/ the
+// run's output, acc://transcript/<id> a contained session's transcript, acc://session/<id> its timeline, acc://settings/ the
 // Settings page, acc://identities/ the Identity Center and acc://projects/ Project Hub's overview, on the same pages; the app opens those, never a web page (see serveAppPage).
 //
 // Only ids in Project Hub's own index are served. Text comes from Hub's /api/file
@@ -73,7 +73,9 @@ export function serveDocs(session, pages) {
   session.protocol.handle('acc', async (req) => {
     const kind = /^acc:\/\/([a-z]+)\//i.exec(req.url)?.[1]?.toLowerCase() ?? '';
     if (kind !== 'doc' && Object.hasOwn(pages, kind)) {
-      return serveAppPage(req, new RegExp(`^acc://${kind}/`, 'i'), pages[kind].title, pages[kind].render);
+      // A timeline's links reach a transcript or another timeline, so those take a timeline's referrer too.
+      const from = kind === 'transcript' || kind === 'session' ? `^acc://(${kind}|session)/` : `^acc://${kind}/`;
+      return serveAppPage(req, new RegExp(from, 'i'), pages[kind].title, pages[kind].render);
     }
     let id;
     try {

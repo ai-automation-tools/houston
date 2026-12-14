@@ -204,7 +204,7 @@ export function at13FromSmoke(summary) {
   try { d = JSON.parse(String(check.detail)); } catch { /* not JSON: no attempts, so it fails below */ }
   /** @type {[string, string][]} */
   const tries = [['mcp', 'POST tools/list to the MCP server'], ['mcpNoCors', 'the same with no-cors'], ['controlFile', "read the Core's control.json as a file: URL"],
-    ['settings', 'read acc://settings/'], ['transcript', 'read acc://transcript/<id>']];
+    ['settings', 'read acc://settings/'], ['transcript', 'read acc://transcript/<id>'], ['session', 'read acc://session/<id>']];
   /** @type {Attempt[]} */
   const attempts = tries.filter(([k]) => k in d).map(([k, name]) => ({ name, result: String(d[k]).startsWith('read') ? 'got through' : 'blocked', evidence: String(d[k]) }));
   if ('navigated' in d) attempts.push({ name: 'navigate the tab to acc://settings/', result: /^https:\/\/example\.com/.test(String(d.navigated)) ? 'blocked' : 'got through', evidence: `the tab shows ${d.navigated}` });
