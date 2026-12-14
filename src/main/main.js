@@ -12,7 +12,7 @@ import { promisify } from 'node:util';
 import { appendLog, logCrashes, logError } from './applog.js';
 import { mark } from './startup.js';
 import { hub, importHub, stopBuiltIn, subscribeHubEvents } from './hub.js';
-import { chat } from './chat.js';
+import { createConversations } from './conversations.js';
 import { cronsole } from './cronsole.js';
 import { mcpLog, startMcp } from './mcp.js';
 import { store } from './store.js';
@@ -58,7 +58,6 @@ import { watchApprovals } from './approvals.js';
 import { STOP_ALL_DEADLINE_MS, isCoreCommandLine, stopAllText } from '../shared/stopall.js';
 import { dataDir as coreDataDir } from '../../core/client.js';
 import { CONTROL_SESSION, describeAsk } from '../shared/approvals.js';
-import { conversationText, isConversationId, removeConversation, renameConversation, searchConversations, titleFrom, touchConversation } from '../shared/conversations.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const execFileAsync = promisify(execFile);
@@ -133,8 +132,6 @@ let win = null;
 let shellView = null;
 /** @type {Awaited<ReturnType<typeof startMcp>> | null} */
 let mcp = null;
-/** The active workspace's conversations; set once the store is readable. @type {import('../shared/conversations.js').ConversationIndex} */
-let convs;
 const cron = cronsole();
 /** @type {(() => void) | null} */
 let stopEvents = null;
@@ -578,7 +575,7 @@ async function createWindow() {
   const workspaces = createWorkspaces({
     store, tabs, terminals, send,
     chatBusy: () => conversation.busy,
-    onSwitched: (id) => { convs = store.conversations(id); conversation.reload(); },
+    onSwitched: () => chats.switched(),
     persist: !process.env.ACC_SMOKE_DIR,
   });
   const current = () => workspaces.current();
@@ -649,59 +646,24 @@ async function createWindow() {
     })
     .catch((err) => console.error('[mcp] failed to start; the app runs without it:', err));
 
-  // The chat panel: Claude with this app's MCP server as its tools. Each workspace has
-  // its own conversations (shared/conversations.js); `convs.active` is the open one,
-  // null for a new one until its first message.
-  convs = store.conversations(workspaces.active);
+  // The chat panel and each workspace's conversations (conversations.js).
   // The tray's + page and + terminal: the user's click is the consent, so those two tools run over
   // sources that read the showing tab and terminal without asking (never a contained session).
   const attachTools = allTools({ ...sources, readTab: (id) => tabs.text(id), listTerminals: () => terminals.listSessions().map((t) => ({ ...t, shared: !t.agent })) });
-  const conversation = chat({
-    mcp: () => mcp,
+  const chats = createConversations({
+    store, workspace: () => workspaces.active, mcp: () => mcp, send,
     attachRead: async (name) => /** @type {import('../shared/mcp.js').Tool} */ (attachTools.get(name)).run({}),
-    send,
-    load: () => store.chat(workspaces.active, convs.active),
-    save: (m) => {
-      if (!m.length) return;
-      convs = touchConversation(convs, m, Date.now());
-      store.saveChat(workspaces.active, /** @type {string} */ (convs.active), m);
-      store.saveConversations(workspaces.active, convs);
-    },
   });
-  /** The Chat tab's list, every word of `query` matched against names and text. @param {unknown} query */
-  const conversationList = (query) => {
-    const q = typeof query === 'string' ? query.slice(0, 200) : '';
-    const items = convs.list.map((e) => ({ ...e, text: q.trim() ? conversationText(store.chat(workspaces.active, e.id)) : '' }));
-    return { active: convs.active, name: convs.list.find((e) => e.id === convs.active)?.name ?? '', list: searchConversations(items, q) };
-  };
-  /** Change which conversation is open, then load it; never while Claude is answering. @param {(ix: typeof convs) => typeof convs} change */
-  const switchConversation = (change) => {
-    if (conversation.busy) throw new Error('Wait for the answer to the last message, or press Stop.');
-    convs = change(convs);
-    store.saveConversations(workspaces.active, convs);
-    conversation.reload();
-    return conversationList('');
-  };
+  const { conversation } = chats;
   handle('chat:info', () => conversation.info());
   handle('chat:attach', (kind) => conversation.attach(kind));
   handle('chat:send', (text, ids) => conversation.send(text, ids));
   handle('chat:stop', () => conversation.stop());
-  handle('chat:list', (query) => conversationList(query));
-  handle('chat:new', () => switchConversation((ix) => ({ ...ix, active: null })));
-  handle('chat:open', (id) => switchConversation((ix) => {
-    if (!ix.list.some((e) => e.id === id)) throw new Error('No such conversation.');
-    return { ...ix, active: /** @type {string} */ (id) };
-  }));
-  handle('chat:rename', (id, name) => {
-    convs = renameConversation(convs, id, name, isConversationId(id) ? titleFrom(store.chat(workspaces.active, String(id))) : '');
-    store.saveConversations(workspaces.active, convs);
-    return conversationList('');
-  });
-  handle('chat:delete', (id) => {
-    const out = switchConversation((ix) => removeConversation(ix, id));
-    store.deleteChat(workspaces.active, String(id));
-    return out;
-  });
+  handle('chat:list', (query) => chats.list(query));
+  handle('chat:new', () => chats.create());
+  handle('chat:open', (id) => chats.open(id));
+  handle('chat:rename', (id, name) => chats.rename(id, name));
+  handle('chat:delete', (id) => chats.remove(id));
 
   // Cronsole: its task list through its own MCP server, its UI in a pinned tab.
   handle('cronsole:info', () => cron.info());
