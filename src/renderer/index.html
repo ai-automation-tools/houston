@@ -282,7 +282,28 @@
     <div id="connections-list"></div>
   </dialog>
   <!-- New agent (HOU-UX-001): an identity, a write grant on one folder, its backend's hosts; nothing is made before Create. -->
-  <dialog id="new-agent" closedby="any" aria-labelledby="new-agent-title">
+  <dialog id="new-profile" class="na-dialog" closedby="any" aria-labelledby="new-profile-title">
+    <form id="new-profile-form" method="dialog">
+      <div class="conn-head">
+        <h2 id="new-profile-title">New profile</h2>
+        <button type="button" data-docs="profiles" title="Profiles, in the docs" aria-label="Profiles, in the docs">?</button>
+        <button type="button" id="new-profile-close" aria-label="Close">×</button>
+      </div>
+      <div class="na-body">
+        <label for="new-profile-name">Name</label>
+        <input id="new-profile-name" name="name" type="text" maxlength="80" autocomplete="off" spellcheck="false" required>
+        <label class="np-check"><input id="new-profile-quarantine" name="quarantine" type="checkbox"> Quarantine: for trying a repo or tool you don't trust yet</label>
+        <p id="new-profile-about" class="na-plan-head"></p>
+        <p id="new-profile-problem" class="panel-note bad" role="alert"></p>
+      </div>
+      <div class="na-foot">
+        <button type="button" id="new-profile-cancel">Cancel</button>
+        <button type="button" id="new-profile-create">Create</button>
+        <button type="submit" id="new-profile-switch" class="primary">Create and switch</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="new-agent" class="na-dialog" closedby="any" aria-labelledby="new-agent-title">
     <form id="new-agent-form" method="dialog">
       <div class="conn-head">
         <h2 id="new-agent-title">New agent</h2>

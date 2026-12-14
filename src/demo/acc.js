@@ -639,6 +639,7 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
     profile: {
       info: async () => ({ active: 'default', name: 'Default', list: [{ id: 'default', displayName: 'Default' }, { id: 'quarantine', displayName: 'Quarantine' }] }),
       switch: async () => { notify('Switching profiles restarts Houston in the other one; that needs the desktop app.'); return false; },
+      create: async () => { throw new Error('Making a profile needs the desktop app and its Core.'); },
     },
     workspace: {
       info: async () => DEMO_SPACE,

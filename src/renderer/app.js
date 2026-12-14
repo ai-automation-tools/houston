@@ -1,7 +1,7 @@
 // Shell UI entry point: wires the sidebar, the browser tab strip and address bar, and
 // the terminal panel, and keeps the main process told where the browser pane sits.
 
-import { Sidebar, rememberFavicon, toast } from './sidebar.js';
+import { Sidebar, rememberFavicon, say, toast } from './sidebar.js';
 import { startChat } from './chat.js';
 import { TerminalPanel } from './terminal.js';
 import { rovingTablist } from './tablist.js';
@@ -910,23 +910,71 @@ function renderSpaceMenu(prof) {
   add.title = 'Pick a folder to open as a workspace';
   add.addEventListener('click', () => { spaceMenu.hidePopover(); menuDo(() => sidebar.pickWorkspace()); });
   const parts = [head, ...list, add];
-  // Profiles (H5): only worth listing when there's another to switch to; switching restarts Houston.
+  // Profiles (H5): switching restarts Houston. Listed once there's another; New profile always (HOU-UX-001).
   const profs = prof ? profileRows(prof.list, prof.active) : [];
-  if (profs.length > 1) {
+  if (prof) {
     const ph = mk('div', 'sm-head');
     ph.append(mk('span', '', 'Profiles'));
-    parts.push(mk('div', 'sm-sep'), ph, ...profs.map((p) => menuRow({
+    const addProfile = mk('button', 'sm-add');
+    addProfile.append(mk('span', 'sm-plus', '＋'), mk('span', '', 'New profile…'));
+    addProfile.title = 'Make a profile: its own agents, grants, servers, secrets and sign-ins';
+    addProfile.addEventListener('click', () => { spaceMenu.hidePopover(); newProfile(); });
+    parts.push(mk('div', 'sm-sep'), ph, ...(profs.length > 1 ? profs.map((p) => menuRow({
       dot: p.active ? 'ok' : '', name: p.name,
       sub: [p.quarantine ? `🧪 ${QUARANTINE_NOTE}` : '', p.active ? 'this window' : 'restarts Houston'].filter(Boolean).join(' · '),
       right: p.active ? mk('span', 'sm-pill', 'current') : null,
       onPick: p.active ? null : () => api.profile.switch(p.id),
-    })));
+    })) : []), addProfile);
   }
   parts.push(mk('div', 'sm-foot', 'Ctrl+K lists workspaces too'));
   spaceMenu.replaceChildren(...parts);
 }
 
 let profCache = /** @type {Awaited<ReturnType<typeof api.profile.info>> | null} */ (null);
+
+/**
+ * The New profile dialog (HOU-UX-001): a name, and quarantine or not. The Core makes the id from the
+ * name; Create and switch restarts Houston in it, asking first if terminals would close.
+ */
+function newProfile() {
+  const dlg = /** @type {HTMLDialogElement} */ ($('new-profile'));
+  const name = /** @type {HTMLInputElement} */ ($('new-profile-name'));
+  const quarantine = /** @type {HTMLInputElement} */ ($('new-profile-quarantine'));
+  const about = $('new-profile-about');
+  const problem = $('new-profile-problem');
+  const buttons = [$('new-profile-create'), $('new-profile-switch')].map((b) => /** @type {HTMLButtonElement} */ (b));
+  const explain = () => {
+    about.textContent = quarantine.checked ? `${QUARANTINE_NOTE}. Its work folder is made for it.`
+      : 'Its own agents, grants, MCP servers, secrets, skills and browser sign-ins, apart from every other profile.';
+  };
+  name.value = '';
+  quarantine.checked = false;
+  problem.textContent = '';
+  explain();
+  quarantine.onchange = explain;
+  name.oninput = () => { problem.textContent = ''; };
+  /** @param {boolean} go switch to it too */
+  const make = async (go) => {
+    buttons.forEach((b) => { b.disabled = true; });
+    try {
+      const made = await api.profile.create({ name: name.value, quarantine: quarantine.checked });
+      profCache = null;
+      dlg.close();
+      say(`Made the profile ${made.displayName}.`);
+      if (go) await api.profile.switch(made.id);
+      else toast(`Made the profile ${made.displayName}. Switch to it from the 🧭 menu.`);
+    } catch (err) {
+      problem.textContent = errText(err);
+    } finally {
+      buttons.forEach((b) => { b.disabled = false; });
+    }
+  };
+  $('new-profile-create').onclick = () => { if (name.reportValidity()) make(false); };
+  $('new-profile-form').onsubmit = (/** @type {SubmitEvent} */ e) => { e.preventDefault(); make(true); };
+  $('new-profile-close').onclick = $('new-profile-cancel').onclick = () => dlg.close();
+  dlg.showModal();
+  name.focus();
+}
 spaceMenu.addEventListener('beforetoggle', (/** @type {any} */ e) => {
   if (e.newState !== 'open') return;
   renderSpaceMenu(profCache);
@@ -1150,6 +1198,7 @@ const home = createHome({
   reviewApprovals: () => { if (mainEl.classList.contains('no-terminal')) setTerminalOpen(true); $('approval-deny').focus(); },
   toast,
   addWorkspace: () => sidebar.pickWorkspace(),
+  newAgent: () => sidebar.newAgent(),
   workspaces: () => space,
   sections: layout.homeSections,
   links: info.quickLinks,

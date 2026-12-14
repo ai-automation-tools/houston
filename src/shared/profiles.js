@@ -57,3 +57,22 @@ export function switchWarning({ name, terminals, devServers }) {
     detail: `Houston restarts in that profile, and ${closing.join(' and ')} open now will close. Agent sessions keep running in their own profile.`,
   };
 }
+
+/**
+ * A new profile from what the window's New profile dialog says (HOU-UX-001): an id made from the
+ * name, kept apart from the ones taken, and the quarantine preset when asked for. The Core checks it again.
+ * @param {{ name?: unknown, quarantine?: unknown }} input
+ * @param {string[]} taken the ids profile.list gave
+ * @returns {{ id: string, displayName: string, preset: 'quarantine' | null }}
+ * @throws {Error} a name the dialog shows next to the field
+ */
+export function newProfileSpec({ name, quarantine } = {}, taken = []) {
+  const displayName = typeof name === 'string' ? name.trim() : '';
+  if (!displayName) throw new Error('Give the profile a name.');
+  if (displayName.length > 80) throw new Error('A profile name is at most 80 characters.');
+  const base = displayName.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 36).replace(/[-_]+$/, '') || 'profile';
+  let id = base;
+  for (let n = 2; taken.includes(id); n++) id = `${base}-${n}`;
+  return { id: profileId(id), displayName, preset: quarantine === true ? 'quarantine' : null };
+}

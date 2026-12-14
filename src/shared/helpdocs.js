@@ -35,6 +35,7 @@ export const DOC_TOPICS = /** @type {const} */ ({
   dev: ['dev-servers.html', 'Dev servers'],
   agents: ['agents.html', 'Agents'],
   'first-agent': ['first-agent.html', 'Your first contained agent'],
+  profiles: ['profiles.html#make-a-profile', 'Profiles'],
   logs: ['logs.html', 'Logs'],
   integrations: ['integrations.html', 'Integrations'],
   security: ['security-model.html', 'Security model'],

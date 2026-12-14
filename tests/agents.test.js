@@ -15,11 +15,14 @@ test('toolchainPath keeps absolute program folders outside the users and Windows
   assert.deepEqual(toolchainPath('C:\\UsersTools', { home: 'C:\\Users\\op', systemRoot: 'C:\\Windows' }), ['C:\\UsersTools']);
 });
 
-test('agentRows: no operator or retired identities, active first, and why a row cannot start', () => {
+test('agentRows: agents and service accounts only, not the operator, an MCP server, a sub-agent or a retired one, active first, and why a row cannot start', () => {
   const id = (over) => ({ id: 'local:x', kind: 'ai-agent', displayName: 'X', backend: null, status: 'active', containment: 'container', ...over });
   const rows = agentRows([
     id({ id: 'local:operator', kind: 'operator', displayName: 'Operator', containment: 'unconfined' }),
     id({ id: 'local:old', displayName: 'Old', status: 'retired' }),
+    id({ id: 'local:mcp-houston', kind: 'mcp-server', displayName: 'MCP server houston', containment: 'unconfined' }),
+    id({ id: 'local:sub', kind: 'sub-agent', displayName: 'A sub-agent' }),
+    id({ id: 'local:svc', kind: 'service-account', displayName: 'Svc' }),
     id({ id: 'local:draft', displayName: 'A draft', status: 'draft', backend: 'codex' }),
     id({ id: 'local:claude', displayName: 'Claude', backend: 'claude-code' }),
     id({ id: 'local:codex', displayName: 'Codex box', backend: 'codex' }),
@@ -35,6 +38,7 @@ test('agentRows: no operator or retired identities, active first, and why a row 
     ['local:codex', false, 'Codex is not installed'],
     ['local:odd', false, 'unknown backend gemini'],
     ['local:shell', true, ''],
+    ['local:svc', true, ''],
     ['local:wide', true, ''],
     ['local:draft', false, 'draft: activate it to start a session'],
   ]);
@@ -42,8 +46,8 @@ test('agentRows: no operator or retired identities, active first, and why a row 
   assert.equal(rows[0].what, 'Claude Code');
   assert.equal(rows[0].signIn, 'Run /login');
   assert.equal(rows[3].what, 'contained shell');
-  assert.deepEqual([rows[4].what, rows[4].broad, rows[3].broad], ['⚠ broad access, unconfined · shell', true, false], 'a broad-access identity starts, and says so');
-  assert.deepEqual(rows.map((r) => r.label), ['Claude Code', 'Codex', 'gemini', 'contained shell', 'shell', 'Codex']);
+  assert.deepEqual([rows[5].what, rows[5].broad, rows[3].broad], ['⚠ broad access, unconfined · shell', true, false], 'a broad-access identity starts, and says so');
+  assert.deepEqual(rows.map((r) => r.label), ['Claude Code', 'Codex', 'gemini', 'contained shell', 'contained shell', 'shell', 'Codex']);
 });
 
 test('the shell an identity with no backend runs is fixed', () => {

@@ -149,6 +149,7 @@ contextBridge.exposeInMainWorld('acc', {
   profile: {
     info: invoke('profile:info'),
     switch: invoke('profile:switch'),
+    create: invoke('profile:create'),
   },
   workspace: {
     info: invoke('workspace:info'),
