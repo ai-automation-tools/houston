@@ -12,10 +12,12 @@ export const SHELL_COMMAND = 'cmd.exe /d /q /k';
 
 /**
  * @typedef {{ id: string, kind: string, displayName: string, backend: string | null, status: string, containment: string, reviewBy?: string | null }} Identity
- * @typedef {{ id: string, identity: string, workspace: string, startedAt: string }} Session
+ * @typedef {{ id: string, identity: string, workspace: string, startedAt: string, parent?: string | null, endsAt?: string }} Session
+ * @typedef {Session & { depth: number }} SubSession a sub-agent's session, depth 1 under the row's own
+ * @typedef {Session & { children: SubSession[] }} RowSession
  * @typedef {{ name: string, displayName: string, installed: boolean, signIn: string }} Backend
  * label: what it runs, without the broad-access warning, which the row shows as its own badge (HOU-UX-005)
- * @typedef {{ id: string, name: string, status: string, what: string, label: string, canStart: boolean, why: string, signIn: string, sessions: Session[], review: string, overdue: boolean, broad: boolean }} AgentRow
+ * @typedef {{ id: string, name: string, status: string, what: string, label: string, canStart: boolean, why: string, signIn: string, sessions: RowSession[], review: string, overdue: boolean, broad: boolean }} AgentRow
  */
 
 /**
@@ -44,6 +46,22 @@ export function lifecycleText(r) {
     retireAsk: n ? `Retire ${r.name}? Final: ends ${runningSessions(n)} and the id is never reused.`
       : `Retire ${r.name}? Final: it can never start again and its id is never reused.`,
   };
+}
+
+/** How many sessions run across these rows, sub-agents' included. @param {AgentRow[]} rows */
+export const runningCount = (rows) => rows.reduce((n, r) => n + r.sessions.reduce((m, s) => m + 1 + s.children.length, 0), 0);
+
+/** Deeper than the runner lets sub-agents nest, so a loop in the data can't hang the tab. */
+const MAX_NEST = 8;
+
+/**
+ * Every session started under one, depth first, each with how deep it sits (1: started by it).
+ * @param {Session[]} sessions @param {string} id @param {number} [depth]
+ * @returns {SubSession[]}
+ */
+function descendants(sessions, id, depth = 1) {
+  if (depth > MAX_NEST) return [];
+  return sessions.filter((s) => s.parent === id).flatMap((c) => [{ ...c, depth }, ...descendants(sessions, c.id, depth + 1)]);
 }
 
 /** The kinds a person starts from the Agents tab; an MCP server's or a sub-agent's identity isn't one (HOU-SEC-022, the display part). */
@@ -77,7 +95,8 @@ export function agentRows(identities, sessions, backends, now = Date.now()) {
         label: b ? b.displayName : i.backend ?? (i.containment === 'unconfined' ? 'shell' : 'contained shell'),
         broad: i.containment === 'unconfined',
         canStart: !why, why, signIn: b?.signIn ?? '',
-        sessions: sessions.filter((s) => s.identity === i.id),
+        // Its sub-agents' sessions sit under the session that started them (HOU-AIMCP-011).
+        sessions: sessions.filter((s) => s.identity === i.id).map((s) => ({ ...s, children: descendants(sessions, s.id) })),
         review: reviewState(i, now).text, overdue: reviewState(i, now).state === 'overdue',
       };
     })

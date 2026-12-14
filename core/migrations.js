@@ -263,4 +263,10 @@ export const MIGRATIONS = [
     paired_at  TEXT NOT NULL
   ) STRICT;
   `,
+
+  // v17 (audit 2026-12-09, HOU-AIMCP-012): what a server declared in its initialize answer, as the
+  // capability names (tools, resources, prompts, …), so Integrations can say what Houston doesn't pass on.
+  `
+  ALTER TABLE mcp_servers ADD COLUMN capabilities TEXT CHECK (capabilities IS NULL OR json_valid(capabilities));
+  `,
 ];

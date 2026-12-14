@@ -6,7 +6,7 @@
 import { ago, greeting, needsYou, runTime } from './shared/home.js';
 import { recentIcon } from './shared/recent.js';
 import { transcriptUrl } from './shared/logs.js';
-import { startTitle } from './shared/agents.js';
+import { runningCount, startTitle } from './shared/agents.js';
 
 /** @type {Record<string, string>} */
 /** Headlines come from the web: fetched again at most this often, or on Refresh. */
@@ -156,7 +156,7 @@ export function createHome(o) {
       /** @param {Promise<{ terminal: number }>} p */
       const show = (p) => p.then((r) => o.focusTerminal(r.terminal), fail);
       const rows = /** @type {import('./shared/agents.js').AgentRow[]} */ (a.rows);
-      const running = rows.reduce((n, r) => n + r.sessions.length, 0);
+      const running = runningCount(rows);
       // Sessions start in the workspace's folder: the default workspace has none.
       c.count(running ? `${running} running` : a.folder ? '' : 'open a workspace to start one');
       // No agents yet: the dialog that makes one, not a ctl command (HOU-UX-001).

@@ -257,8 +257,13 @@ export function createRunner({
     }
     const homeIdentity = up ? up.homeIdentity : identity;
 
-    const who = /** @type {any} */ (db.prepare('SELECT status, containment, expires_at, backend, profile_id FROM identities WHERE id = ?').get(identity));
+    const who = /** @type {any} */ (db.prepare('SELECT kind, status, containment, expires_at, backend, profile_id FROM identities WHERE id = ?').get(identity));
     if (!who) throw refuse('unknown identity');
+    // Only an agent or a service account runs as a session of its own (HOU-AIMCP-011): an MCP server's identity is
+    // that server's, run by the gateway, the operator is the person, and a sub-agent starts only under its parent.
+    if (who.kind === 'mcp-server') throw refuse('an MCP server\'s identity runs only as that server, through the gateway');
+    if (who.kind === 'operator') throw refuse('the operator is you; start an agent identity instead');
+    if (who.kind === 'sub-agent' && parentSession === undefined) throw refuse('a sub-agent starts only under its parent session (harness.delegate)');
     if (who.status !== 'active') throw refuse(`the identity is ${who.status}`);
     if (who.expires_at != null && !(Date.parse(who.expires_at) > now().getTime())) throw refuse('the identity has expired');
     if (who.containment === 'restricted-token') throw refuse('the restricted-token rung is not built yet (H7)');
@@ -547,7 +552,7 @@ export function createRunner({
     limits,
     /** @param {string} id */
     get: (id) => live.get(id),
-    list: () => [...live.values()].map(({ id, identity, workspace, startedAt, standingGrant, parent }) => ({ id, identity, workspace, startedAt, standingGrant, parent, containment: containmentOf(identity) })),
+    list: () => [...live.values()].map(({ id, identity, workspace, startedAt, standingGrant, parent, endsAt }) => ({ id, identity, workspace, startedAt, standingGrant, parent, endsAt: new Date(endsAt).toISOString(), containment: containmentOf(identity) })),
     /**
      * Stop every session. One whose terminal hasn't ended within stopDeadlineMs has its container's
      * broker ended by name, so a hung wait() can't hold Stop All (HOU-SEC-005).

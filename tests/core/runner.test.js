@@ -269,6 +269,15 @@ test('start refuses, and writes a session.start deny, for each thing that would 
     assert.ok(!fs.existsSync(path.join(s.root, 'sessions')) || fs.readdirSync(path.join(s.root, 'sessions')).length === 0, 'temp left behind');
   }
   await assert.rejects(setup(t).runner.start({ identity: '', workspace: 'D:\\w', command: 'x' }), /identity is an id/);
+  // Only an agent or a service account starts a session of its own (HOU-AIMCP-011).
+  const k = setup(t);
+  k.db.prepare("INSERT INTO identities (id, kind, display_name, owner, containment, created_at, status) VALUES ('local:mcp/x', 'mcp-server', 'X', 'local:me', 'container', 'x', 'active')").run();
+  k.db.prepare("INSERT INTO identities (id, kind, display_name, owner, parent, containment, created_at, status) VALUES ('local:dev/sub-9', 'sub-agent', 'Sub', 'local:dev', 'local:dev', 'container', 'x', 'active')").run();
+  for (const [id, want] of [['local:mcp/x', /MCP server's identity runs only as that server/], ['local:me', /the operator is you/], ['local:dev/sub-9', /sub-agent starts only under its parent/]]) {
+    await assert.rejects(k.runner.start({ identity: id, workspace: k.ws, command: 'cmd.exe' }), (e) => e instanceof RunnerError && want.test(e.message), String(want));
+  }
+  assert.deepEqual(k.events().map((e) => e.decision.result), ['deny', 'deny', 'deny']);
+  assert.equal(k.sdk.calls.length, 0);
 });
 
 test('command grants: an identity with none starts any command; with an allow, a matching command starts', { skip: !WIN && 'the Core is Windows only' }, async (t) => {

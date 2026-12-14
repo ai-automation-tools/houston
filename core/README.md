@@ -6,7 +6,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/milestone-Harness_H7-8B5CF6?style=for-the-badge" alt="Milestone: Harness H7">
-  <img src="https://img.shields.io/badge/schema-v16-2ea44f?style=for-the-badge" alt="Schema v16">
+  <img src="https://img.shields.io/badge/schema-v17-2ea44f?style=for-the-badge" alt="Schema v17">
   <a href="../README.md"><img src="https://img.shields.io/badge/↩-repository_root-6B7280?style=for-the-badge" alt="Repository root"></a>
 </p>
 
@@ -89,7 +89,7 @@ There is no lock file. The Core opens `core.db` with `PRAGMA locking_mode = EXCL
 
 The cost: nothing else can open `core.db` while the Core runs, the `sqlite3` command line included. That is the intent. Other programs ask the Core; they don't read its database.
 
-## 🧱 Schema v16
+## 🧱 Schema v17
 
 | Table | Holds |
 |:---|:---|
@@ -103,7 +103,7 @@ The cost: nothing else can open `core.db` while the Core runs, the `sqlite3` com
 | `window_pairing` | The paired window (v16): its key's SHA-256 and when it paired; one row or none ([Who can call it](#-control-api)) |
 | `skills` | Skills installed in a profile (v10): profile, name, where it came from, its content hash at install, its file count and size, and when and by whom ([Skills](#-skills)). |
 | `profiles` | Each profile (v9): an id, a display name and when it was made; since v13, its preset (`quarantine` or none). `default` always exists, and every row from before v9 is in it. |
-| `mcp_servers` | The gateway's registrations (v4): name, the `mcp-server` identity it runs as, its command (an http server's URL), env (text or `secret:<name>`), program folders, state, the tool list as last read, its hash, and the hash the operator pinned. Since v5, its `transport`: `container`, `host` or `http`. |
+| `mcp_servers` | The gateway's registrations (v4): name, the `mcp-server` identity it runs as, its command (an http server's URL), env (text or `secret:<name>`), program folders, state, the tool list as last read, its hash, and the hash the operator pinned. Since v5, its `transport`: `container`, `host` or `http`. Since v17, the capability names its `initialize` answer declared, so `mcp.get` and Integrations say when it offers resources or prompts, which the gateway doesn't serve. |
 
 The enums are `CHECK` constraints, so a bad row is refused by the database whatever code wrote it. Audit events are not in the database: they go to JSON-lines files, described below.
 
@@ -296,7 +296,7 @@ await session.stop();              // closes the container; session.done settles
 
 What `start` does, in order. Each refusal writes a `session.start` deny event and leaves nothing behind:
 
-1. **The identity** must exist, be `active`, not have expired, and run on the `container` rung. `restricted-token` and `unconfined` identities are refused until H7.
+1. **The identity** must exist, be `active`, not have expired, and run on the `container` rung. It must be an `ai-agent` or `service-account`, or a `sub-agent` started under its parent session (`harness.delegate`): an `mcp-server` identity runs only as its server, and the operator never as a session. `restricted-token` and `unconfined` identities are refused until H7.
 2. **The workspace** is resolved through junctions, and the identity needs an `allow` grant to write it.
 3. **Its grants are compiled** (`compileGrants`) to what a container can enforce: an `allow` `write` grant becomes a read-write folder (a container can't separate write from read), `read` a read-only one, a `deny` a denied folder. Only `dir/**` or an exact path compiles; any other wildcard skips an allow and **refuses the launch** for a deny, since the container would not enforce it. `ask` grants are skipped, because nobody can answer inside a container. `list` grants are skipped too. Tool, command, secret and session grants are left for the gateway.
 4. **Network.** If the identity holds any `net:` allow grant, an egress proxy starts for this session and decides on a copy of the grants taken at start, **and** on the grant table now, the stricter winning (`decideLive` in policy.js, HOU-SEC-018): a grant removed or a deny added while the session runs applies to its next connection, and one added waits for the next session. The gateway's tool, memory and sub-agent checks work the same way. A decision the table now made carries `live_policy_version` beside the session's `policy_version` in its event. File access can't change: a container's folders are fixed when it starts. Otherwise the container has no network.

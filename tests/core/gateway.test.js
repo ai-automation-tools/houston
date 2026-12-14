@@ -166,7 +166,8 @@ test('add registers a server, discovered, with its own active identity; bad spec
 test('install runs the server as its own identity and reads its tools; a secret goes in only with a use grant', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
   const { gateway, vault, registry, sdk, events } = await setup(t);
   vault.set('github-token', TOKEN_VALUE);
-  gateway.add({ name: 'stub', command: `"${process.execPath}" "${STUB}"`, env: { GITHUB_TOKEN: 'secret:github-token' }, pathDirs: [path.dirname(process.execPath)] });
+  gateway.add({ name: 'stub', command: `"${process.execPath}" "${STUB}"`, env: { GITHUB_TOKEN: 'secret:github-token', STUB_CAPS: 'resources,prompts,logging' }, pathDirs: [path.dirname(process.execPath)] });
+  assert.equal(gateway.get('stub').unserved, null, 'nothing known before an install');
   await assert.rejects(gateway.install('stub'), (e) => e instanceof GatewayError && /no use grant on secret:github-token/.test(e.message));
   assert.equal(sdk.requests.length, 0, 'not started without its secret');
   // HOU-AIMCP-008: the failed start is on its row, with the reason.
@@ -177,6 +178,8 @@ test('install runs the server as its own identity and reads its tools; a secret 
   const s = await gateway.install('stub');
   assert.equal(s.state, 'installed');
   assert.deepEqual(s.tools.map((x) => x.name), ['echo', 'env', 'big']);
+  // HOU-AIMCP-012: what it declared beyond tools that the gateway doesn't serve; logging isn't a thing a session misses.
+  assert.deepEqual(s.unserved, ['resources', 'prompts']);
   assert.equal(gateway.get('stub').lastStart?.ok, true);
   assert.match(s.toolsHash, /^[0-9a-f]{64}$/);
   const req = sdk.requests[0];

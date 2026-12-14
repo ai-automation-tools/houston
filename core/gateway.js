@@ -119,6 +119,8 @@ export const SERVER_NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 export const STATES = ['discovered', 'installed', 'pinned', 'needs_review', 'disabled'];
 /** container: its own container (the default); host: started unconfined on the host; http: already listening on loopback. */
 export const TRANSPORTS = ['container', 'host', 'http'];
+/** What a server can declare that the gateway doesn't pass on to sessions: it serves tools only (HOU-AIMCP-012). */
+export const UNSERVED = ['resources', 'prompts'];
 /** An env or header value that names a vault secret: the whole value, or after "Bearer ". */
 const SECRET_REF = /^(Bearer )?secret:([a-z0-9][a-z0-9_-]{0,62})$/;
 /**
@@ -253,6 +255,8 @@ export function createGateway({
     // What to read before pinning (HOU-AIMCP-002): hidden characters, instruction-like text, long descriptions.
     flags: r.tools ? toolFlags(JSON.parse(r.tools)) : [],
     toolsHash: r.tools_hash, pinnedHash: r.pinned_hash, addedAt: r.added_at, updatedAt: r.updated_at,
+    // What it declared that the gateway doesn't pass on (HOU-AIMCP-012); null before its first install.
+    unserved: r.capabilities ? JSON.parse(r.capabilities).filter((/** @type {string} */ c) => UNSERVED.includes(c)) : null,
   });
   /** @param {string} name @param {string} state @param {object} [cols] */
   const setState = (name, state, cols = {}) => {
@@ -329,7 +333,9 @@ export function createGateway({
     }
 
     try {
-      await initialize(conn.client, version, startTimeoutMs);
+      const init = await initialize(conn.client, version, startTimeoutMs);
+      // Its declared capabilities by name only (HOU-AIMCP-012): what it says it offers, never its values.
+      const capabilities = isObject(init.capabilities) ? Object.keys(init.capabilities).filter((k) => /^[a-z][A-Za-z]{0,31}$/.test(k)).slice(0, 16) : [];
       const tools = await listTools(conn.client);
       const hash = toolsHash(tools);
       const big = toolListProblem(tools);
@@ -341,7 +347,7 @@ export function createGateway({
       const flagged = toolFlags(tools).length;
       event('mcp.list_tools', 'tool.list', reg.identity_id, sessionId, { type: 'McpServer', id: reg.name },
         { result: 'allow', policy_version: pv, reasons: [`${tools.length} tools${flagged ? `, ${flagged} flagged` : ''}`] }, { server: reg.name, tools_hash: hash, seat });
-      return { client: conn.client, tools, hash, close: conn.close };
+      return { client: conn.client, tools, hash, capabilities, close: conn.close };
     } catch (e) {
       await conn.close();
       const why = /** @type {Error} */ (e).message;
@@ -909,7 +915,7 @@ export function createGateway({
       await inst.close();
       const changed = reg.pinned_hash !== null && inst.hash !== reg.pinned_hash;
       const state = reg.state === 'disabled' ? 'disabled' : reg.state === 'pinned' || reg.state === 'needs_review' ? (changed ? 'needs_review' : 'pinned') : 'installed';
-      setState(reg.name, state, { tools: JSON.stringify(inst.tools), tools_hash: inst.hash });
+      setState(reg.name, state, { tools: JSON.stringify(inst.tools), tools_hash: inst.hash, capabilities: JSON.stringify(inst.capabilities) });
       return shape(row(reg.name));
     },
 

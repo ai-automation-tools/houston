@@ -2,6 +2,7 @@
 //   echo { text }      -> the text back
 //   env { name }       -> the value of an environment variable (to show what was injected)
 //   big { bytes }      -> that many x's
+// STUB_CAPS, comma-separated, adds capabilities to its initialize answer beside tools (HOU-AIMCP-012).
 // STUB_ECHO_DESC changes echo's description, so its tool list hashes differently (AT-08).
 // STUB_CALLS, when set, is a file each tools/call appends a line to, so a test can see the server was never called.
 import fs from 'node:fs';
@@ -33,7 +34,7 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
   let m;
   try { m = JSON.parse(line); } catch { continue; }
   if (m.id === undefined) continue;
-  if (m.method === 'initialize') send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'stub', version: '1' } } });
+  if (m.method === 'initialize') send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {}, ...Object.fromEntries((process.env.STUB_CAPS ?? '').split(',').filter(Boolean).map((c) => [c, {}])) }, serverInfo: { name: 'stub', version: '1' } } });
   else if (m.method === 'tools/list') send({ jsonrpc: '2.0', id: m.id, result: { tools } });
   else if (m.method === 'tools/call') {
     if (process.env.STUB_CALLS) fs.appendFileSync(process.env.STUB_CALLS, `${m.params.name}\n`);

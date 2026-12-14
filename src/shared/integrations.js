@@ -56,7 +56,7 @@ const NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/;
  * @typedef {{ added: string[], removed: string[], changed: { name: string, fields: string[], was?: string, is?: string }[], newHints: string[] }} Diff
  * @typedef {{ name: string, identity: string, transport: 'container' | 'host' | 'http', command: string | null, url?: string,
  *   env: Record<string, string>, pathDirs: string[], state: string, tools: Tool[] | null, toolsHash: string | null, pinnedHash: string | null, diff?: Diff,
- *   flags?: { name: string, flags: string[] }[],
+ *   flags?: { name: string, flags: string[] }[], unserved?: string[] | null,
  *   lastStart?: { at: string, ok: boolean, ms: number, error?: string }, lastCall?: { at: string, status: string } }} Server
  * @typedef {'install' | 'pin' | 'disable' | 'remove'} Act
  * @typedef {{ act: Act, label: string, title: string }} Action
@@ -126,8 +126,10 @@ export function serverRows(servers) {
       // Before a pin, what the gateway flagged in the tools (HOU-AIMCP-002): hidden characters, instruction-like text.
       const flagged = ['installed', 'needs_review'].includes(s.state) && s.flags?.length
         ? ` · ⚠ read before pinning: ${s.flags.map((f) => `${f.name} (${f.flags.join(', ')})`).join('; ')}` : '';
+      // What it offers beyond tools that sessions won't see through Houston (HOU-AIMCP-012).
+      const unserved = s.unserved?.length ? ` · it also offers ${s.unserved.join(' and ')}, which Houston doesn't serve: sessions get its tools only` : '';
       return {
-        name: s.name, state: s.state, tone: s.lastStart?.ok === false && by.tone === 'ready' ? 'exited' : by.tone, icon: by.icon, sub: by.sub + flagged + healthText(s), actions: by.actions,
+        name: s.name, state: s.state, tone: s.lastStart?.ok === false && by.tone === 'ready' ? 'exited' : by.tone, icon: by.icon, sub: by.sub + flagged + unserved + healthText(s), actions: by.actions,
         where: http ? 'http · unconfined' : s.transport === 'host' ? 'host · unconfined' : 'contained',
         runs: http ? s.url ?? '' : s.command ?? '',
         env: Object.entries(s.env ?? {}).map(([k, v]) => `${k} = ${v}`),
