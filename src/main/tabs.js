@@ -177,7 +177,8 @@ export class Tabs {
     for (const t of this.tabs.values()) t.view.setVisible(t.id === id);
     this.activeId = id;
     tab.view.setBounds(this.bounds);
-    this.extensions?.selectTab(tab.view.webContents);
+    // A cookieless tab was never added to the extensions (create), which throw on one they don't know.
+    if (!tab.cookieless) this.extensions?.selectTab(tab.view.webContents);
     this.send('tab:activated', id);
   }
 
