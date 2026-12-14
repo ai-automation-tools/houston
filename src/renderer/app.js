@@ -14,7 +14,7 @@ import { cycleTab, pickTab, tabMenu } from './shared/session.js';
 import { isCronsoleUrl } from './shared/cronsole.js';
 import { findUrl, places } from './shared/bookmarks.js';
 import { createBookmarkManager, createMarks, errText as markError } from './bookmarks.js';
-import { ANNOUNCE_AT, argsTag, askNote, describeAsk, secondsLeft, sessionLabel } from './shared/approvals.js';
+import { ANNOUNCE_AT, CONTROL_SESSION, argsTag, askNote, describeAsk, secondsLeft, sessionLabel } from './shared/approvals.js';
 import { stopAllText } from './shared/stopall.js';
 import { createPrefs } from './prefs.js';
 import { createHome } from './home.js';
@@ -240,11 +240,13 @@ function showApproval() {
   if (!card) { shownApproval = ''; returnFocus(); return; }
   if (mainEl.classList.contains('no-terminal')) setTerminalOpen(true);
   // A broad-access identity is marked wherever it appears (H5): nothing contains it.
-  $('approval-who').textContent = card.containment === 'unconfined' ? `${card.identity} ⚠ broad access, unconfined` : card.identity;
+  const control = card.session_id === CONTROL_SESSION;
+  $('approval-who').textContent = control ? 'A program running as you' : card.containment === 'unconfined' ? `${card.identity} ⚠ broad access, unconfined` : card.identity;
   $('approval-what').textContent = describeAsk(card);
   $('approval-args').textContent = argsTag(card.resource);
-  $('approval-where').textContent = `in ${card.workspace}${approvalCards.length > 1 ? ` · 1 of ${approvalCards.length}` : ''}`;
+  $('approval-where').textContent = `${control ? 'through' : 'in'} ${card.workspace}${approvalCards.length > 1 ? ` · 1 of ${approvalCards.length}` : ''}`;
   $('approval-session').textContent = sessionLabel(card);
+  $('approval-session').hidden = control;
   $('approval-note').textContent = askNote(card);
   tickApproval();
   // Deny takes focus, so an Enter meant for a terminal can't allow anything; unless the

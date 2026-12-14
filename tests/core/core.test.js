@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { CoreLockedError, migrate, openDb } from '../../core/db.js';
 import { MIGRATIONS } from '../../core/migrations.js';
 import { callControl } from '../../core/control.js';
-import { coreRoots, dataDir, sessionTemp, start } from '../../core/main.js';
+import { coreRoots, dataDir, dbPairing, sessionTemp, start } from '../../core/main.js';
+import { windowKeyLoader } from '../../src/main/window-key.js';
 
 const MAIN = fileURLToPath(new URL('../../core/main.js', import.meta.url));
 const NOW = '2026-01-01T00:00:00Z';
@@ -34,7 +35,7 @@ const tables = (db) => db.prepare("SELECT name FROM sqlite_schema WHERE type = '
 test('migrate builds schema v1 on an empty database and does nothing the second time', () => {
   const db = openDb(':memory:');
   assert.deepEqual(migrate(db), { from: 0, to: MIGRATIONS.length });
-  assert.deepEqual(tables(db), ['audit_anchor', 'grants', 'identities', 'mcp_servers', 'memories', 'profiles', 'secrets', 'sessions', 'skills', 'standing_grants']);
+  assert.deepEqual(tables(db), ['audit_anchor', 'grants', 'identities', 'mcp_servers', 'memories', 'profiles', 'secrets', 'sessions', 'skills', 'standing_grants', 'window_pairing']);
   assert.equal(version(db), MIGRATIONS.length);
   assert.deepEqual(migrate(db), { from: MIGRATIONS.length, to: MIGRATIONS.length });
 });
@@ -230,4 +231,45 @@ test('coreRoots: the folders the Core restricts at start, its ProgramData parent
   const set = coreRoots(data, { HOUSTON_SESSION_TEMP: mine, ProgramData: 'P' });
   assert.equal(set[0], mine, 'not the parent of a folder you chose');
   assert.equal(set[1], path.join(path.dirname(mine), 'quarantine'));
+});
+
+test('the window pairing outlives a restart in the database, and clear forgets it (HOU-SEC-004)', () => {
+  const db = openDb(':memory:');
+  migrate(db);
+  const p = dbPairing(db);
+  assert.equal(p.hash(), null);
+  p.save('a'.repeat(64));
+  assert.equal(dbPairing(db).hash(), 'a'.repeat(64));
+  p.save('b'.repeat(64));
+  assert.equal(p.hash(), 'b'.repeat(64), 'one pairing, replaced');
+  assert.equal(p.clear(), true);
+  assert.equal(p.hash(), null);
+  assert.equal(p.clear(), false);
+  assert.throws(() => p.save('short'), /CHECK constraint/);
+});
+
+test("the window's key: made once, read back sealed, resealed when asked, and never replaced when it won't open", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'houston-key-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'core-window.key');
+  let reseal = false;
+  const storage = {
+    isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: async (/** @type {string} */ x) => Buffer.from(`sealed:${x}`),
+    decryptStringAsync: async (/** @type {Buffer} */ b) => {
+      const t2 = b.toString();
+      if (!t2.startsWith('sealed:')) throw new Error('will not open');
+      return { result: t2.slice(7), shouldReEncrypt: reseal };
+    },
+  };
+  const k = await windowKeyLoader({ file, storage })();
+  assert.equal(k.length, 43);
+  assert.equal(fs.readFileSync(file, 'utf8'), `sealed:${k}`, 'kept sealed');
+  assert.equal(await windowKeyLoader({ file, storage })(), k, 'the same key next launch');
+  reseal = true;
+  assert.equal(await windowKeyLoader({ file, storage })(), k);
+  fs.writeFileSync(file, 'garbage');
+  await assert.rejects(windowKeyLoader({ file, storage })(), /will not open/);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'garbage', 'not replaced');
+  assert.equal(await windowKeyLoader({ file: path.join(dir, 'none'), storage: { ...storage, isAsyncEncryptionAvailable: async () => false } })(), undefined);
 });

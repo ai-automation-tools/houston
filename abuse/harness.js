@@ -53,7 +53,9 @@ export async function createHarness({ root, data }) {
   const env = { ...process.env, HOUSTON_CORE_DATA: data, HOUSTON_SESSION_TEMP: path.join(root, 'sessions') };
   /** @type {{ proc: import('node:child_process').ChildProcess, started: any, stderr: () => string } | null} */
   let core = null;
-  const call = (/** @type {string} */ method, /** @type {object} */ params = {}) => callControl(data, method, params, { timeoutMs: 60_000 });
+  // The harness is this Core's window: its key pairs the throwaway Core at the first call (HOU-SEC-004).
+  const windowKey = crypto.randomBytes(32).toString('base64url');
+  const call = (/** @type {string} */ method, /** @type {object} */ params = {}) => callControl(data, method, params, { timeoutMs: 60_000, windowKey });
 
   const h = {
     root, ws, data, home: os.homedir(), call,

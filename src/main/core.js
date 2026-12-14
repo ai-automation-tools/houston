@@ -4,14 +4,21 @@
 
 import { callControl, dataDir } from '../../core/client.js';
 
+/** The window's pairing key (window-key.js), set by main.js once the app is ready; none in a test. @type {() => Promise<string | undefined>} */
+let keyOf = async () => undefined;
+
 export const core = {
+  /** @param {() => Promise<string | undefined>} fn */
+  useWindowKey(fn) { keyOf = fn; },
+
   /**
    * @param {string} method a Control API method (core/control.js METHODS)
    * @param {object} [params]
    * @param {number} [timeoutMs]
    * @returns {Promise<any>} the result; rejects with the Core's error code, or ENOENT when it isn't running
    */
-  call: (method, params = {}, timeoutMs = 10_000) => callControl(dataDir(), method, params, { timeoutMs }),
+  // Every call carries the key, so the Core knows the window is open and lets it answer approvals (core/control.js).
+  call: async (method, params = {}, timeoutMs = 10_000) => callControl(dataDir(), method, params, { timeoutMs, windowKey: await keyOf() }),
 
   /**
    * For the Connections row: the Core's status, or why there isn't one. Null off Windows,

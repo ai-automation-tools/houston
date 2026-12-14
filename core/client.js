@@ -24,6 +24,22 @@ export function dataDir(env = process.env) {
   return path.join(os.homedir(), '.houston-core');
 }
 
+/**
+ * The Control API methods only the paired window may call (HOU-SEC-004, D-03): they answer
+ * approvals, loosen policy, put text in front of agents, run a server outside a container, or
+ * delete evidence. What only makes an inert draft (identity.create, mcp.add) or tightens (a stop,
+ * a pause, a removal of a server) stays open to every caller. Anyone else holding control.json's token (ctl, a host-run MCP server, a
+ * broad-access session) gets a card in the window instead, and the method runs only on its Run.
+ */
+export const ADMIN_METHODS = Object.freeze([
+  'approval.decide', 'grant.add', 'grant.remove', 'identity.activate', 'identity.allowStanding',
+  'standing.create', 'standing.update', 'standing.resume', 'mcp.update', 'mcp.install', 'mcp.pin',
+  'secret.set', 'secret.delete', 'skill.install', 'memory.add', 'memory.review', 'profile.restore', 'audit.prune', 'transcript.delete',
+]);
+
+/** How long a card in the window waits for Run: the Core's approval timeout (approvals.js), and a margin. */
+export const WINDOW_CONFIRM_MS = 150_000;
+
 /** How long attaching to a session waits for the Core's first answer. */
 export const ATTACH_TIMEOUT_MS = 10_000;
 
@@ -89,11 +105,12 @@ export function attachSession(dir, id, { onData, onEnd }, { timeoutMs = ATTACH_T
  * @param {string} dir the Core's data folder
  * @param {string} method
  * @param {object} [params]
- * @param {{ timeoutMs?: number }} [opts]
+ * @param {{ timeoutMs?: number, windowKey?: string }} [opts]
+ *   windowKey: the window's pairing key (src/main/core.js); without it an ADMIN_METHODS call waits for a card in the window
  * @returns {Promise<any>} the result
  * @throws {Error & { code?: string }} the Core's error, with its code; ENOENT when the Core isn't running
  */
-export function callControl(dir, method, params = {}, { timeoutMs = 30_000 } = {}) {
+export function callControl(dir, method, params = {}, { timeoutMs = 30_000, windowKey } = {}) {
   return new Promise((resolve, reject) => {
     // Inside the promise, so a missing control.json rejects (ENOENT) instead of throwing.
     const { pipe, token } = JSON.parse(fs.readFileSync(path.join(dir, 'control.json'), 'utf8'));
@@ -101,7 +118,7 @@ export function callControl(dir, method, params = {}, { timeoutMs = 30_000 } = {
     let buf = '';
     const timer = setTimeout(() => { sock.destroy(); reject(Object.assign(new Error(`${method}: no answer in ${timeoutMs} ms`), { code: 'ETIMEDOUT' })); }, timeoutMs);
     sock.setEncoding('utf8');
-    sock.on('connect', () => sock.write(`${JSON.stringify({ id: 1, token, method, params })}\n`));
+    sock.on('connect', () => sock.write(`${JSON.stringify({ id: 1, token, method, params, ...(windowKey ? { window: windowKey } : {}) })}\n`));
     sock.on('data', (c) => {
       buf += c;
       const i = buf.indexOf('\n');

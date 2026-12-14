@@ -12,7 +12,7 @@ Decisions only the owner can make, asked by the roadmap routine. Fill in an `- A
 - Answer (Mike, 2026-12-10):
   - **D-01 focus:** left to Claude, which chose (a). Houston is a control plane for agents first; the browser and workbench tabs are frozen except for fixes.
   - **D-02 Chrome extensions:** keep them, but only from a list of supported extensions; anything else isn't installed or loaded.
-  - **D-03 same-user zone:** left to Claude, which chose to document it now (`SECURITY.md`, *Not promised*) and split the operator token before any public launch post (HOU-SEC-004).
+  - **D-03 same-user zone:** left to Claude, which chose to document it now (`SECURITY.md`, *Not promised*) and split the operator token before any public launch post (HOU-SEC-004). Split 2026-12-14 (Mike chose the split over documenting only or a Low-integrity spike): answering approvals and changing policy need the paired window's key, or its Run on a card; documented as closing the file-and-docs paths, not every path a program running as the operator has.
   - **D-04 chat pane:** keep it.
   - **D-05 licence:** GPL-3.0-or-later stays. Contributions are signed off under the DCO.
   - **D-09 `command:` grants:** enforce them.

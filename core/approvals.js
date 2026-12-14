@@ -15,6 +15,12 @@ import crypto from 'node:crypto';
 import { createThrottle } from './throttle.js';
 
 export const OPERATOR = 'local:operator';
+/**
+ * The pseudo-session of a Control API call waiting for the window (control.js, HOU-SEC-004): ctl or
+ * anything else holding control.json's token asked for a window-only method. Its card allows once
+ * or denies; "for this session" is never kept for it. src/shared/approvals.js has the same value.
+ */
+export const CONTROL_SESSION = 'control';
 export const ANSWERS = ['once', 'session', 'deny'];
 /** How long a card waits before it denies. ponytail: one value for every ask; per-action timeouts if the gateway needs them. */
 export const TIMEOUT_MS = 120_000;
@@ -41,6 +47,7 @@ export class ApprovalError extends Error {
  * @property {{ type: string, id: string, args_preview?: string, args_hash?: string }} resource
  * @property {string} policy_version
  * @property {string[]} [policy_ids]  the grants that said ask
+ * @property {string} [containment]  unconfined for a broad-access identity or a Control API caller; container when left out
  *
  * @typedef {{ result: 'allow' | 'deny', reason: string, approval_id?: string }} Outcome  approval_id: the card that decided it, when one did
  */
@@ -59,7 +66,7 @@ export function createApprovals({ audit, now = () => new Date(), timeoutMs = TIM
 
   /** @param {Ask & { id: string }} a @param {Outcome} o @param {string} answer */
   const record = (a, o, answer) => audit.append({
-    type: 'approval.decided', action: a.action, identity: { subject: a.identity, containment: 'container' }, session_id: a.session_id,
+    type: 'approval.decided', action: a.action, identity: { subject: a.identity, containment: a.containment ?? 'container' }, session_id: a.session_id,
     resource: a.resource, decision: { result: o.result, policy_version: a.policy_version, policy_ids: a.policy_ids ?? [], reasons: [o.reason] },
     approval: { id: a.id, answer, by: answer === 'timeout' || answer === 'session ended' ? 'local:core' : OPERATOR },
   });
@@ -100,7 +107,7 @@ export function createApprovals({ audit, now = () => new Date(), timeoutMs = TIM
       const created = now();
       const a = { ...ask, id, createdAt: created.toISOString(), expiresAt: new Date(created.getTime() + timeoutMs).toISOString() };
       audit.append({
-        type: 'approval.requested', action: ask.action, identity: { subject: ask.identity, containment: 'container' }, session_id: ask.session_id,
+        type: 'approval.requested', action: ask.action, identity: { subject: ask.identity, containment: ask.containment ?? 'container' }, session_id: ask.session_id,
         resource: ask.resource, decision: { result: 'ask', policy_version: ask.policy_version, policy_ids: ask.policy_ids ?? [], reasons: ['waiting for the operator'] },
         approval: { id, expires_at: a.expiresAt },
       });
@@ -122,12 +129,12 @@ export function createApprovals({ audit, now = () => new Date(), timeoutMs = TIM
       if (typeof answer !== 'string' || !ANSWERS.includes(answer)) throw new ApprovalError('bad_request', `answer is one of ${ANSWERS.join(', ')}`);
       const a = pending.get(id);
       if (!a) throw new ApprovalError('not_found', 'no waiting approval has that id (answered, timed out, or its session ended)');
-      if (answer === 'session') {
+      if (answer === 'session' && a.session_id !== CONTROL_SESSION) {
         if (!allowed.has(a.session_id)) allowed.set(a.session_id, new Set());
         /** @type {Set<string>} */ (allowed.get(a.session_id)).add(key(a));
       }
       const o = answer === 'deny' ? { result: /** @type {const} */ ('deny'), reason: 'denied by the operator' }
-        : { result: /** @type {const} */ ('allow'), reason: answer === 'session' ? 'allowed for this session by the operator' : 'allowed once by the operator' };
+        : { result: /** @type {const} */ ('allow'), reason: answer === 'session' && a.session_id !== CONTROL_SESSION ? 'allowed for this session by the operator' : 'allowed once by the operator' };
       settle(id, answer, o);
       return { result: o.result };
     },

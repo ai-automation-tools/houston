@@ -64,6 +64,10 @@ test('Houston Core: running with its containment rung and sessions, not running 
     assert.equal(off.detail, 'Not running');
     assert.match(off.fix || '', /Register-HoustonCore\.ps1 -StartNow/);
   }
+  const other = coreRow({ error: 'another window is paired with this Core', code: 'not_paired' });
+  assert.equal(other.state, 'bad');
+  assert.match(other.detail, /Paired with another window/);
+  assert.match(other.fix, /--unpair/);
   const bad = coreRow({ error: 'bad or missing token', code: 'unauthorized' });
   assert.deepEqual([bad.state, bad.detail], ['bad', 'unauthorized: bad or missing token']);
   assert.match(bad.fix || '', /core\.log/);

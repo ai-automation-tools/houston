@@ -2,7 +2,7 @@
 // strip, terminal panel) as a WebContentsView, with a WebContentsView per browser tab
 // stacked over the shell's content area.
 
-import { app, BaseWindow, Menu, Notification, Tray, WebContentsView, dialog, ipcMain, nativeTheme, net, protocol, session, shell } from 'electron';
+import { app, BaseWindow, Menu, Notification, Tray, WebContentsView, dialog, ipcMain, nativeTheme, net, protocol, safeStorage, session, shell } from 'electron';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -46,6 +46,7 @@ import { isPermissionAllowed } from '../shared/permissions.js';
 import { mergeNews, parseNews } from '../shared/news.js';
 import { chatRow, coreRow, cronsoleRow, hubRow, mcpRow, shellRows } from '../shared/connections.js';
 import { core } from './core.js';
+import { windowKeyLoader } from './window-key.js';
 import { coreSettings, createAgents, identitiesPage, integrations, transcriptPage } from './agents.js';
 import { unconfinedInstallWarning } from '../shared/integrations.js';
 import { feed, homeInfo } from './feed.js';
@@ -59,7 +60,7 @@ import { appSecretValues, childEnv, renamedWarnings } from './env.js';
 import { watchApprovals } from './approvals.js';
 import { STOP_ALL_DEADLINE_MS, isCoreCommandLine, stopAllText } from '../shared/stopall.js';
 import { dataDir as coreDataDir } from '../../core/client.js';
-import { describeAsk } from '../shared/approvals.js';
+import { CONTROL_SESSION, describeAsk } from '../shared/approvals.js';
 import { conversationText, isConversationId, removeConversation, renameConversation, searchConversations, titleFrom, touchConversation } from '../shared/conversations.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1070,7 +1071,7 @@ async function createWindow() {
   handle('integrations:revokeGrant', (id) => integrations.revokeGrant(id));
   handle('integrations:reviewMemory', (id, decision) => integrations.reviewMemory(id, decision));
   // The Core's approval inbox: what's waiting, and the operator's answer (approvals.js).
-  const approvals = watchApprovals(send, undefined, (a) => nudge(`${a.identity} wants to ${describeAsk(a)} (denied in ${Math.round((Date.parse(a.expiresAt) - Date.now()) / 60_000) || 1} min)`));
+  const approvals = watchApprovals(send, undefined, (a) => nudge(`${a.session_id === CONTROL_SESSION ? 'A program running as you' : a.identity} wants to ${describeAsk(a)} (denied in ${Math.round((Date.parse(a.expiresAt) - Date.now()) / 60_000) || 1} min)`));
   handle('approvals:list', () => approvals.list());
   handle('approvals:decide', (id, answer) => approvals.decide(id, answer));
 
@@ -1222,6 +1223,11 @@ app.whenReady().then(() => {
     if (secureDirOnce(app.getPath('userData'))) appendLog('app.log', `${new Date().toISOString()} acl restricted the app folder to the operator and SYSTEM\n`);
     for (const w of renamedWarnings) appendLog('app.log', `${new Date().toISOString()} env ${w}\n`);
   } catch (err) { logError('acl', err); }
+  // The key that pairs this window with the Core (HOU-SEC-004). A key that can't be read is logged
+  // once and calls go without it: the window then can't answer approvals, and says so.
+  const loadKey = windowKeyLoader({ file: path.join(app.getPath('userData'), 'core-window.key'), storage: safeStorage });
+  let keyLogged = false;
+  core.useWindowKey(() => loadKey().catch((err) => { if (!keyLogged) { keyLogged = true; logError('window-key', err); } return undefined; }));
   nativeTheme.themeSource = store.layout().theme;
   serveShell();
   buildMenu();

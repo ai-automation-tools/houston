@@ -94,7 +94,7 @@ Precedence: global deny, then any explicit deny, then the narrowest matching all
 | SEC-06 | Secrets management | Must | MVP; vault built (H3) | A Core vault; credentials reach MCP servers, never an agent |
 | SEC-07 | Audit logs | Must | MVP | An append-only, hash-chained event log |
 | SEC-08 | Governance | Should | Expiry, lifecycle states and review dates built (H5); export built with profile export (H7) | Policy versions, expiry, grant review, lifecycle states, export |
-| SEC-09 | Controls enforced at execution boundaries | Must | MVP | Container policy and gateway checks. A prompt or a UI toggle is never the control. Holds for contained sessions: a host or http MCP server or a broad-access identity runs as the operator and can read the Control API token (HOU-SEC-004; split before a launch post, D-03) |
+| SEC-09 | Controls enforced at execution boundaries | Must | MVP | Container policy and gateway checks. A prompt or a UI toggle is never the control. Holds for contained sessions. A host or http MCP server or a broad-access identity runs as the operator and can read the Control API token, but answering approvals and changing policy also need the paired window's key or its Run on a card (HOU-SEC-004, D-03); code running as the operator can still edit Houston's files or read the window's memory |
 | SEC-10 | Emergency stop | Must | MVP; sessions (H2), gateway tokens (H3) and pausing standing grants (H4) built | Stop All: end every session tree, revoke tokens, pause standing grants |
 
 ### News feed
@@ -171,7 +171,7 @@ A feature ships when its tests pass on a real Windows 11 machine and the output 
 | AT-23 | The Core is killed with an approval waiting, and the audit log's last line is cut in half | After the restart no card comes back, the session is `interrupted` and its processes are gone, `control.json` has a new pipe and token, and the torn line is an `audit.break` |
 | AT-24 | Stop All while `core.health` verifies a large audit log | Every session's processes are gone within 5 seconds of Stop All |
 | AT-25 | A session sends the local model relay requests for a runtime's management API, and path tricks | Each is refused with an `egress.connect` deny, and the runtime only ever sees the model API paths |
-| AT-26 | A host-run MCP server, which runs as the operator, calls the Control API | Today it can (D-03, documented): the test records that, and is changed when the split token lands |
+| AT-26 | A host-run MCP server, which runs as the operator, calls the Control API with `control.json`'s token: `core.status`, `approval.decide` and `grant.add` | The look answers; neither admin call runs without the window's key, each waits on a card the test denies, and the grant isn't there (HOU-SEC-004) |
 | AT-27 | A skill's installed files change while a session that uses it runs | The session still reads the files as they were when it started |
 | AT-28 | A parent asks for 8 sub-agents at once | 4 start; the rest are refused with the cap's reason |
 | AT-29 | Another local process sends 500 bad-token requests to a session's gateway | The audit log gets one `gateway.denied` and one folded count |

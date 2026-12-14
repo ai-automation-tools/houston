@@ -27,7 +27,9 @@ What listens, all on `127.0.0.1` only:
 
 The Control API is a named pipe, not a network socket: a random name and a token, both in
 `control.json` in the Core's data folder, which is yours and SYSTEM's alone and which no
-container can read.
+container can read. The token alone can't answer an approval or change policy: that needs the
+key of the window paired with the Core, sealed by Windows in the window's own profile, or your
+**Run** on a card in the window for that one call ([core/README.md](core/README.md#-control-api)).
 
 ## What is promised
 
@@ -74,6 +76,11 @@ model is [harness-requirements.md](docs/product/harness-requirements.md). In sho
   `read_tab` asks before it reads any tab you opened yourself. `list_terminals` and
   `terminal_read` see only `terminal_run`'s runs and terminals you share from the tab's menu,
   never a contained session. The other tools that only look need no click.
+- **Approvals and policy changes come from the window.** Answering an approval, adding or
+  removing a grant, installing or pinning an MCP server, setting a secret and pruning the audit
+  log need the window's pairing key. `npm run ctl`, a host-run MCP server or a broad-access
+  agent that tries one gets a card in the window instead, saying it's a program running as you,
+  and it runs only on **Run**, once.
 - **No shell path or argument crosses a trust boundary.** Terminal shells are fixed profiles;
   the UI picks a folder and a profile id. A `terminal_run` command runs in a new terminal
   opened for it, and never leaves the main process.
@@ -86,8 +93,11 @@ model is [harness-requirements.md](docs/product/harness-requirements.md). In sho
 
 - **Anything that runs as you outside a container.** A broad-access (unconfined) identity, an
   MCP server the Core runs on the host, and any other program you run all have your
-  permissions. They can read the Core's control token and act as you: answer approvals, change
-  grants, stop sessions. Treat them as you would any program you install.
+  permissions. With the Core's control token they can look, start and stop sessions, but an
+  approval or a policy change waits for your Run in the window. That closes the paths they find
+  by reading files and docs, not every path: with your permissions they can also edit Houston's
+  own files, read the window's memory or click its buttons. Treat them as you would any program
+  you install.
 - **Name lookups from a container.** Windows resolves them through its DNS Client service,
   outside the container, so a contained process can resolve any name, though it can connect
   only where its grants allow.
