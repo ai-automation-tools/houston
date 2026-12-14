@@ -306,6 +306,10 @@ details.fold > summary:focus-visible { outline: 1px solid var(--accent); outline
 .tab.settings-tab svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 /* The tab the user attached for agents' clicks and typing. */
 .tab.agent .title::before { content: '🤖 '; }
+/* A tab an MCP client opened, in the agent partition: no cookies, no extensions (HOU-SEC-001). */
+.tab.cookieless { border-style: dashed; }
+.tab.cookieless:not(.agent) .title::before { content: '🕶 '; }
+.term-tab.shared .title::before { content: '👁 '; }
 .tab.loading .title::before { content: "◌ "; color: var(--accent); }
 
 /* container-type makes #navbar a stacking context; z-index lifts the suggestion list over Home and Settings. */

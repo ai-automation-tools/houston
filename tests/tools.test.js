@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { handleMessage } from '../src/shared/mcp.js';
-import { commandArg, cronTools, hubIdArg, limitArg, navigationTools, readOnlyTools, tabUrlArg, terminalTools } from '../src/shared/tools.js';
+import { agentReadable, commandArg, cronTools, hubIdArg, limitArg, navigationTools, readOnlyTools, tabReadableUnasked, tabUrlArg, terminalTools } from '../src/shared/tools.js';
 import { searchAll } from '../src/shared/tree.js';
 import { Runs, runInfo } from '../src/shared/runs.js';
 
@@ -258,8 +258,8 @@ test('read_tab returns the active tab or the one asked for, clipped, and refuses
 
 test('list_terminals and terminal_read read the showing terminal or a named one, cleaned, last N lines', async () => {
   const sessions = [
-    { id: 1, shell: 'pwsh.exe', profile: 'pwsh', cwd: 'D:/work', powershell: true, exited: false, active: false },
-    { id: 2, shell: 'cmd.exe', profile: 'cmd', cwd: 'D:/work', powershell: false, exited: true, active: true },
+    { id: 1, shell: 'pwsh.exe', profile: 'pwsh', cwd: 'D:/work', powershell: true, exited: false, active: false, shared: true },
+    { id: 2, shell: 'cmd.exe', profile: 'cmd', cwd: 'D:/work', powershell: false, exited: true, active: true, run: true },
   ];
   const raw = { 1: '\x1b[32mPS>\x1b[0m npm test\r\n1 passing\r\n', 2: 'a\r\nb\r\nc\r\n\r\n' };
   const t = terminalTools(/** @type {any} */ ({
@@ -283,8 +283,8 @@ test('list_terminals and terminal_read read the showing terminal or a named one,
 
 test('list_terminals and terminal_read leave out contained sessions and redact secrets by shape', async () => {
   const sessions = [
-    { id: 1, shell: 'pwsh.exe', cwd: 'D:/work', powershell: true, exited: false, active: false },
-    { id: 2, shell: 'claude-code', profile: 'agent', agent: 'local:dev', session: 's-1', cwd: 'D:/work', exited: false, active: true },
+    { id: 1, shell: 'pwsh.exe', cwd: 'D:/work', powershell: true, exited: false, active: false, shared: true },
+    { id: 2, shell: 'claude-code', profile: 'agent', agent: 'local:dev', session: 's-1', cwd: 'D:/work', exited: false, active: true, shared: true },
   ];
   const raw = { 1: 'GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789\r\n-----BEGIN RSA PRIVATE KEY-----\r\nMIIE\r\n-----END RSA PRIVATE KEY-----\r\nok\r\n', 2: 'agent output\r\n' };
   const t = terminalTools(/** @type {any} */ ({
@@ -296,6 +296,37 @@ test('list_terminals and terminal_read leave out contained sessions and redact s
   for (const args of [{}, { terminal: 2 }]) assert.match((await call(t, 'terminal_read', args)).content[0].text, /contained session/, JSON.stringify(args));
   const text = (await call(t, 'terminal_read', { terminal: 1 })).structuredContent.text;
   assert.equal(text, 'GITHUB_TOKEN=[REDACTED:github-token]\n[REDACTED:private-key]\nok');
+});
+
+test("the user's own terminals are left out and refused until shared; a run is readable (HOU-SEC-002)", async () => {
+  const sessions = [
+    { id: 1, shell: 'pwsh.exe', cwd: 'D:/work', powershell: true, exited: false, active: true },
+    { id: 2, shell: 'pwsh.exe', cwd: 'D:/work', powershell: true, exited: false, active: false, run: true },
+  ];
+  const t = terminalTools(/** @type {any} */ ({
+    listTerminals: () => sessions,
+    readTerminal: (/** @type {number | undefined} */ id) => ({ id: id ?? 1, raw: '$env:SECRET\r\n' }),
+    runCommand: async () => null,
+  }));
+  assert.deepEqual((await call(t, 'list_terminals', {})).structuredContent.terminals.map((/** @type {any} */ s) => s.id), [2]);
+  for (const args of [{}, { terminal: 1 }]) assert.match((await call(t, 'terminal_read', args)).content[0].text, /isn't shared with agents.*Let agents read this terminal/, JSON.stringify(args));
+  assert.equal((await call(t, 'terminal_read', { terminal: 2 })).structuredContent.terminal, 2);
+  /** @type {any} */ (sessions[0]).shared = true;
+  assert.equal((await call(t, 'terminal_read', {})).structuredContent.terminal, 1);
+  assert.equal(agentReadable({ agent: 'local:dev', shared: true, run: true }), false, 'a contained session never, shared or not');
+});
+
+test('read_tab passes the caller on, and says so when the user denied it; which tabs read unasked (HOU-SEC-001)', async () => {
+  /** @type {unknown[]} */
+  const seen = [];
+  const t = tools({ readTab: async (id, signal, client) => { seen.push([id, signal instanceof AbortSignal, client]); return null; } });
+  const ac = new AbortController();
+  const res = await t.get('read_tab').run({ tab: 3 }, { signal: ac.signal, client: 'x' }).catch((/** @type {Error} */ e) => e);
+  assert.match(String(res), /user denied reading the tab/);
+  assert.deepEqual(seen, [[3, true, 'x']]);
+  assert.equal(tabReadableUnasked({ cookieless: true }), true);
+  assert.equal(tabReadableUnasked({ agent: true }), true);
+  assert.equal(tabReadableUnasked({}), false);
 });
 
 test('run_status reports a run by its exit code, with its output cleaned and trimmed', async () => {

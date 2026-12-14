@@ -69,3 +69,7 @@ export function pasteLabel(text) {
   const shown = first.length > PREVIEW ? `${first.slice(0, PREVIEW)}…` : first;
   return lines.length > 1 ? `Paste ${lines.length} lines: ${shown}` : `Paste: ${shown}`;
 }
+
+/** The terminal tab's menu item that shares it with agents, and the one that stops (HOU-SEC-002); tools.js names it to MCP clients. */
+export const SHARE_TERMINAL = 'Let agents read this terminal';
+export const UNSHARE_TERMINAL = 'Stop letting agents read this terminal';

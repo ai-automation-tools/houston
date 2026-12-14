@@ -49,7 +49,7 @@ function guardPage(wc, openTab, reached = new Set()) {
 }
 
 /**
- * @typedef {{ id: number, view: WebContentsView, reached: Set<string> }} Tab
+ * @typedef {{ id: number, view: WebContentsView, reached: Set<string>, cookieless: boolean }} Tab
  * @typedef {{ x: number, y: number, width: number, height: number }} Rect
  */
 
@@ -58,13 +58,16 @@ export class Tabs {
    * @param {{
    *   window: import('electron').BaseWindow,
    *   session: import('electron').Session,
+   *   agentSession?: import('electron').Session,
    *   send: (channel: string, ...args: unknown[]) => void,
    *   onVisit: (url: string, title: string) => void,
    * }} opts
    */
-  constructor({ window, session, send, onVisit }) {
+  constructor({ window, session, agentSession, send, onVisit }) {
     this.window = window;
     this.session = session;
+    /** Tabs an MCP client opens: an in-memory partition with none of the user's cookies (HOU-SEC-001). */
+    this.agentSession = agentSession ?? session;
     this.send = send;
     this.onVisit = onVisit;
     /** @type {Map<number, Tab>} */
@@ -91,28 +94,30 @@ export class Tabs {
 
   /**
    * @param {string} url
-   * @param {{ activate?: boolean, from?: string }} [opts] from: who asked, when it isn't the app
-   *   (an extension: 'chrome-extension://'), checked like a page's link (HOU-SEC-010)
+   * @param {{ activate?: boolean, from?: string, cookieless?: boolean }} [opts] from: who asked, when it isn't the app
+   *   (an extension: 'chrome-extension://'), checked like a page's link (HOU-SEC-010); cookieless: an
+   *   MCP client's tab, in the agent partition, as is every tab it opens in turn (HOU-SEC-001)
    * @returns {Tab}
    */
-  create(url, { activate = true, from } = {}) {
+  create(url, { activate = true, from, cookieless = false } = {}) {
     if (from !== undefined && !isAllowedNavigation(url, from)) url = 'about:blank';
     const view = new WebContentsView({
       webPreferences: {
-        session: this.session,
+        session: cookieless ? this.agentSession : this.session,
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
       },
     });
     const wc = view.webContents;
-    const tab = { id: wc.id, view, reached: new Set([appPageKey(url)].filter(Boolean)) };
+    const tab = { id: wc.id, view, reached: new Set([appPageKey(url)].filter(Boolean)), cookieless };
     this.tabs.set(tab.id, tab);
     view.setVisible(false);
     this.window.contentView.addChildView(view);
-    this.extensions?.addTab(wc, /** @type {any} */ (this.window));
+    // Extensions live in the browse session; an agent's tab gets none (no password manager fills it).
+    if (!cookieless) this.extensions?.addTab(wc, /** @type {any} */ (this.window));
 
-    guardPage(wc, (target) => this.create(target), tab.reached);
+    guardPage(wc, (target) => this.create(target, { cookieless }), tab.reached);
 
     const report = () => this.send('tab:update', this.describe(tab));
     wc.on('page-title-updated', report);
@@ -144,10 +149,11 @@ export class Tabs {
   /** @param {Tab} tab */
   describe(tab) {
     const wc = tab.view.webContents;
-    if (!wc || wc.isDestroyed()) return { id: tab.id, url: '', title: '', loading: false, canGoBack: false, canGoForward: false, agent: false };
+    if (!wc || wc.isDestroyed()) return { id: tab.id, url: '', title: '', loading: false, canGoBack: false, canGoForward: false, agent: false, cookieless: tab.cookieless };
     return {
       id: tab.id,
       agent: tab.id === this.agentId,
+      cookieless: tab.cookieless,
       url: wc.getURL(),
       title: wc.getTitle(),
       loading: wc.isLoading(),
@@ -159,8 +165,8 @@ export class Tabs {
   /** Every open tab, oldest first, for the `list_tabs` MCP tool. */
   list() {
     return [...this.tabs.values()].map((t) => {
-      const { id, url, title, loading, agent } = this.describe(t);
-      return { id, url, title, loading, active: t.id === this.activeId, agent };
+      const { id, url, title, loading, agent, cookieless } = this.describe(t);
+      return { id, url, title, loading, active: t.id === this.activeId, agent, cookieless };
     });
   }
 
@@ -406,7 +412,7 @@ export class Tabs {
     const items = [];
     if (params.linkURL) {
       items.push(
-        { label: 'Open link in new tab', enabled: isAllowedNavigation(params.linkURL, wc.getURL()), click: () => this.create(params.linkURL, { activate: false }) },
+        { label: 'Open link in new tab', enabled: isAllowedNavigation(params.linkURL, wc.getURL()), click: () => this.create(params.linkURL, { activate: false, cookieless: tab.cookieless }) },
         // http and https only: openExternal on file: or ms-*: links would launch programs.
         { label: 'Open link in default browser', enabled: /^https?:/i.test(params.linkURL), click: () => shell.openExternal(params.linkURL) },
         { label: 'Copy link address', click: () => clipboard.writeText(params.linkURL) },

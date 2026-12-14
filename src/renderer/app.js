@@ -205,9 +205,10 @@ function showAsk() {
   if (mainEl.classList.contains('no-terminal')) setTerminalOpen(true);
   // A command names the terminal it goes to; a Cronsole task (cron_run) names Cronsole; a
   // click or typing (tab_click, tab_fill) names the attached tab's host.
-  $('confirm-cmd').textContent = ask.task ?? ask.open ?? ask.action ?? ask.command ?? '';
+  $('confirm-cmd').textContent = ask.task ?? ask.open ?? ask.read ?? ask.action ?? ask.command ?? '';
   $('confirm-where').textContent = ask.task !== undefined ? 'Cronsole'
-    : ask.open !== undefined ? `a new browser tab on ${ask.page} (Run allows ${ask.page} until Houston restarts)`
+    : ask.open !== undefined ? `a new browser tab on ${ask.page}, without your cookies or sign-ins (Run allows this exact address until Houston restarts)`
+    : ask.read !== undefined ? `read the text of your tab on ${ask.page}, which may be signed in (Run allows this page until it changes)`
     : ask.page !== undefined ? `the tab attached for agents, at ${ask.page}`
       : `its own PowerShell terminal in ${ask.cwd ?? 'your home folder'}, which ends with the command. It runs as you, with no container`;
   // Deny takes focus, so an Enter meant for the terminal can't run the command; unless the
@@ -404,9 +405,10 @@ function updateTab(t) {
   tabState.set(t.id, { ...(tabState.get(t.id) || {}), ...t });
   const title = t.title || t.url || 'New tab';
   /** @type {HTMLElement} */ (el.querySelector('.title')).textContent = title;
-  el.title = `${title}\n${t.url}${t.agent ? '\nAttached for agents: they can ask to click and type here' : ''}`;
+  el.title = `${title}\n${t.url}${t.agent ? '\nAttached for agents: they can ask to click and type here' : ''}${t.cookieless ? '\nOpened by an agent: none of your cookies or sign-ins, no extensions' : ''}`;
   el.classList.toggle('loading', Boolean(t.loading));
   el.classList.toggle('agent', Boolean(t.agent));
+  if (t.cookieless !== undefined) el.classList.toggle('cookieless', Boolean(t.cookieless));
   // A tab showing Cronsole's UI is the pinned one: first in the strip, no close button.
   const pinned = Boolean(t.url) && isCronsoleUrl(t.url, cron.ui);
   el.classList.toggle('pinned', pinned);

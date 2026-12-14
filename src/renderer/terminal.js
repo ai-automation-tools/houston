@@ -4,7 +4,7 @@ import { Terminal } from './vendor/xterm/lib/xterm.mjs';
 import { FitAddon } from './vendor/addon-fit/lib/addon-fit.mjs';
 import { SearchAddon } from './vendor/addon-search/lib/addon-search.mjs';
 import { findLinks } from './shared/links.js';
-import { appKey, pasteLabel, pasteLines } from './shared/menu.js';
+import { SHARE_TERMINAL, UNSHARE_TERMINAL, appKey, pasteLabel, pasteLines } from './shared/menu.js';
 import { TERM_DEFAULTS, termOptions } from './shared/prefs.js';
 import { TERM_NAME_MAX, termName } from './shared/termname.js';
 
@@ -156,11 +156,21 @@ export class TerminalPanel {
       else if (!target.closest('.term-name-edit')) this.activate(id);
     });
     tab.addEventListener('dblclick', (e) => { if (!(/** @type {HTMLElement} */ (e.target).closest('.close, .term-name-edit'))) rename(); });
+    // The user's own terminals stay out of list_terminals and terminal_read until shared here (HOU-SEC-002).
+    // A run is readable anyway and a contained session never is, so neither gets the item.
+    let shared = false;
+    const baseTitle = tab.title;
+    const showShared = () => {
+      tab.classList.toggle('shared', shared);
+      tab.title = shared ? `${baseTitle}\nShared with agents: MCP clients can read its output` : baseTitle;
+    };
     tab.addEventListener('contextmenu', async (e) => {
       e.preventDefault();
-      const picked = await this.api.menu([{ id: 'rename', label: 'Rename…' }, ...(named ? [{ id: 'unname', label: "Use the shell's title" }] : []), { id: 'close', label: 'Close' }]);
+      const share = info.run || info.agent ? [] : [{ id: 'share', label: shared ? UNSHARE_TERMINAL : SHARE_TERMINAL }];
+      const picked = await this.api.menu([{ id: 'rename', label: 'Rename…' }, ...(named ? [{ id: 'unname', label: "Use the shell's title" }] : []), ...share, { id: 'close', label: 'Close' }]);
       if (picked === 'rename') rename();
       if (picked === 'unname') { named = ''; show(); }
+      if (picked === 'share') { shared = await this.api.term.share(id, !shared); showShared(); }
       if (picked === 'close') this.close(id);
     });
     this.tabsEl.append(tab);

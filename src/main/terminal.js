@@ -51,7 +51,7 @@ export class Terminals {
     /** @type {Map<number, import('node-pty').IPty>} */
     this.sessions = new Map();
     /** What list_terminals reports; kept after exit until the UI closes the tab. */
-    /** @type {Map<number, { id: number, shell: string, profile: string, cwd: string, powershell: boolean, exited: boolean, ws: string, run: boolean, agent?: string, session?: string }>} */
+    /** @type {Map<number, { id: number, shell: string, profile: string, cwd: string, powershell: boolean, exited: boolean, ws: string, run: boolean, shared?: boolean, agent?: string, session?: string }>} */
     this.meta = new Map();
     /** Hears every session's exit with its code; main hands it to the runs. @type {(id: number, exitCode: number) => void} */
     this.onExit = () => {};
@@ -160,6 +160,19 @@ export class Terminals {
     if (m) m.exited = true;
     this.onExit(id, exitCode);
     this.send('term:exit', id, exitCode, reason);
+  }
+
+  /**
+   * Share a terminal with MCP clients for list_terminals and terminal_read, or stop (HOU-SEC-002).
+   * Only the user's own terminals: a run is readable anyway and a contained session never is.
+   * @param {number} id @param {boolean} on
+   * @returns {boolean} whether it's shared now
+   */
+  setShared(id, on) {
+    const m = this.meta.get(id);
+    if (!m || m.run || m.agent) return false;
+    m.shared = on === true;
+    return m.shared;
   }
 
   /** Every session the UI still shows, oldest first, for list_terminals. */
