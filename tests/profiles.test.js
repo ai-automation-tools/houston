@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_PROFILE, QUARANTINE_NOTE, activeFrom, browsePartition, profileId, profileParts, profileRows, switchWarning } from '../src/shared/profiles.js';
+import { DEFAULT_PROFILE, QUARANTINE_NOTE, activeFrom, browsePartition, newProfileSpec, profileId, profileParts, profileRows, switchWarning } from '../src/shared/profiles.js';
 import { controls, settingsBody } from '../src/shared/scopes.js';
 import { escapeHtml } from '../src/shared/docs.js';
 
@@ -49,4 +49,16 @@ test('switching profiles asks first when terminals or dev servers would close, a
   });
   assert.match(switchWarning({ name: 'Lab', terminals: 1, devServers: 0 })?.detail ?? '', /and 1 terminal open now/);
   assert.match(QUARANTINE_NOTE, /no secrets.*one host per network grant.*own container/);
+});
+
+test('New profile makes the id from the name, apart from the ones taken, and quarantine only when asked (HOU-UX-001)', () => {
+  assert.deepEqual(newProfileSpec({ name: '  Client Work ' }, ['default']), { id: 'client-work', displayName: 'Client Work', preset: null });
+  assert.deepEqual(newProfileSpec({ name: 'Lab', quarantine: true }, ['lab', 'lab-2']), { id: 'lab-3', displayName: 'Lab', preset: 'quarantine' });
+  assert.equal(newProfileSpec({ name: 'Café Ünïcode' }).id, 'cafe-unicode');
+  assert.equal(newProfileSpec({ name: '🧪🧪' }).id, 'profile');
+  assert.equal(newProfileSpec({ name: 'x'.repeat(80) }).id.length, 36);
+  assert.equal(newProfileSpec({ name: 'Lab', quarantine: 'yes' }).preset, null);
+  assert.throws(() => newProfileSpec({ name: '   ' }), /Give the profile a name/);
+  assert.throws(() => newProfileSpec({ name: 'y'.repeat(81) }), /at most 80/);
+  assert.throws(() => newProfileSpec({ name: 7 }), /Give the profile a name/);
 });

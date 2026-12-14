@@ -17,7 +17,7 @@ import { cronsole } from './cronsole.js';
 import { mcpLog, startMcp } from './mcp.js';
 import { store } from './store.js';
 import { activeProfile, setNextProfile } from './profile.js';
-import { browsePartition, switchWarning } from '../shared/profiles.js';
+import { browsePartition, newProfileSpec, switchWarning } from '../shared/profiles.js';
 import { Tabs } from './tabs.js';
 import { setupDownloads, showDownload } from './downloads.js';
 import { Terminals, ptyDrainMs } from './terminal.js';
@@ -587,13 +587,18 @@ async function createWindow() {
   const current = () => workspaces.current();
   handle('workspace:info', () => workspaces.info());
   handle('profile:info', () => profileInfo());
+  // New profile in the 🧭 menu (HOU-UX-001): the id comes from the name, so the dialog never asks for one.
+  handle('profile:create', async (input) => {
+    const known = await core.call('profile.list');
+    return core.call('profile.create', newProfileSpec(input ?? {}, known.map((/** @type {any} */ p) => p.id)));
+  });
   // Switching relaunches: every file, the browser partition and every Core query start over in the new profile.
   handle('profile:switch', async (id) => {
     const want = String(id);
     if (want === activeProfile()) return false;
     const known = await core.call('profile.list').catch(() => []);
     const target = known.find((/** @type {any} */ p) => p.id === want);
-    if (!target) throw new Error(`The Core has no profile ${want}. Make one with npm run ctl -- profile.create.`);
+    if (!target) throw new Error(`The Core has no profile ${want}. Make one with New profile in the 🧭 menu.`);
     // What would close is said first, Cancel the default (HOU-UX-012). A smoke run records it and goes on.
     const warn = switchWarning({ name: target.displayName ?? want, terminals: terminals.sessions.size, devServers: [...devs.servers.values()].filter((d) => d.child).length });
     if (warn) {

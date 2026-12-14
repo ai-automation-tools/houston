@@ -46,8 +46,11 @@ export function lifecycleText(r) {
   };
 }
 
+/** The kinds a person starts from the Agents tab; an MCP server's or a sub-agent's identity isn't one (HOU-SEC-022, the display part). */
+export const STARTABLE_KINDS = Object.freeze(['ai-agent', 'service-account']);
+
 /**
- * One row per identity that could run: not the operator, not retired. Active ones first, then
+ * One row per identity that could run: an agent or service account, not retired. Active ones first, then
  * by name. A row can start a session when the identity is active, contained, and its backend
  * (if any) is installed; otherwise `why` says what's missing. A broad-access (unconfined) identity starts
  * too, on the host, and its row says so (`broad`).
@@ -60,7 +63,7 @@ export function lifecycleText(r) {
  */
 export function agentRows(identities, sessions, backends, now = Date.now()) {
   return identities
-    .filter((i) => i.kind !== 'operator' && i.status !== 'retired')
+    .filter((i) => STARTABLE_KINDS.includes(i.kind) && i.status !== 'retired')
     .map((i) => {
       const b = i.backend ? backends.find((x) => x.name === i.backend) : null;
       const why = i.status !== 'active' ? `${i.status}: activate it to start a session`

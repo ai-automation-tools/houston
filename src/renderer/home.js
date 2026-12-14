@@ -32,6 +32,7 @@ const CARD_GAP = 16;
  *   showPanel: (name: string) => void,
  *   reviewApprovals: () => void,
  *   addWorkspace: () => void,
+ *   newAgent: () => void,
  *   toast: (text: string, action?: null, opts?: { error?: boolean }) => void,
  *   workspaces: () => { active: string, list: { id: string, name: string, folder: string }[] },
  *   sections: string[],
@@ -158,6 +159,15 @@ export function createHome(o) {
       const running = rows.reduce((n, r) => n + r.sessions.length, 0);
       // Sessions start in the workspace's folder: the default workspace has none.
       c.count(running ? `${running} running` : a.folder ? '' : 'open a workspace to start one');
+      // No agents yet: the dialog that makes one, not a ctl command (HOU-UX-001).
+      if (!rows.length) {
+        const make = el('button', 'home-act', 'New agent');
+        make.type = 'button';
+        make.title = 'Make an agent identity that may work in one folder, and start it';
+        make.addEventListener('click', () => o.newAgent());
+        c.note('No agents yet. New agent makes one that may work in one folder.', make);
+        return;
+      }
       c.fill(rows.slice(0, 8).map((r) => {
         const s = r.sessions[0];
         return {
@@ -169,7 +179,7 @@ export function createHome(o) {
           acts: s ? [['Show', () => show(api.agents.open(s.id))]]
             : r.canStart && a.folder ? [['Start', () => show(api.agents.start(r.id)), startTitle(r, a.folder)]] : [],
         };
-      }), 'No agent identities yet. Make one with npm run ctl -- identity.create (core/README.md, Backends).');
+      }), '');
     } catch (err) {
       c.fail(err);
     }
