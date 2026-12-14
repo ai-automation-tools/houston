@@ -25,7 +25,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { ARGS_SHOWN_MAX, ApprovalError, CONTROL_SESSION } from './approvals.js';
-import { ADMIN_METHODS } from './client.js';
+import { ADMIN_METHODS, splitLines } from './client.js';
 import { GatewayError } from './gateway.js';
 import { OPERATOR, RegistryError } from './identities.js';
 import { CONTAINMENT, RunnerError, containmentCheck } from './runner.js';
@@ -508,26 +508,17 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
     sock.on('close', () => sockets.delete(sock));
     sock.on('error', () => { /* the client went away */ });
     sock.setEncoding('utf8');
-    let buf = '';
     const tooBig = () => {
-      buf = '';
       send(sock, { id: null, error: { code: 'bad_request', message: 'a request is at most 1 MB' } });
       sock.end();
     };
-    sock.on('data', (chunk) => {
-      buf += chunk;
-      let i;
-      while ((i = buf.indexOf('\n')) >= 0 && !sock.writableEnded) {
-        if (i > MAX_LINE) return tooBig();
-        const line = buf.slice(0, i);
-        buf = buf.slice(i + 1);
-        const sid = attachedTo.get(sock);
-        if (sid) stream(sock, sid, line);
-        // A throw before handle()'s own try (a busy database while pairing) answers internal, never ends the Core.
-        else if (line.trim()) handle(sock, line).catch((e) => { console.error(`control: ${/** @type {Error} */ (e).message}`); send(sock, { id: null, error: { code: 'internal', message: 'the Core failed to answer that request' } }); });
-      }
-      if (buf.length > MAX_LINE) tooBig();
-    });
+    sock.on('data', splitLines((line) => {
+      if (sock.writableEnded) return false;
+      const sid = attachedTo.get(sock);
+      if (sid) stream(sock, sid, line);
+      // A throw before handle()'s own try (a busy database while pairing) answers internal, never ends the Core.
+      else if (line.trim()) handle(sock, line).catch((e) => { console.error(`control: ${/** @type {Error} */ (e).message}`); send(sock, { id: null, error: { code: 'internal', message: 'the Core failed to answer that request' } }); });
+    }, { maxLine: MAX_LINE, onTooLong: tooBig }));
   });
 
   await new Promise((resolve, reject) => {

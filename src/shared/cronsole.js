@@ -4,7 +4,8 @@
 // shell UI imports isCronsoleUrl. src/main/cronsole.js starts the process and holds the client.
 export const DEFAULT_UI = 'http://localhost:7373';
 export const RUN_PREFIX = 'acc://run/';
-const TIMEOUT_MS = 20_000;
+/** How long one call to Cronsole's MCP server may take. */
+export const TIMEOUT_MS = 20_000;
 const MAX_TASKS = 500;
 const MAX_TASK_ID = 200;
 const MAX_RUNS = 5;
@@ -55,65 +56,12 @@ export function isCronsoleUrl(url, ui) {
 }
 
 /**
- * A JSON-RPC client over a stdio stream: `write` sends one line, `receive` takes
- * whatever the process printed. Lines that aren't JSON-RPC answers to a pending
- * request (server requests, notifications, stray logs) are ignored.
- * @param {(line: string) => void} write
- * @param {number} [timeoutMs]
+ * What the tool calls below need of a connection: core/upstream.js's connectStdio, which main gives
+ * them (HOU-ARCH-004). A type only, so the window can load this file.
+ * @typedef {{ request: (method: string, params?: object) => Promise<any>, notify: (method: string, params?: object) => void }} Rpc
  */
-export function stdioRpc(write, timeoutMs = TIMEOUT_MS) {
-  let nextId = 0;
-  let buffer = '';
-  /** @type {Map<number, { resolve: (v: any) => void, reject: (e: Error) => void, timer: ReturnType<typeof setTimeout> }>} */
-  const pending = new Map();
 
-  return {
-    /** @param {string} method @param {object} [params] @returns {Promise<any>} */
-    request(method, params = {}) {
-      const id = ++nextId;
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          reject(new Error(`Cronsole's MCP server didn't answer ${method} within ${timeoutMs / 1000} s`));
-        }, timeoutMs);
-        pending.set(id, { resolve, reject, timer });
-        write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
-      });
-    },
-
-    /** @param {string} method @param {object} [params] */
-    notify(method, params = {}) {
-      write(`${JSON.stringify({ jsonrpc: '2.0', method, params })}\n`);
-    },
-
-    /** @param {string} chunk */
-    receive(chunk) {
-      buffer += chunk;
-      const lines = buffer.split('\n');
-      buffer = /** @type {string} */ (lines.pop());
-      for (const line of lines) {
-        /** @type {any} */
-        let msg;
-        try { msg = JSON.parse(line); } catch { continue; }
-        const p = typeof msg?.id === 'number' && !('method' in msg) ? pending.get(msg.id) : undefined;
-        if (!p) continue;
-        pending.delete(msg.id);
-        clearTimeout(p.timer);
-        if (msg.error) p.reject(new Error(`Cronsole's MCP server: ${msg.error.message || 'error'}`));
-        else p.resolve(msg.result);
-      }
-    },
-
-    /** Fail everything still waiting, e.g. when the process exits. @param {Error} err */
-    fail(err) {
-      for (const p of pending.values()) { clearTimeout(p.timer); p.reject(err); }
-      pending.clear();
-      buffer = '';
-    },
-  };
-}
-
-/** The handshake MCP requires before tools/call. @param {ReturnType<typeof stdioRpc>} rpc @param {string} version */
+/** The handshake MCP requires before tools/call. @param {Rpc} rpc @param {string} version */
 export async function initialize(rpc, version) {
   await rpc.request('initialize', {
     protocolVersion: PROTOCOL_VERSION,
@@ -123,7 +71,7 @@ export async function initialize(rpc, version) {
   rpc.notify('notifications/initialized');
 }
 
-/** @param {ReturnType<typeof stdioRpc>} rpc */
+/** @param {Rpc} rpc */
 export async function listTasks(rpc) {
   return taskRows(await rpc.request('tools/call', { name: 'list_tasks', arguments: { limit: MAX_TASKS } }));
 }
@@ -143,7 +91,7 @@ export function taskIdArg(value) {
  * Start a task now through Cronsole's run_task, for the cron_run tool. Cronsole runs
  * its native jobs inside the call, so the result can say the job ran and failed; that
  * is a finding, not a tool error.
- * @param {ReturnType<typeof stdioRpc>} rpc
+ * @param {Rpc} rpc
  * @param {string} taskId
  */
 export async function runTask(rpc, taskId) {
@@ -281,7 +229,7 @@ export function standingGrantIn(text) {
 
 /**
  * A task's exported definition as text, through Cronsole's export_task, to find what it runs.
- * @param {ReturnType<typeof stdioRpc>} rpc
+ * @param {Rpc} rpc
  * @param {string} taskId
  */
 export async function exportedTask(rpc, taskId) {
@@ -319,7 +267,7 @@ export function grantLine(g, now) {
 /**
  * A task's last few runs, newest first, through Cronsole's get_task_history. Only runs
  * Cronsole performed are there; a Windows task firing on its own trigger isn't.
- * @param {ReturnType<typeof stdioRpc>} rpc
+ * @param {Rpc} rpc
  * @param {string} taskId
  */
 export async function taskHistory(rpc, taskId) {
@@ -352,7 +300,7 @@ export function runRows(result) {
 /**
  * What a platform run produced, through Cronsole's get_run_output: its steps, final
  * text and counts as Cronsole words them. Content from another program, shown as text.
- * @param {ReturnType<typeof stdioRpc>} rpc
+ * @param {Rpc} rpc
  * @param {string} taskId
  * @param {string} platformRunId
  */

@@ -476,7 +476,7 @@ From the comprehensive review; decisions in [OPEN-QUESTIONS.md](OPEN-QUESTIONS.m
 - [ ] A standing grant's approval hash also covers containment, backend, profile, `standing_allowed` and the pinned hash of each server it allows; Integrations says what changed (HOU-SEC-020)
 - [ ] Egress: the transition ranges join `PRIVATE`, per-session byte and idle caps and a concurrent-tunnel cap; the docs state the DNS channel and throughput plainly (HOU-SEC-024)
 - [ ] An http MCP registration checks that the process listening on its loopback port runs as this user before sending credentials (HOU-SEC-019)
-- [ ] `main/cronsole.js` uses `core/upstream.js`'s `connectStdio`, and one shared newline-JSON framer in `core/client.js` (HOU-ARCH-004)
+- [x ] `main/cronsole.js` uses `core/upstream.js`'s `connectStdio`, and one shared newline-JSON framer in `core/client.js` (HOU-ARCH-004) — 2026-12-14: `splitLines()`, used by the Control API server, `callControl`, `attachSession` and `connectStdio`; `stdioRpc` is gone
 - [x] ADR-001 gets an "if electron-chrome-extensions stalls" section, and the node-pty install allowance is unpinned like koffi's (HOU-ARCH-003) — 2026-12-14; `npm ci --dry-run` doesn't warn
 - [ ] `main.js` split by feature, one PR each (HOU-ARCH-001) — started 2026-12-10: workspace switching (`src/main/workspace.js`, #151) and the run lifecycle (`src/main/runs.js`, #152), each with unit tests; `main.js` 1,330 → 1,213 lines. Next: the IPC handlers into `src/main/ipc/<feature>.js`, then `sidebar.js` one panel at a time (audit target: `main.js` under 400, no sidebar module over 500)
 - [ ] Turn on private vulnerability reporting in the repo's Settings › Security; SECURITY.md and the issue forms already send reporters there (HOU-RELEASE-001) 🔒 Needs owner

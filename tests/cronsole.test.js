@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_UI, cronsoleConfig, docsTasks, exportedTask, failedTasks, filterTasks, grantLine, initialize, platformLabel, taskPlatforms, isCronsoleUrl, listTasks, runFromUrl, runOutput, runRows, runSummary, runTask, runUrl, standingGrantIn, stdioRpc, taskHistory, taskIdArg, taskRows, taskSummary } from '../src/shared/cronsole.js';
+import { PassThrough } from 'node:stream';
+import { connectStdio } from '../core/upstream.js';
+import { splitLines } from '../core/client.js';
+import { DEFAULT_UI, cronsoleConfig, docsTasks, exportedTask, failedTasks, filterTasks, grantLine, initialize, platformLabel, taskPlatforms, isCronsoleUrl, listTasks, runFromUrl, runOutput, runRows, runSummary, runTask, runUrl, standingGrantIn, taskHistory, taskIdArg, taskRows, taskSummary } from '../src/shared/cronsole.js';
 
 test('cronsoleConfig reads the server path and the UI origin, http(s) only', () => {
   assert.deepEqual(cronsoleConfig({}), { server: '', ui: DEFAULT_UI });
@@ -22,23 +25,25 @@ test('isCronsoleUrl matches the UI origin exactly', () => {
 });
 
 /**
- * A fake Cronsole MCP server on the other end of stdioRpc: answers each request line,
- * in chunks split mid-line, with a log line and a server notification mixed in.
+ * A fake Cronsole MCP server on the other end of connectStdio, as main uses it: answers each request
+ * line, in chunks split mid-line, with a log line and a server notification mixed in.
  * @param {(msg: any) => any} answer
  */
 function fakeServer(answer) {
   /** @type {any[]} */
   const seen = [];
-  /** @type {ReturnType<typeof stdioRpc>} */
-  const rpc = stdioRpc((line) => {
+  const stdin = new PassThrough();
+  const stdout = new PassThrough();
+  stdin.on('data', splitLines((line) => {
     const msg = JSON.parse(line);
     seen.push(msg);
     if (!('id' in msg)) return;
     const out = `not json\n${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/message', params: {} })}\n${JSON.stringify({ jsonrpc: '2.0', id: msg.id, ...answer(msg) })}\n`;
     const mid = Math.floor(out.length / 2);
-    setImmediate(() => { rpc.receive(out.slice(0, mid)); rpc.receive(out.slice(mid)); });
-  });
-  return { rpc, seen };
+    setImmediate(() => { stdout.write(out.slice(0, mid)); stdout.write(out.slice(mid)); });
+  }));
+  const rpc = connectStdio({ input: stdin, output: stdout, timeoutMs: 1000 });
+  return { rpc, seen, stdout };
 }
 
 const TASK = { id: 't1', name: 'Nightly backup', platform: 'WINDOWS_TASK_SCHEDULER', category: null, schedule: '0 2 * * *', status: 'ACTIVE', nextRunTime: '2026-10-05T02:00:00.000Z', lastRunStatus: 'SUCCESS', lastRunAt: '2026-10-04T02:00:00.000Z' };
@@ -75,18 +80,37 @@ test('taskIdArg takes a short printable id and refuses the rest', () => {
   for (const bad of ['', '  ', 5, null, 'a\nb', 'x\u200b', 'y'.repeat(201)]) assert.throws(() => taskIdArg(bad), String(bad));
 });
 
-test('stdioRpc surfaces JSON-RPC errors, times out, and fails what is pending', async () => {
+test('the stdio client surfaces JSON-RPC errors, times out, and fails what is pending when the server goes (HOU-ARCH-004)', async () => {
   const { rpc } = fakeServer(() => ({ error: { code: -32601, message: 'Method not found' } }));
   await assert.rejects(rpc.request('x'), /Method not found/);
 
-  const silent = stdioRpc(() => {}, 20);
-  await assert.rejects(silent.request('initialize'), /didn't answer initialize/);
+  const silent = connectStdio({ input: new PassThrough(), output: new PassThrough(), timeoutMs: 20 });
+  await assert.rejects(silent.request('initialize'), /no answer in 0 s/);
 
-  const dying = stdioRpc(() => {});
+  const out = new PassThrough();
+  const dying = connectStdio({ input: new PassThrough(), output: out });
   const p = dying.request('tools/call');
-  dying.receive('{"jsonrpc":"2.0","id":99,"result":{}}\n{"jsonrpc":"2.0","id":1,"method":"sampling/createMessage"}\n');
-  dying.fail(new Error('exited (1)'));
+  out.write('{"jsonrpc":"2.0","id":99,"result":{}}\n');
+  dying.close('exited (1)');
   await assert.rejects(p, /exited \(1\)/);
+});
+
+test('splitLines frames newline-delimited lines across chunks and bytes, stops on false, and refuses an overlong line', () => {
+  /** @type {string[]} */
+  const got = [];
+  const push = splitLines((l) => { got.push(l); return l !== 'stop'; });
+  const bytes = Buffer.from('a\né');
+  push('{"x"');
+  push(':1}\nb');
+  push(bytes.subarray(0, bytes.length - 1));
+  push(bytes.subarray(bytes.length - 1));
+  push('\nstop\nignored\n');
+  assert.deepEqual(got, ['{"x":1}', 'ba', 'é', 'stop']);
+  let long = 0;
+  const capped = splitLines(() => {}, { maxLine: 4, onTooLong: () => { long++; } });
+  capped('12345');
+  capped('\n6\n');
+  assert.equal(long, 1);
 });
 
 test('taskRows: tool errors throw their text, malformed rows are dropped or nulled', () => {

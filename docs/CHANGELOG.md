@@ -15,6 +15,7 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
+- **One way to read newline-delimited JSON, and one stdio MCP client.** `splitLines()` in `core/client.js` frames the Control API's lines, its clients' and MCP stdio's. The Cronsole sidebar now talks to Cronsole's server through the gateway's `connectStdio`, so it answers the server's pings and refuses its other requests like any MCP server's; the sidebar's own client is gone. *Audit 2026-12-09, HOU-ARCH-004.*
 - **Claude Code and Codex are found however you installed them.** Besides the native installer's place, the Core looks in npm's global folder (Claude Code's `bin\claude.exe` there is native) and in every folder on its `PATH`, where winget links a CLI, following a link to the real file. *Audit 2026-12-09, HOU-AIMCP-003.*
 - **Terminals work with a screen reader.** Settings › Terminal › **Screen reader support** turns on xterm's screen-reader mode, so Narrator, NVDA or JAWS read what a terminal prints. Its default follows Windows: on while a screen reader runs. The cursor stops blinking while Windows is set to show fewer animations. *Audit 2026-12-09, HOU-UX-015.*
 - **The chat says what each answer cost.** A small line under the answer gives the tokens in (and how many came from the cache), the tokens out and the number of requests, as the API counted them. A stopped or failed turn still shows its finished requests. *Audit 2026-12-09, HOU-AIMCP-004.*
