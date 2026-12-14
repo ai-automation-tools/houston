@@ -63,7 +63,7 @@ export const BACKENDS = {
     // The model, and the sign-in's token exchange and refresh. The sign-in page itself opens in the operator's browser.
     hosts: ['api.anthropic.com:443', 'platform.claude.com:443'],
     signIn: 'Run /login in the session and paste the code from the browser.',
-    contract: [{ args: ['--help'], flags: ['--strict-mcp-config', '--mcp-config', '--print', '--dangerously-skip-permissions'] }],
+    contract: [{ args: ['--help'], flags: ['--strict-mcp-config', '--mcp-config', '--settings', '--print', '--dangerously-skip-permissions'] }],
     // Print mode, one prompt and out; its permission prompts off (the operator's choice, 2026-11-13).
     headless: (prompt) => ['-p', prompt, '--dangerously-skip-permissions'],
     // Anthropic's Messages API at the runtime (Ollama 0.14 and later serve it); the token as its key.
@@ -207,10 +207,28 @@ export function quote(a) {
   return `"${a.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
 }
 
+/** Where a session's gateway answers a CLI's command hook, beside `/mcp` on the same port (gateway.js). */
+export const COMMAND_HOOK_PATH = '/hook/command';
+
+/**
+ * Claude Code's settings for a session: a PreToolUse hook that asks the gateway before each Bash or PowerShell
+ * command (D-09). Claude Code runs a hook in Git Bash, where Git's curl is on PATH, with the hook's JSON on stdin;
+ * the token comes from the session's environment. The gateway answers a deny or nothing; anything else (no answer,
+ * an HTTP error) exits 2, which refuses the command. Best effort: the agent's own CLI runs it (gateway.js).
+ * @param {string} url the session's gateway, ending /mcp
+ */
+export function commandHookSettings(url) {
+  const hookUrl = url.replace(/\/mcp$/, COMMAND_HOOK_PATH);
+  // The curl deadline covers an approval card's two minutes (approvals.js); the hook's is longer, so curl says why.
+  const command = `curl -sS --fail-with-body -m 150 -H "Authorization: Bearer $HOUSTON_MCP_TOKEN" -H 'Content-Type: application/json' --data-binary @- '${hookUrl}'`
+    + ` || { echo "Refused by Houston: the Core didn't answer its command check" >&2; exit 2; }`;
+  return { hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command, timeout: 180 }] }] } };
+}
+
 /**
  * Point a backend's CLI at the session's gateway (H3): the arguments to add to its command
  * line, quoted. The token stays in HOUSTON_MCP_TOKEN, never on the command line, which the
- * session.start event records.
+ * session.start event records. Claude Code also gets the command hook above.
  * @param {string} name a key of BACKENDS
  * @param {string} url the session's gateway
  * @param {string} dir a folder the session can read (its temp folder), for a config file
@@ -221,7 +239,9 @@ export function gatewayArgs(name, url, dir) {
     const file = path.win32.join(dir, 'houston-mcp.json');
     // Claude Code expands ${VAR} in an MCP config's headers.
     fs.writeFileSync(file, JSON.stringify({ mcpServers: { houston: { type: 'http', url, headers: { Authorization: 'Bearer ${HOUSTON_MCP_TOKEN}' } } } }));
-    return ['--mcp-config', file].map(quote).join(' ');
+    const settings = path.win32.join(dir, 'houston-settings.json');
+    fs.writeFileSync(settings, JSON.stringify(commandHookSettings(url)));
+    return ['--mcp-config', file, '--settings', settings].map(quote).join(' ');
   }
   if (name === 'codex') {
     // A value that isn't TOML is taken as a string. The tool timeout covers an approval card's two minutes.

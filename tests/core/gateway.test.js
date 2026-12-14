@@ -601,3 +601,59 @@ test('toolFlags marks hidden characters, instruction-like text and long descript
   assert.match(String(toolListProblem(Array.from({ length: TOOL_LIMITS.tools + 1 }, (_, i) => ({ name: `t${i}` })))), /at most 200/);
   assert.match(String(toolListProblem([{ name: 'd', description: 'z'.repeat(TOOL_LIMITS.description + 1) }])), /d's description/);
 });
+
+test('a CLI\'s command hook is checked against command grants: a deny, a list, an ask on the card, none, unattended, malformed (D-09)', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
+  const { agent, session, events, approvals } = await setup(t);
+  /** @param {any} s @param {unknown} body @param {string} [token] */
+  const hook = async (s, body, token = s.gw.token) => {
+    const r = await fetch(`http://127.0.0.1:${s.port}/hook/command`, {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: typeof body === 'string' ? body : JSON.stringify(body),
+    });
+    return { status: r.status, body: /** @type {any} */ (await r.json().catch(() => null)) };
+  };
+  const bash = (/** @type {string} */ command) => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command, description: 'x' } });
+  const why = (/** @type {any} */ r) => (r.body?.hookSpecificOutput?.permissionDecision === 'deny' ? r.body.hookSpecificOutput.permissionDecisionReason : null);
+
+  // No command grants: anything runs, as before; the CLI's own prompts decide.
+  agent('local:free', []);
+  const free = await session('local:free');
+  assert.deepEqual(await hook(free, bash('npm run build')), { status: 200, body: {} });
+
+  agent('local:dev', [['command:npm test', 'run'], ['command:git push*', 'run', 'deny'], ['command:npm publish*', 'run', 'ask']]);
+  const dev = await session('local:dev');
+  assert.deepEqual((await hook(dev, bash('npm test'))).body, {}, 'an allow leaves it to the CLI');
+  assert.match(why(await hook(dev, bash('git push origin main'))) ?? '', /^Refused by Houston: a command grant denies it/);
+  assert.match(why(await hook(dev, bash('curl https://example.com'))) ?? '', /^Refused by Houston: no command grant allows it/);
+
+  // An ask waits on the card, which shows the whole command.
+  const asked = hook(dev, bash('npm publish --tag next'));
+  let card;
+  for (let i = 0; i < 50 && !card; i++) { await new Promise((r) => setTimeout(r, 20)); card = approvals.list()[0]; }
+  assert.ok(card, 'a card is waiting');
+  assert.deepEqual([card.action, card.resource.type, card.resource.id], ['command.run', 'Command', 'npm publish --tag next']);
+  approvals.decide(card.id, 'once');
+  assert.deepEqual((await asked).body, {});
+  const again = hook(dev, bash('npm publish --tag next'));
+  for (let i = 0; i < 50 && !approvals.list().length; i++) await new Promise((r) => setTimeout(r, 20));
+  approvals.decide(approvals.list()[0].id, 'deny');
+  assert.match(why(await again) ?? '', /denied by the operator/, 'once is that command only');
+
+  // Unattended, an ask is a deny with nobody asked.
+  const night = await session('local:dev', { attended: false });
+  assert.match(why(await hook(night, bash('npm publish'))) ?? '', /unattended/);
+  assert.equal(approvals.list().length, 0);
+
+  // Malformed input is refused, and the endpoint has the gateway's own checks.
+  assert.match(why(await hook(dev, { tool_name: 'Bash', tool_input: {} })) ?? '', /no command/);
+  assert.equal((await hook(dev, bash('npm test'), 'nope')).status, 401);
+  assert.equal((await hook(dev, 'not json')).status, 400);
+
+  const runs = events().filter((e) => e.type === 'command.run');
+  assert.deepEqual(runs.map((e) => [e.identity.subject, e.resource.id, e.decision.result]), [
+    ['local:free', 'npm run build', 'allow'], ['local:dev', 'npm test', 'allow'], ['local:dev', 'git push origin main', 'deny'],
+    ['local:dev', 'curl https://example.com', 'deny'], ['local:dev', 'npm publish --tag next', 'allow'], ['local:dev', 'npm publish --tag next', 'deny'],
+    ['local:dev', 'npm publish', 'deny'], ['local:dev', '(no command)', 'deny'],
+  ]);
+  assert.ok(runs.every((e) => e.session_id && e.decision.reasons.some((r) => /PreToolUse hook \(best effort\)/.test(r))));
+  assert.ok(runs[4].approval?.id, 'an allowed ask names its card');
+});

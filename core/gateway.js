@@ -28,6 +28,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ARGS_SHOWN_MAX } from './approvals.js';
 import { canonical } from './audit.js';
+import { COMMAND_HOOK_PATH } from './backends.js';
 import { startEgressProxy } from './egress.js';
 import { OPERATOR } from './identities.js';
 import { DEFAULT_PROFILE, profileOf } from './profiles.js';
@@ -669,6 +670,60 @@ export function createGateway({
       }
     }
 
+    /**
+     * A command the agent's CLI is about to run, from its PreToolUse hook (D-09; Claude Code's, backends.js), checked
+     * against the identity's `command:` grants as a session's start command is (runner.js): a matching deny refuses it,
+     * an identity with any allow or ask command grant runs only what one covers, an ask waits for the operator's card,
+     * and an identity with no command grants runs anything, as before. Best effort: the agent's own CLI runs the hook,
+     * so the agent can get around it; file and net grants are what the container enforces.
+     * @param {any} input the hook's JSON: tool_name, tool_input.command
+     * @returns {Promise<object>} the hook's answer: a deny, or {} to leave the CLI's own permission prompts to decide
+     */
+    async function commandHook(input) {
+      const command = isObject(input) && isObject(input.tool_input) && typeof input.tool_input.command === 'string' ? input.tool_input.command : null;
+      const shown = vault.redact(command ?? '');
+      // The card shows the id (describeAsk), so the whole command up to the card's limit; a longer one is refused, not asked.
+      const resource = { type: 'Command', id: shown.slice(0, ARGS_SHOWN_MAX) || '(no command)', args_hash: crypto.createHash('sha256').update(command ?? '').digest('hex') };
+      const by = `checked by the session's ${typeof input?.tool_name === 'string' ? `${input.tool_name.slice(0, 40)} ` : ''}PreToolUse hook (best effort)`;
+      /** @param {'allow' | 'deny'} result @param {string} reason @param {import('./policy.js').Decision | null} d @param {string} [approvalId] */
+      const record = (result, reason, d, approvalId) => event('command.run', 'command.run', s.identity, s.id, resource,
+        { result, policy_version: s.policy.policyVersion, ...(d?.live_policy_version ? { live_policy_version: d.live_policy_version } : {}), policy_ids: d?.determining_policies ?? [], reasons: [reason, by] },
+        approvalId ? { approval: { id: approvalId } } : {});
+      /** @param {string} reason @param {import('./policy.js').Decision | null} d @param {string} [approvalId] */
+      const refuse = (reason, d, approvalId) => {
+        record('deny', reason, d, approvalId);
+        const hint = d ? ` The operator can see why with: npm run ctl -- policy.explain identity=${s.identity} action=command.run resource=<the command>` : '';
+        return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `Refused by Houston: ${reason}.${hint}` } };
+      };
+      if (command === null || !command.trim()) return refuse('the hook sent no command', null);
+
+      const d = decideLive({ principal: { type: 'Identity', id: s.identity }, action: 'command.run', resource: { type: 'Command', id: command }, context: { session_id: s.id, attended: s.attended } },
+        { ...s.policy, now: now() });
+      const t = now().getTime();
+      const listed = (s.policy.current?.().grants ?? s.policy.grants)
+        .some((g) => g.resource.startsWith('command:') && g.effect !== 'deny' && !(g.expires_at != null && !(Date.parse(g.expires_at) > t)));
+      if (d.decision === 'deny') {
+        if (d.reasons.includes('explicit deny')) return refuse(`a command grant denies it (${d.determining_policies.join(', ')})`, d);
+        if (listed) return refuse(`no command grant allows it (${d.reasons.join('; ')})`, d);
+        record('allow', 'the identity has no command grants, so any command runs', d);
+        return {};
+      }
+      /** @type {string | undefined} */
+      let approvalId;
+      if (d.decision === 'ask') {
+        if (!approvals) return refuse('ask is deny without an approval inbox', d);
+        if (shown.length > ARGS_SHOWN_MAX) return refuse(`the command is too long to review (${shown.length} characters; an approval card shows at most ${ARGS_SHOWN_MAX})`, d);
+        const o = await approvals.ask({
+          identity: s.identity, containment: containmentOf(s.identity), session_id: s.id, workspace: s.workspace.replaceAll('/', '\\'), action: 'command.run', resource,
+          policy_version: s.policy.policyVersion, policy_ids: d.determining_policies,
+        });
+        if (o.result !== 'allow') return refuse(o.reason, d, o.approval_id);
+        approvalId = o.approval_id;
+      }
+      record('allow', d.decision === 'ask' ? 'allowed by the operator' : 'allowed', d, approvalId);
+      return {};
+    }
+
     /** @param {any} msg @param {boolean} modern @param {AbortSignal} signal @returns {Promise<import('./mcp-protocol.js').Response | null>} */
     async function answer(msg, modern, signal) {
       if (!isObject(msg) || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return rpcError(null, -32600, 'Invalid request');
@@ -713,7 +768,8 @@ export function createGateway({
       if (!isLoopbackHost(req.headers.host)) return refuse(403, 'Forbidden host');
       if (req.headers.origin !== undefined && !isLoopbackOrigin(req.headers.origin)) return refuse(403, 'Forbidden origin');
       if (!bearerMatches(req.headers.authorization, token)) return refuse(401, 'Missing or wrong token');
-      if (new URL(req.url || '/', 'http://x').pathname !== '/mcp') return reply(404, { error: 'Not found' });
+      const pathname = new URL(req.url || '/', 'http://x').pathname;
+      if (pathname !== '/mcp' && pathname !== COMMAND_HOOK_PATH) return reply(404, { error: 'Not found' });
       if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return reply(405, { error: 'Method not allowed' }); }
 
       /** @type {Buffer[]} */
@@ -727,6 +783,10 @@ export function createGateway({
         if (res.headersSent) return;
         let msg;
         try { msg = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return reply(400, rpcError(null, -32700, 'Parse error')); }
+        if (pathname === COMMAND_HOOK_PATH) {
+          // Any failure is an HTTP error, which the hook turns into a refusal: it fails closed.
+          try { return reply(200, await commandHook(msg)); } catch { return reply(500, { error: 'Internal error' }); }
+        }
         const { modern, reject } = checkRequest(msg, req.headers);
         if (reject) return reply(reject.status, reject.out);
         const gone = new AbortController();

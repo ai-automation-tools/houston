@@ -59,17 +59,29 @@ test('gatewayArgs points each CLI at the session gateway, with the token left in
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'houston-gwargs-'));
   // Windows paths, as the Core builds them; on Linux CI this is a file named with a backslash.
   const file = path.win32.join(dir, 'houston-mcp.json');
+  const settings = path.win32.join(dir, 'houston-settings.json');
   try {
     const url = 'http://127.0.0.1:50123/mcp';
     const claude = gatewayArgs('claude-code', url, dir);
     assert.ok(claude.startsWith('--mcp-config '));
+    assert.ok(claude.includes(' --settings '), claude);
     const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
     assert.deepEqual(cfg, { mcpServers: { houston: { type: 'http', url, headers: { Authorization: 'Bearer ${HOUSTON_MCP_TOKEN}' } } } });
+    // The command hook (D-09): every Bash or PowerShell command goes to the gateway's hook path first, the token from the environment.
+    const hook = JSON.parse(fs.readFileSync(settings, 'utf8')).hooks.PreToolUse;
+    assert.equal(hook.length, 1);
+    assert.equal(hook[0].matcher, 'Bash|PowerShell');
+    const run = hook[0].hooks[0];
+    assert.equal(run.type, 'command');
+    assert.ok(run.command.includes("'http://127.0.0.1:50123/hook/command'"), run.command);
+    assert.ok(run.command.includes('Bearer $HOUSTON_MCP_TOKEN'), 'the token stays in the environment');
+    assert.match(run.command, /--fail-with-body .*\|\| \{ .*exit 2; \}$/, 'no answer or an HTTP error refuses the command');
+    assert.ok(run.timeout * 1000 > 120_000, 'the hook outlasts an approval card');
     const codex = gatewayArgs('codex', url, dir);
     assert.match(codex, /mcp_servers\.houston\.url=http:\/\/127\.0\.0\.1:50123\/mcp/);
     assert.match(codex, /bearer_token_env_var=HOUSTON_MCP_TOKEN/);
     assert.equal(gatewayArgs('other', url, dir), '');
-  } finally { fs.rmSync(file, { force: true }); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(file, { force: true }); fs.rmSync(settings, { force: true }); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('a prompt runs Claude Code and Codex unattended, their prompts off; interactive has no tail', () => {
@@ -99,7 +111,7 @@ test('quote: every argument comes back as it went in, through a real Windows pro
 test('a backend check reads the version and names a contract flag the help no longer lists, once per program file (HOU-AIMCP-003)', async () => {
   const { checkBackend, contractMissing, parseVersion, BACKENDS } = await import('../../core/backends.js');
   const where = { home: 'C:\\Users\\me', appData: 'C:\\Users\\me\\AppData\\Roaming', PATH: '' };
-  const help = '  -p, --print  one prompt\n  --mcp-config <configs...>\n  --strict-mcp-config\n';
+  const help = '  -p, --print  one prompt\n  --mcp-config <configs...>\n  --settings <file-or-json>\n  --strict-mcp-config\n';
   /** @type {string[][]} */
   const ran = [];
   const run = async (/** @type {string} */ _f, /** @type {string[]} */ args) => { ran.push(args); return args[0] === '--version' ? '2.1.341 (Claude Code)\n' : help; };
