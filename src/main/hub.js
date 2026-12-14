@@ -38,6 +38,9 @@ export function builtIn() {
   return engine;
 }
 
+/** At quit: stop the engine if it ever started, without starting one (and writing its config) to stop it. */
+export const stopBuiltIn = () => engine?.stop();
+
 /** The config a new profile starts with: no folders, ids relative to the user folder. @param {string} home */
 export const starterConfig = (home) => ({ base: home.replaceAll('\\', '/') });
 

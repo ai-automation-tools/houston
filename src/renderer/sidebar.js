@@ -8,6 +8,7 @@ import { diffAreas, gitUrl } from './shared/git.js';
 import { devUrl } from './shared/devservers.js';
 import { runLogUrl, runStateText } from './shared/runs.js';
 import { recentIcon } from './shared/recent.js';
+import { pausableTimer, toastMs } from './shared/toast.js';
 import { SIDE_GROUPS, groupOf } from './shared/sidegroups.js';
 import { STARTERS } from './shared/agents.js';
 import { isBrowserSource } from './shared/bookmarks.js';
@@ -2069,35 +2070,48 @@ function ago(at) {
   return `${Math.round(s / 86400)}d`;
 }
 
-/** @param {string} text */
 /**
- * A note in the bottom left; several stack instead of covering each other. An action adds
- * one button (Show in folder) and keeps the note up a little longer. The stack (index.html) is
- * a polite status region from load; an error is said at once through the alert region instead
- * (HOU-UX-007), and its note is hidden from screen readers so it isn't read twice.
+ * A note in the bottom left, above the sidebar's footer; several stack instead of covering each
+ * other. Each has a close button, and its timer stops while the pointer or focus is on it. An
+ * error, or a result passed as `sticky` (Stop All's), stays until it's closed (HOU-UX-016). An
+ * action adds one button (Show in folder) and keeps the note up a little longer. The stack
+ * (index.html) is a polite status region from load; an error is said at once through the alert
+ * region instead (HOU-UX-007), and its text is hidden from screen readers so it isn't read twice.
  * @param {string} text
  * @param {{ label: string, run: () => void } | null} [action]
- * @param {{ error?: boolean }} [opts]
+ * @param {{ error?: boolean, sticky?: boolean }} [opts]
  */
-export function toast(text, action, { error = false } = {}) {
+export function toast(text, action, { error = false, sticky = false } = {}) {
   const stack = /** @type {HTMLElement} */ (document.getElementById('toasts'));
   const t = document.createElement('div');
-  t.textContent = text;
+  t.className = error ? 'toast error' : 'toast';
+  const body = document.createElement('span');
+  body.className = 'toast-text';
+  body.textContent = text;
+  t.append(body);
   if (error) {
-    t.setAttribute('aria-hidden', 'true');
+    body.setAttribute('aria-hidden', 'true');
     const alert = document.getElementById('sr-alert');
     if (alert) alert.textContent = text;
   }
-  Object.assign(t.style, {
-    maxWidth: '420px', padding: '10px 12px',
-    background: '#1f2937', border: '1px solid #374151', borderRadius: '8px', color: '#f4f4f5', whiteSpace: 'pre-line',
-  });
+  const ms = toastMs({ error, sticky, action: !!action });
+  const timer = ms === null ? null : pausableTimer(() => t.remove(), ms);
+  const remove = () => { timer?.cancel(); t.remove(); };
   if (action) {
-    const b = button(action.label, action.label, () => { action.run(); t.remove(); });
-    Object.assign(b.style, { marginLeft: '10px', background: 'transparent', border: '1px solid #4b5563', borderRadius: '5px', color: '#7dd3fc', padding: '2px 8px', cursor: 'pointer' });
+    const b = button(action.label, action.label, () => { action.run(); remove(); });
+    b.className = 'toast-action';
     t.append(b);
   }
+  const x = button('×', 'Dismiss', remove);
+  x.className = 'toast-close';
+  x.setAttribute('aria-label', 'Dismiss');
+  t.append(x);
+  if (timer) {
+    t.addEventListener('pointerenter', () => timer.pause());
+    t.addEventListener('pointerleave', () => { if (!t.contains(document.activeElement)) timer.resume(); });
+    t.addEventListener('focusin', () => timer.pause());
+    t.addEventListener('focusout', (e) => { if (!t.contains(/** @type {Node | null} */ (e.relatedTarget)) && !t.matches(':hover')) timer.resume(); });
+  }
   stack.append(t);
-  setTimeout(() => t.remove(), action ? 10_000 : 6000);
   return t;
 }

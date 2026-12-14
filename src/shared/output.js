@@ -63,14 +63,25 @@ export function lastLines(text, n) {
 }
 
 /**
- * The buffer with `data` appended, keeping only the newest `max` characters.
+ * The buffer with `data` appended, keeping the newest `max` characters. It trims lazily:
+ * the buffer grows to 1.5 × `max` before it's cut back to `max`, so a noisy terminal costs
+ * one copy per `max / 2` characters, not one per chunk. Read it through `tailOutput()`.
  * @param {string} buffer
  * @param {string} data
  * @param {number} [max]
  */
 export function appendOutput(buffer, data, max = OUTPUT_MAX_CHARS) {
   const next = buffer + data;
-  return next.length > max ? next.slice(-max) : next;
+  return next.length > max * 1.5 ? next.slice(-max) : next;
+}
+
+/**
+ * The newest `max` characters of a buffer `appendOutput()` keeps.
+ * @param {string} buffer
+ * @param {number} [max]
+ */
+export function tailOutput(buffer, max = OUTPUT_MAX_CHARS) {
+  return buffer.length > max ? buffer.slice(-max) : buffer;
 }
 
 /** How long a terminal's output waits to go out with what follows it, and how much it holds before it goes at once. */

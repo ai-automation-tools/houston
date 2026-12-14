@@ -531,6 +531,8 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
       // Closing a contained session's tab stops the session, as in the app.
       kill: async (/** @type {number} */ id) => { const t = terms.get(id); terms.delete(id); t?.onClose?.(); },
       write: (/** @type {number} */ id, /** @type {string} */ data) => type(id, data),
+      // Nothing in the demo reads a terminal, so sharing is only the mark on its tab.
+      share: async (/** @type {number} */ _id, /** @type {boolean} */ on) => on === true,
       setActive: () => {},
       resize: () => {},
       onData: listen('term:data'),

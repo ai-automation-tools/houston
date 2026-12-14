@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ROOT_ARGS, STATUS_ARGS, diffAreas, diffArgs, diffLines, gitFromUrl, gitUrl, parseStatus } from '../src/shared/git.js';
+import { FILTER_ARGS, ROOT_ARGS, STATUS_ARGS, diffAreas, diffArgs, diffLines, filterRefusal, gitFromUrl, gitUrl, parseStatus } from '../src/shared/git.js';
 
 test('every git call switches off what a repo could make it run', () => {
-  for (const args of [ROOT_ARGS, STATUS_ARGS, diffArgs('staged', 'a'), diffArgs('unstaged', 'a'), diffArgs('untracked', 'a')]) {
+  for (const args of [ROOT_ARGS, FILTER_ARGS, STATUS_ARGS, diffArgs('staged', 'a'), diffArgs('unstaged', 'a'), diffArgs('untracked', 'a')]) {
+    // Global options first: no index.lock, so the viewer never writes.
+    assert.equal(args[0], '--no-optional-locks', args.join(' '));
     assert.ok(args.includes('core.fsmonitor=false') && args.includes('diff.external=') && args.includes('--no-pager'), args.join(' '));
   }
   for (const area of /** @type {const} */ (['staged', 'unstaged', 'untracked'])) {
@@ -16,6 +18,14 @@ test('every git call switches off what a repo could make it run', () => {
   assert.ok(diffArgs('staged', 'a').includes('--cached'));
   assert.ok(!diffArgs('unstaged', 'a').includes('--cached'));
   assert.deepEqual(diffArgs('untracked', 'new.js').slice(-4), ['--no-index', '--', '/dev/null', 'new.js']);
+});
+
+test('a repo whose own config defines a filter is refused, by name', () => {
+  assert.equal(filterRefusal(''), null);
+  assert.equal(filterRefusal('\n'), null);
+  const why = filterRefusal('filter.evil.clean\nfilter.evil.smudge\nfilter.lfs.process\n');
+  assert.match(String(why), /\(evil, lfs\)/);
+  assert.deepEqual(FILTER_ARGS.slice(-4), ['--local', '--name-only', '--get-regexp', '^filter\\.']);
 });
 
 test('parseStatus reads the branch, ahead and behind, and every kind of entry', () => {

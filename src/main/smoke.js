@@ -205,13 +205,15 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       const treeInfo = { label: tree?.getAttribute('aria-label') ?? null, items: items.length, levels: [...new Set(items.map((i) => i.getAttribute('aria-level')))], expanded: items.filter((i) => i.hasAttribute('aria-expanded')).map((i) => i.getAttribute('aria-expanded')), tabStops: items.filter((i) => i.tabIndex === 0).length, downMoved, endMoved };
       const live = ['toasts', 'sr-status', 'sr-alert'].filter((id) => document.getElementById(id)?.matches('[role=status],[role=alert],[aria-live]'));
       const noisy = ['mcp-list', 'panel-dev', 'panel-agents', 'logs-list', 'panel-integrations'].filter((id) => document.getElementById(id)?.hasAttribute('aria-live'));
-      return { expandedRows: expanded, searchResults: results, groups, terminals, hubDot: document.getElementById('hub-status').className, live, noisy, tree: treeInfo };
+      const csp = document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content') ?? '';
+      return { expandedRows: expanded, searchResults: results, groups, terminals, hubDot: document.getElementById('hub-status').className, live, noisy, tree: treeInfo, csp };
     })()`);
     console.log(`[smoke] shell checks=${JSON.stringify(checks)}`);
     check('a terminal opened at start', checks.terminals >= 1, checks);
     check('Hub: the Files tree loads and expands', checks.expandedRows > 1 && /ok/.test(checks.hubDot), checks);
     check('Hub: the search box finds README files', checks.searchResults > 0, checks);
     check('Files is a tree: treeitems with levels and open state, one Tab stop (HOU-UX-006)', checks.tree.label === 'Files' && checks.tree.items > 1 && checks.tree.levels.includes('2') && checks.tree.expanded.includes('true') && checks.tree.tabStops === 1 && checks.tree.downMoved && checks.tree.endMoved, checks.tree);
+    check("the shell's CSP shuts base, forms, objects and frames (HOU-SEC-025)", ["base-uri 'none'", "form-action 'none'", "object-src 'none'", "frame-src 'none'", "script-src 'self'"].every((d) => checks.csp.includes(d)), checks.csp);
     check('the status and alert regions are there from load, and no list is a live region (HOU-UX-007)', checks.live.length === 3 && !checks.noisy.length, { live: checks.live, noisy: checks.noisy });
     fs.mkdirSync(dir, { recursive: true });
     await shot('tab.png', tab.view.webContents);
@@ -286,19 +288,36 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         headers: { Authorization: `Bearer ${token}` },
         body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } }),
       }).then((r) => r.json()).then((r) => r.result?.structuredContent ?? r);
-      // open_tab waits on the bar the first time for a host; Run allows it until restart, so the second doesn't ask.
+      // Answer the confirm bar the way a person would, and say what it showed (null: no bar).
+      const answerBar = async () => {
+        await wait(500);
+        return wc.executeJavaScript(`(() => {
+          const bar = document.getElementById('confirm-bar');
+          const text = bar.hidden ? null : { cmd: document.getElementById('confirm-cmd').textContent, where: document.getElementById('confirm-where').textContent };
+          if (text) document.getElementById('confirm-run').click();
+          return text;
+        })()`);
+      };
+      // HOU-SEC-001: each new address waits on the bar, and the tab opens in the agent partition, without the
+      // browse session's cookies; the same address again doesn't ask, another one on that host does.
+      await browseSession.cookies.set({ url: 'https://example.org/', name: 'houston_smoke', value: 'signed-in' });
       const opening = call('open_tab', { url: 'example.org', background: true });
-      await wait(500);
-      const openBar = await wc.executeJavaScript(`(() => {
-        const bar = document.getElementById('confirm-bar');
-        const text = bar.hidden ? null : document.getElementById('confirm-cmd').textContent;
-        document.getElementById('confirm-run').click();
-        return text;
-      })()`);
+      const openBar = await answerBar();
       const opened = await opening;
-      const again = await call('open_tab', { url: 'https://example.org/again', background: true });
-      console.log(`[smoke] mcp open_tab bar=${JSON.stringify(openBar)} opened=${JSON.stringify(opened)} again=${JSON.stringify(again)}`);
-      check('open_tab shows the address on the bar, opens on Run, and opens that host again without asking', openBar === 'https://example.org' && Number.isInteger(opened?.id) && /example\.org/.test(opened?.url) && Number.isInteger(again?.id), { openBar, opened, again });
+      const sameUrl = call('open_tab', { url: 'example.org', background: true });
+      const sameBar = await answerBar();
+      const same = await sameUrl;
+      const otherUrl = call('open_tab', { url: 'https://example.org/again', background: true });
+      const otherBar = await answerBar();
+      const again = await otherUrl;
+      const agentTab = tabs.tabs.get(opened?.id);
+      const agentCookies = agentTab ? await agentTab.view.webContents.session.cookies.get({ url: 'https://example.org/' }) : null;
+      const cookieless = { partition: agentTab ? agentTab.view.webContents.session !== browseSession : null, cookies: agentCookies?.map((c) => c.name) ?? null, listed: (await call('list_tabs', {}))?.tabs?.find((/** @type {any} */ t) => t.id === opened?.id)?.cookieless };
+      console.log(`[smoke] mcp open_tab bar=${JSON.stringify(openBar)} same=${JSON.stringify(sameBar)} other=${JSON.stringify(otherBar)} opened=${JSON.stringify(opened)} again=${JSON.stringify(again)} cookieless=${JSON.stringify(cookieless)}`);
+      check('open_tab shows the whole address on the bar, opens on Run, asks again for a new address on the same host but not for the same one (HOU-SEC-001)',
+        openBar?.cmd === 'https://example.org' && /without your cookies/.test(openBar.where) && Number.isInteger(opened?.id) && /example\.org/.test(opened?.url)
+          && sameBar === null && Number.isInteger(same?.id) && otherBar?.cmd === 'https://example.org/again' && Number.isInteger(again?.id), { openBar, sameBar, otherBar, opened, same, again });
+      check("an MCP client's tab has none of the browse session's cookies (HOU-SEC-001)", cookieless.partition === true && Array.isArray(cookieless.cookies) && !cookieless.cookies.includes('houston_smoke') && cookieless.listed === true, cookieless);
       const listed = await call('list_tabs', {});
       const found = await call('sidebar_search', { query: 'README', limit: 5 });
       const recent = await call('recent', { limit: 3 });
@@ -331,6 +350,17 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       const output = await call('terminal_read', { lines: 5 });
       const sessions = await call('list_terminals', {});
       console.log(`[smoke] mcp list_terminals=${JSON.stringify(sessions)}`);
+      // HOU-SEC-002: the user's own terminal (the one opened at start) is neither listed nor read until they share it.
+      const own = terminals.listSessions().find((t) => !t.run && !t.agent);
+      const ownBefore = own ? await call('terminal_read', { terminal: own.id, lines: 1 }) : null;
+      if (own) terminals.setShared(own.id, true);
+      const ownShared = own ? await call('terminal_read', { terminal: own.id, lines: 1 }) : null;
+      const ownListed = own ? (await call('list_terminals', {}))?.terminals?.some((/** @type {any} */ t) => t.id === own.id) : null;
+      if (own) terminals.setShared(own.id, false);
+      const shareCheck = { own: own?.id ?? null, unlisted: !sessions?.terminals?.some((/** @type {any} */ t) => t.id === own?.id), before: JSON.stringify(ownBefore).slice(0, 160), shared: ownShared?.terminal ?? null, listed: ownListed };
+      console.log(`[smoke] terminal share=${JSON.stringify(shareCheck)}`);
+      check("the user's own terminal is left out of list_terminals and refused by terminal_read until they share it (HOU-SEC-002)",
+        own !== undefined && shareCheck.unlisted && /isn't shared with agents/.test(shareCheck.before) && shareCheck.shared === own.id && shareCheck.listed === true, shareCheck);
       console.log(`[smoke] mcp terminal_read terminal=${output.terminal} text=${JSON.stringify(output.text?.slice(-200))}`);
       check('terminal_read reads back what the command printed, with the MCP address it was given', output.terminal === ranOut?.terminal && /acc-smoke http:\/\/127\.0\.0\.1:\d+\/mcp/.test(output.text || ''), output.text?.slice(-200));
       check('list_terminals shows the new terminal as active', sessions?.terminals?.some((/** @type {any} */ s) => s.id === ranOut?.terminal && s.active), sessions);
@@ -404,9 +434,20 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         && history.page?.url === `acc://runlog/${failed?.run}` && /failed \(exit 3\)/.test(history.page.note || '') && /about to fail/.test(history.page.text) && history.page.scripts === 0
         && JSON.stringify(history.saved.slice(-3)) === '["succeeded","failed","cancelled"]', history);
       console.log(`[smoke] terminal raw tail=${JSON.stringify(terminals.read()?.raw?.slice(-400))}`);
-      const page = await call('read_tab', { tab: tab.view.webContents.id });
-      console.log(`[smoke] mcp read_tab title=${JSON.stringify(page.title)} chars=${page.text?.length} truncated=${page.truncated} start=${JSON.stringify(page.text?.slice(0, 60))}`);
+      // HOU-SEC-001: the user's own tab is read only after Run, once per page; the client's own tab at once.
+      const reading = call('read_tab', { tab: tab.view.webContents.id });
+      const readBar = await answerBar();
+      const page = await reading;
+      const rereading = call('read_tab', { tab: tab.view.webContents.id });
+      const rereadBar = await answerBar();
+      await rereading;
+      const ownTab = opened?.id ? call('read_tab', { tab: opened.id }) : null;
+      const ownBar = ownTab ? await answerBar() : 'no tab';
+      const ownPage = ownTab ? await ownTab : null;
+      console.log(`[smoke] mcp read_tab bar=${JSON.stringify(readBar)} reread=${JSON.stringify(rereadBar)} own=${JSON.stringify(ownBar)} title=${JSON.stringify(page.title)} chars=${page.text?.length} truncated=${page.truncated} start=${JSON.stringify(page.text?.slice(0, 60))}`);
       if (!process.env.ACC_SMOKE_URL) check('read_tab reads the page text', /Example Domain/.test(page.title || '') && page.text?.length > 0, page.title);
+      check("read_tab asks before reading the user's own tab, once per page, and reads a tab the client opened at once (HOU-SEC-001)",
+        /^https:\/\/example\.com/.test(String(readBar?.cmd)) && /read the text of your tab/.test(String(readBar?.where)) && rereadBar === null && ownBar === null && typeof ownPage?.text === 'string', { readBar, rereadBar, ownBar, ownPage: ownPage?.title });
       // cron_tasks answers with the list, or says what to set when Cronsole isn't configured.
       const cronOut = await fetch(url, {
         method: 'POST',
@@ -525,10 +566,30 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       const on = document.getElementById('pref-dotsFirst').checked;
       document.getElementById('pref-dotsFirst').click();
       await pause(500);
-      return { folders, depth, refused, on, off: !document.getElementById('pref-dotsFirst').checked };
+      const off = !document.getElementById('pref-dotsFirst').checked;
+      // Panel layout presets (HOU-UX-009): Focus on the terminal sizes it past the default, Default puts it back.
+      const termH = () => getComputedStyle(document.documentElement).getPropertyValue('--term-h').trim();
+      document.querySelector('[data-preset="terminal"]')?.click();
+      await pause(200);
+      const focused = termH();
+      document.querySelector('[data-preset="default"]')?.click();
+      await pause(200);
+      return { folders, depth, refused, on, off, presets: { focused, reset: termH() } };
     })()`).catch((/** @type {Error} */ err) => ({ error: err.message }));
     await wc.executeJavaScript(`document.getElementById('prefs-close')?.click()`);
+    // Closing Settings gives focus back to what opened it (HOU-UX-016).
+    hubPrefs.focusBack = await wc.executeJavaScript(`(async () => {
+      const b = document.getElementById('settings-open');
+      b.focus();
+      b.click();
+      for (let i = 0; i < 20 && document.getElementById('prefs').hidden; i++) await new Promise((r) => setTimeout(r, 100));
+      document.getElementById('prefs-close')?.click();
+      return document.activeElement?.id ?? null;
+    })()`).catch((/** @type {Error} */ err) => err.message);
     console.log(`[smoke] hub settings=${JSON.stringify(hubPrefs)}`);
+    check('Settings › Files: Focus on the terminal sizes the terminal panel, Default puts it back to 280 px and saves it (HOU-UX-009)',
+      Boolean(hubPrefs.presets && parseInt(hubPrefs.presets.focused, 10) > 280 && hubPrefs.presets.reset === '280px' && store.layout().terminalHeight === 280), hubPrefs.presets);
+    check('closing Settings gives focus back to the button that opened it (HOU-UX-016)', hubPrefs.focusBack === 'settings-open', hubPrefs.focusBack);
     check("Settings shows Project Hub's folders and scan depth, and refuses a network folder before the scanner hears of it",
       hubPrefs.folders > 0 && hubPrefs.depth >= 1 && hubPrefs.depth <= 32 && /full path to a folder on this machine/.test(hubPrefs.refused), hubPrefs);
     check('Settings › Files › Dot-folders first saves and turns off again', hubPrefs.on === true && hubPrefs.off === true && store.layout().dotsFirst === false, hubPrefs);
@@ -1245,8 +1306,14 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           for (let i = 0; i < 100; i++) { left = (await window.acc.agents.info()).rows?.[0]?.sessions.length; if (left === 0) break; await pause(50); }
           const ms = Date.now() - t0;
           let toast = null;
-          for (let i = 0; i < 50 && !toast; i++) { toast = [...document.querySelectorAll('#toasts > div')].find((d) => d.textContent.startsWith('Stop All:'))?.textContent ?? null; if (!toast) await pause(100); }
-          return { running, left, ms, toast };
+          let el = null;
+          for (let i = 0; i < 50 && !el; i++) { el = [...document.querySelectorAll('#toasts > .toast')].find((d) => d.querySelector('.toast-text')?.textContent.startsWith('Stop All:')) ?? null; if (!el) await pause(100); }
+          toast = el?.querySelector('.toast-text')?.textContent ?? null;
+          // Its result stays until it's closed (HOU-UX-016): still there past the 6 s a note gets, then the × takes it.
+          if (el) await pause(6500);
+          const kept = Boolean(el?.isConnected);
+          el?.querySelector('.toast-close')?.click();
+          return { running, left, ms, toast, kept, closed: Boolean(el && !el.isConnected) };
         })()`);
         agentRun.stopAll.audit = (await ctl('audit.query', { type: 'stop.all' })).events.map((/** @type {any} */ e) => `${e.identity.subject} ${e.decision.reasons[0]}`);
         agentRun.stopAll.key = Menu.getApplicationMenu()?.getMenuItemById('stop-all')?.accelerator ?? null;
@@ -1538,7 +1605,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           && agentRun.approvals.decided.join() === 'example.org:443 deny deny,example.com:443 session allow' && agentRun.barAfter === true), agentRun);
       check('Stop All on the navbar ends every running session within 5 s, says how many, and is audited; the menu gives it Ctrl+Shift+Backspace',
         Boolean(agentRun?.stopAll?.running === 2 && agentRun.stopAll.left === 0 && agentRun.stopAll.ms < 5000
-          && agentRun.stopAll.toast === 'Stop All: stopped 2 agent sessions.' && agentRun.stopAll.audit?.join() === 'local:operator 2 running'
+          && agentRun.stopAll.toast === 'Stop All: stopped 2 agent sessions.' && agentRun.stopAll.kept && agentRun.stopAll.closed && agentRun.stopAll.audit?.join() === 'local:operator 2 running'
           && agentRun.stopAll.key === 'CmdOrCtrl+Shift+Backspace'), agentRun?.stopAll);
       const lg = agentRun?.logs;
       check('the Logs tab lists the audit log newest first, filters by decision and by session, and shows an event whole on a click',

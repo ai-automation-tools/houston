@@ -69,8 +69,11 @@ model is [harness-requirements.md](docs/product/harness-requirements.md). In sho
   process, kept out of terminals, and sent only to the model's API.
 - **The window's MCP tools that act wait for a click.** `terminal_run`, `cron_run`,
   `tab_click` and `tab_fill` show what they'll do, and who asked (the name the client gave
-  itself), and run only on **Run**. `open_tab` asks the first time for each host since launch.
-  Contained sessions aren't readable through `terminal_read`. Tools that only look need no click.
+  itself), and run only on **Run**. `open_tab` asks for every new address and opens it in a
+  partition with none of your cookies or sign-ins, so open-then-read never sees a signed-in page;
+  `read_tab` asks before it reads any tab you opened yourself. `list_terminals` and
+  `terminal_read` see only `terminal_run`'s runs and terminals you share from the tab's menu,
+  never a contained session. The other tools that only look need no click.
 - **No shell path or argument crosses a trust boundary.** Terminal shells are fixed profiles;
   the UI picks a folder and a profile id. A `terminal_run` command runs in a new terminal
   opened for it, and never leaves the main process.

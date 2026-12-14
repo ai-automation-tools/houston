@@ -3,7 +3,7 @@
 // worked. Pure; the main process starts the sessions (src/main/terminal.js) and keeps
 // one Runs for the app, saved to runs.json so the history outlives a restart.
 
-import { appendOutput, cleanOutput } from './output.js';
+import { cleanOutput, tailOutput } from './output.js';
 
 export const RUNS_KEEP = 50;
 /** Output kept per finished run, newest characters. */
@@ -95,7 +95,7 @@ export class Runs {
 }
 
 /** @param {string | undefined} raw */
-const keep = (raw) => appendOutput('', raw ?? '', RUN_OUTPUT_MAX);
+const keep = (raw) => tailOutput(raw ?? '', RUN_OUTPUT_MAX);
 
 /**
  * What run_status reports, without the output, which the tool cleans and trims.

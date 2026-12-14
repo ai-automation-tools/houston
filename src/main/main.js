@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { appendLog, logCrashes, logError } from './applog.js';
 import { mark } from './startup.js';
-import { builtIn, hub, importHub, subscribeHubEvents } from './hub.js';
+import { hub, importHub, stopBuiltIn, subscribeHubEvents } from './hub.js';
 import { chat } from './chat.js';
 import { cronsole } from './cronsole.js';
 import { mcpLog, startMcp } from './mcp.js';
@@ -31,7 +31,7 @@ import { fileListing, isLocalFileUrl, toUrl } from '../shared/url.js';
 import { chromeUserAgent } from '../shared/session.js';
 import { createWorkspaces } from './workspace.js';
 import { createRunTracker } from './runs.js';
-import { allTools } from '../shared/tools.js';
+import { allTools, tabReadableUnasked } from '../shared/tools.js';
 import { conptyInfo } from '../shared/shells.js';
 import { elementLine, pageHost } from '../shared/pageactions.js';
 import { Confirmations } from '../shared/confirm.js';
@@ -100,6 +100,8 @@ if (process.env.ACC_SMOKE_DIR) {
 // The active profile's browser storage (H5): another profile's cookies and sign-ins are never loaded.
 // After the userData folder is final: profile.json is read from it.
 const BROWSE_PARTITION = browsePartition(activeProfile());
+/** Tabs an MCP client opens (HOU-SEC-001): in memory only, so it never holds the user's cookies and forgets its own at quit. */
+const AGENT_PARTITION = 'houston-agent-tabs';
 
 // Before any renderer or service worker starts: they read navigator.userAgent from this.
 app.userAgentFallback = chromeUserAgent(app.userAgentFallback);
@@ -493,23 +495,27 @@ async function createWindow() {
   });
 
   const browseSession = session.fromPartition(BROWSE_PARTITION);
-  // Pages are untrusted: deny every permission but the few in src/shared/permissions.js.
-  // Without these handlers Electron grants whatever a page asks for.
-  browseSession.setPermissionRequestHandler((_wc, permission, callback) => callback(isPermissionAllowed(permission)));
-  browseSession.setPermissionCheckHandler((_wc, permission) => isPermissionAllowed(permission));
-  browseSession.setDevicePermissionHandler(() => false);
-  // Every file: request in a tab, a page's image as much as a navigation: one naming a host
-  // (an SMB sign-in that sends the user's NTLM hash) is refused, a folder gets a plain listing,
-  // and anything else is read as Chromium would.
-  browseSession.protocol.handle('file', async (req) => {
-    if (!isLocalFileUrl(req.url)) return new Response(null, { status: 403 });
-    const where = fileURLToPath(req.url);
-    if (fs.statSync(where, { throwIfNoEntry: false })?.isDirectory()) {
-      const entries = (await fs.promises.readdir(where, { withFileTypes: true })).map((d) => ({ name: d.name, dir: d.isDirectory() }));
-      return new Response(fileListing(req.url, entries), { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" } });
-    }
-    return net.fetch(req, { bypassCustomProtocolHandlers: true });
-  });
+  // An MCP client's tabs: the same page rules, none of the browse session's cookies, extensions or app pages.
+  const agentSession = session.fromPartition(AGENT_PARTITION);
+  for (const ses of [browseSession, agentSession]) {
+    // Pages are untrusted: deny every permission but the few in src/shared/permissions.js.
+    // Without these handlers Electron grants whatever a page asks for.
+    ses.setPermissionRequestHandler((_wc, permission, callback) => callback(isPermissionAllowed(permission)));
+    ses.setPermissionCheckHandler((_wc, permission) => isPermissionAllowed(permission));
+    ses.setDevicePermissionHandler(() => false);
+    // Every file: request in a tab, a page's image as much as a navigation: one naming a host
+    // (an SMB sign-in that sends the user's NTLM hash) is refused, a folder gets a plain listing,
+    // and anything else is read as Chromium would.
+    ses.protocol.handle('file', async (req) => {
+      if (!isLocalFileUrl(req.url)) return new Response(null, { status: 403 });
+      const where = fileURLToPath(req.url);
+      if (fs.statSync(where, { throwIfNoEntry: false })?.isDirectory()) {
+        const entries = (await fs.promises.readdir(where, { withFileTypes: true })).map((d) => ({ name: d.name, dir: d.isDirectory() }));
+        return new Response(fileListing(req.url, entries), { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" } });
+      }
+      return net.fetch(req, { bypassCustomProtocolHandlers: true });
+    });
+  }
   const devs = new DevServers(send);
   serveDocs(browseSession, {
     run: { title: 'Cronsole run', render: (url) => cron.page(url) },
@@ -528,9 +534,11 @@ async function createWindow() {
     send('hub:changed');
   });
   setupDownloads({ session: browseSession, send });
+  setupDownloads({ session: agentSession, send });
   const tabs = new Tabs({
     window: win,
     session: browseSession,
+    agentSession,
     send,
     onVisit: (url, title) => { const item = visitItem(url, title); if (item) send('recent:changed', store.addRecent(item)); },
   });
@@ -637,8 +645,10 @@ async function createWindow() {
     workChanged();
     return answer === true ? w : null;
   };
-  /** Hosts the user let MCP clients open tabs on, until Houston restarts. */
-  const openHosts = new Set();
+  /** Addresses the user let MCP clients open, until Houston restarts: each new one asks (HOU-SEC-001). */
+  const openUrls = new Set();
+  /** The page each of the user's own tabs was last let be read at, by tab id: a new page there asks again. @type {Map<number, string>} */
+  const readPages = new Map();
   /** @param {number} id @param {'started' | 'succeeded' | 'failed'} state @param {unknown} [err] */
   const workEnded = (id, state, err) => {
     activity.settle(id, state, err === undefined ? null : err instanceof Error ? err.message : String(err));
@@ -649,7 +659,22 @@ async function createWindow() {
   /** @type {import('../shared/tools.js').Sources} */
   const sources = {
     listTabs: () => tabs.list(),
-    readTab: (id) => tabs.text(id),
+    // The user's own tabs can be signed in: an MCP client reads one only after Run, once per page.
+    // A tab it opened itself (no cookies) or the attached tab it reads at once (HOU-SEC-001).
+    readTab: async (id, signal, client) => {
+      const info = tabs.list().find((t) => (id === undefined ? t.active : t.id === id));
+      if (info && !tabReadableUnasked(info) && readPages.get(info.id) !== info.url) {
+        const host = pageHost(info.url) || info.url;
+        const w = await askFor({ kind: 'page', asked: `read ${info.url}`, target: host }, { read: info.url, page: host, client }, signal);
+        if (!w) return null;
+        workEnded(w.id, 'succeeded');
+        readPages.set(info.id, info.url);
+      }
+      const page = await tabs.text(info?.id ?? id);
+      // It moved while the bar waited: what's read is the page that was approved, or nothing.
+      if (info && !tabReadableUnasked(info) && page.url !== info.url) throw new Error('The tab moved to another page while the user was asked; ask again');
+      return page;
+    },
     scan: () => hub.scan(),
     // The sidebar's source: a Houston collection, or a browser's bookmarks through Hub.
     bookmarks: async () => {
@@ -662,18 +687,18 @@ async function createWindow() {
     recent: () => store.recent(),
     listTerminals: () => terminals.listSessions(),
     readTerminal: (id) => terminals.read(id),
-    // An MCP client's first tab on a host waits for Run, so an agent can't load a logged-in page and
-    // read it back, or carry what it read out in a URL, without the user seeing where (HOU-SEC-001).
-    // Run allows the host until Houston restarts.
+    // Each new address an MCP client opens waits for Run, so it can't carry what it read out in a URL
+    // without the user seeing the whole of it, and the tab loads in the agent partition, with none of the
+    // user's cookies, so open-then-read never sees a signed-in page (HOU-SEC-001).
     openTab: async (url, activate, signal, client) => {
-      const host = new URL(url).host;
-      if (!openHosts.has(host)) {
+      if (!openUrls.has(url)) {
+        const host = new URL(url).host;
         const w = await askFor({ kind: 'page', asked: `open ${url}`, target: host }, { open: url, page: host, client }, signal);
         if (!w) return null;
         workEnded(w.id, 'succeeded');
-        openHosts.add(host);
+        openUrls.add(url);
       }
-      return tabs.create(url, { activate });
+      return tabs.create(url, { activate, cookieless: true });
     },
     openFile: (id, how) => openInHub(id, how, id.split('/').pop() || id),
     // The command and folder are fixed here, before the bar shows them. On Run this opens
@@ -758,8 +783,12 @@ async function createWindow() {
   // its own conversations (shared/conversations.js); `convs.active` is the open one,
   // null for a new one until its first message.
   convs = store.conversations(workspaces.active);
+  // The tray's + page and + terminal: the user's click is the consent, so those two tools run over
+  // sources that read the showing tab and terminal without asking (never a contained session).
+  const attachTools = allTools({ ...sources, readTab: (id) => tabs.text(id), listTerminals: () => terminals.listSessions().map((t) => ({ ...t, shared: !t.agent })) });
   const conversation = chat({
     mcp: () => mcp,
+    attachRead: async (name) => /** @type {import('../shared/mcp.js').Tool} */ (attachTools.get(name)).run({}),
     send,
     load: () => store.chat(workspaces.active, convs.active),
     save: (m) => {
@@ -994,6 +1023,8 @@ async function createWindow() {
     return t;
   });
   on('term:write', (id, data) => terminals.write(Number(id), data));
+  // The terminal tab's 'Let agents read this terminal' (HOU-SEC-002): an id and yes or no, nothing else.
+  handle('term:share', (id, on) => terminals.setShared(Number(id), on === true));
   on('term:active', (id) => { terminals.activeId = Number.isInteger(id) ? id : null; });
   on('term:resize', (id, cols, rows) => terminals.resize(Number(id), cols, rows));
   // Closing a run's terminal before it ends is its Cancel.
@@ -1211,7 +1242,7 @@ app.on('quit', () => {
   mcp?.close();
   cron.close();
   stopEvents?.();
-  builtIn().stop();
+  stopBuiltIn();
   // process.exitCode: the smoke run's verdict; 0 otherwise.
   setImmediate(() => app.exit(Number(process.exitCode ?? 0)));
 });

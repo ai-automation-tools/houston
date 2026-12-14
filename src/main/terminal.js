@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import pty from 'node-pty';
 import { parseWslList, pickShell, runShell, shellProfiles } from '../shared/shells.js';
-import { appendOutput, outputBatcher } from '../shared/output.js';
+import { appendOutput, outputBatcher, tailOutput } from '../shared/output.js';
 import { RUN_SCRIPT } from '../shared/runs.js';
 import { childEnv, onPath } from './env.js';
 import { killTree } from './kill.js';
@@ -26,7 +26,9 @@ export const ptyDrainMs = () => Math.max(0, lastEnd + PTY_DRAIN_MS - Date.now())
 function wslDistros() {
   if (process.platform !== 'win32') return Promise.resolve([]);
   return new Promise((resolve) => {
-    execFile('wsl.exe', ['-l', '-q'], { encoding: 'buffer', timeout: 5000, windowsHide: true }, (err, out) => resolve(err ? [] : parseWslList(out)));
+    // By full path: a bare name is looked up in the current folder first on Windows.
+    const wsl = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wsl.exe');
+    execFile(wsl, ['-l', '-q'], { encoding: 'buffer', timeout: 5000, windowsHide: true }, (err, out) => resolve(err ? [] : parseWslList(out)));
   });
 }
 
@@ -49,7 +51,7 @@ export class Terminals {
     /** @type {Map<number, import('node-pty').IPty>} */
     this.sessions = new Map();
     /** What list_terminals reports; kept after exit until the UI closes the tab. */
-    /** @type {Map<number, { id: number, shell: string, profile: string, cwd: string, powershell: boolean, exited: boolean, ws: string, run: boolean, agent?: string, session?: string }>} */
+    /** @type {Map<number, { id: number, shell: string, profile: string, cwd: string, powershell: boolean, exited: boolean, ws: string, run: boolean, shared?: boolean, agent?: string, session?: string }>} */
     this.meta = new Map();
     /** Hears every session's exit with its code; main hands it to the runs. @type {(id: number, exitCode: number) => void} */
     this.onExit = () => {};
@@ -160,6 +162,19 @@ export class Terminals {
     this.send('term:exit', id, exitCode, reason);
   }
 
+  /**
+   * Share a terminal with MCP clients for list_terminals and terminal_read, or stop (HOU-SEC-002).
+   * Only the user's own terminals: a run is readable anyway and a contained session never is.
+   * @param {number} id @param {boolean} on
+   * @returns {boolean} whether it's shared now
+   */
+  setShared(id, on) {
+    const m = this.meta.get(id);
+    if (!m || m.run || m.agent) return false;
+    m.shared = on === true;
+    return m.shared;
+  }
+
   /** Every session the UI still shows, oldest first, for list_terminals. */
   listSessions() {
     return [...this.meta.values()].map((m) => ({ ...m, active: m.id === this.activeId }));
@@ -172,7 +187,9 @@ export class Terminals {
    */
   read(id) {
     const pick = id ?? (this.activeId !== null && this.meta.has(this.activeId) ? this.activeId : [...this.meta.keys()].pop());
-    return pick === undefined ? null : { id: pick, raw: this.output.get(pick) ?? null };
+    if (pick === undefined) return null;
+    const raw = this.output.get(pick);
+    return { id: pick, raw: raw === undefined ? null : tailOutput(raw) };
   }
 
   /** @param {number} id what list_terminals reports for one session, or undefined */

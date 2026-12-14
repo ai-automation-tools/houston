@@ -14,9 +14,10 @@ import { env } from './env.js';
  *   send: (channel: string, ...args: unknown[]) => void,
  *   load: () => Message[],
  *   save: (messages: Message[]) => void,
+ *   attachRead: (tool: 'read_tab' | 'terminal_read') => Promise<unknown>,
  * }} opts
  */
-export function chat({ mcp, send, load, save }) {
+export function chat({ mcp, send, load, save, attachRead }) {
   /** @type {Message[]} */
   let messages = load();
   let busy = false;
@@ -43,18 +44,23 @@ export function chat({ mcp, send, load, save }) {
     },
 
     /**
-     * + page or + terminal: read it now, through read_tab or terminal_read (logged like
-     * any MCP call), and keep the snapshot for the next message. A second read of the
+     * + page or + terminal: read it now, through read_tab or terminal_read, and keep the
+     * snapshot for the next message. The click on + is the user's consent, so the read
+     * goes straight to the tool (`attachRead`), not through the MCP server, where the user's
+     * own tab would ask and their own terminal would be refused (HOU-SEC-001, HOU-SEC-002). A second read of the
      * same kind replaces the first. Returns what the tray shows, the exact text included.
      * @param {unknown} kind
      */
     async attach(kind) {
       const [k] = chatAttach([kind]);
       if (!k) throw new Error('Attachments are page and terminal only.');
-      const server = mcp();
-      if (!server) throw new Error("The app's MCP server isn't running, so nothing can be attached.");
-      const out = await mcpClient(server.url, server.token).call(ATTACH_TOOLS[k], {});
-      if (out.isError) throw new Error(`Couldn't attach the ${k}: ${out.text}`);
+      /** @type {{ text: string, isError: boolean }} */
+      let out;
+      try {
+        out = { text: JSON.stringify(await attachRead(ATTACH_TOOLS[k])), isError: false };
+      } catch (err) {
+        throw new Error(`Couldn't attach the ${k}: ${err instanceof Error ? err.message : err}`);
+      }
       for (const [id, t] of tray) if (t.kind === k) tray.delete(id);
       const id = ++trayId;
       tray.set(id, { kind: k, text: out.text, isError: false });

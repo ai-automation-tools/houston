@@ -8,10 +8,28 @@ const MAX_DIFF_LINES = 5000;
 /**
  * Settings on every git call so the viewer never runs a program the repo configures:
  * no fsmonitor hook, no external diff or textconv, no pager, and paths as plain UTF-8.
+ * `--no-optional-locks` keeps `status` from taking index.lock to refresh the index, so
+ * the viewer never writes and never collides with the user's own commit.
  */
-const SAFE = ['-c', 'core.fsmonitor=false', '-c', 'core.quotepath=false', '-c', 'diff.external=', '--no-pager'];
+const SAFE = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.quotepath=false', '-c', 'diff.external=', '--no-pager'];
 
 export const ROOT_ARGS = [...SAFE, 'rev-parse', '--show-toplevel'];
+/**
+ * The repo's own filters (`filter.<name>.clean` / `smudge` / `process`), which status and
+ * diff would run on a file `.gitattributes` maps to them. A cloned repo carries none, but a
+ * copied folder or an archive with its `.git` can. Exits 1 when there are none.
+ */
+export const FILTER_ARGS = [...SAFE, 'config', '--local', '--name-only', '--get-regexp', '^filter\\.'];
+
+/**
+ * Why the Git tab won't read this repo, or null: any local `filter.*` setting.
+ * @param {string} out FILTER_ARGS' output
+ */
+export function filterRefusal(out) {
+  const names = [...new Set(out.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => l.split('.')[1]))];
+  if (!names.length) return null;
+  return `This repo's own Git config defines a filter (${names.join(', ')}), which reading its status would run. The Git tab won't read it; check .git/config.`;
+}
 export const STATUS_ARGS = [...SAFE, 'status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all'];
 
 /** @typedef {'staged' | 'unstaged' | 'untracked'} DiffArea */

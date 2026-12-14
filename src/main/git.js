@@ -4,7 +4,7 @@
 // when it's in the status git just reported.
 
 import { execFile } from 'node:child_process';
-import { ROOT_ARGS, STATUS_ARGS, diffAreas, diffArgs, diffLines, gitFromUrl, parseStatus } from '../shared/git.js';
+import { FILTER_ARGS, ROOT_ARGS, STATUS_ARGS, diffAreas, diffArgs, diffLines, filterRefusal, gitFromUrl, parseStatus } from '../shared/git.js';
 import { gitDiffPage } from '../shared/docs.js';
 import { childEnv, onPath } from './env.js';
 
@@ -53,6 +53,8 @@ export async function status(folder) {
     const msg = err instanceof Error ? err.message : String(err);
     return { repo: null, reason: /not a git repository/i.test(msg) ? `${folder} isn't in a Git repository.` : msg };
   }
+  const refused = filterRefusal(await run(repo, FILTER_ARGS, { okExit1: true }));
+  if (refused) return { repo: null, reason: refused };
   return { repo, ...parseStatus(await run(repo, STATUS_ARGS)) };
 }
 

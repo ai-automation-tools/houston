@@ -84,6 +84,8 @@ contextBridge.exposeInMainWorld('acc', {
   term: {
     create: invoke('term:create'),
     kill: invoke('term:kill'),
+    /** Share a terminal with MCP clients, or stop; resolves to whether it's shared. @param {number} id @param {boolean} on */
+    share: invoke('term:share'),
     /** @param {number} id @param {string} data */
     write: (id, data) => ipcRenderer.send('term:write', id, data),
     /** @param {number | null} id the session the panel shows, for terminal_read's default */

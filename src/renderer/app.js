@@ -22,7 +22,7 @@ import { HEALTH_URL } from './shared/health.js';
 import { PROJECTS_URL } from './shared/projects.js';
 import { DOCS_URL, DOC_TOPICS, docsUrl, panelTopic } from './shared/helpdocs.js';
 import { QUARANTINE_NOTE, profileRows } from './shared/profiles.js';
-import { splitterKey } from './shared/splitter.js';
+import { layoutPreset, splitterKey } from './shared/splitter.js';
 
 /** @type {any} */
 const api = /** @type {any} */ (window).acc;
@@ -205,9 +205,10 @@ function showAsk() {
   if (mainEl.classList.contains('no-terminal')) setTerminalOpen(true);
   // A command names the terminal it goes to; a Cronsole task (cron_run) names Cronsole; a
   // click or typing (tab_click, tab_fill) names the attached tab's host.
-  $('confirm-cmd').textContent = ask.task ?? ask.open ?? ask.action ?? ask.command ?? '';
+  $('confirm-cmd').textContent = ask.task ?? ask.open ?? ask.read ?? ask.action ?? ask.command ?? '';
   $('confirm-where').textContent = ask.task !== undefined ? 'Cronsole'
-    : ask.open !== undefined ? `a new browser tab on ${ask.page} (Run allows ${ask.page} until Houston restarts)`
+    : ask.open !== undefined ? `a new browser tab on ${ask.page}, without your cookies or sign-ins (Run allows this exact address until Houston restarts)`
+    : ask.read !== undefined ? `read the text of your tab on ${ask.page}, which may be signed in (Run allows this page until it changes)`
     : ask.page !== undefined ? `the tab attached for agents, at ${ask.page}`
       : `its own PowerShell terminal in ${ask.cwd ?? 'your home folder'}, which ends with the command. It runs as you, with no container`;
   // Deny takes focus, so an Enter meant for the terminal can't run the command; unless the
@@ -290,7 +291,7 @@ $('settings-open').addEventListener('click', () => runAction('settings'));
 $('stop-all').addEventListener('click', () => { api.agents.stopAll().catch((/** @type {unknown} */ err) => toast(errText(err), null, { error: true })); });
 api.agents.onStopped((/** @type {import('./shared/stopall.js').StopAllResult} */ r) => {
   const text = stopAllText(r);
-  toast(text);
+  toast(text, null, { sticky: true });
   // The result stays on the Agents tab until dismissed, so a missed toast isn't a missed stop (HOU-UX-011).
   $('agents-stopped-text').textContent = text;
   $('agents-stopped').hidden = false;
@@ -404,9 +405,10 @@ function updateTab(t) {
   tabState.set(t.id, { ...(tabState.get(t.id) || {}), ...t });
   const title = t.title || t.url || 'New tab';
   /** @type {HTMLElement} */ (el.querySelector('.title')).textContent = title;
-  el.title = `${title}\n${t.url}${t.agent ? '\nAttached for agents: they can ask to click and type here' : ''}`;
+  el.title = `${title}\n${t.url}${t.agent ? '\nAttached for agents: they can ask to click and type here' : ''}${t.cookieless ? '\nOpened by an agent: none of your cookies or sign-ins, no extensions' : ''}`;
   el.classList.toggle('loading', Boolean(t.loading));
   el.classList.toggle('agent', Boolean(t.agent));
+  if (t.cookieless !== undefined) el.classList.toggle('cookieless', Boolean(t.cookieless));
   // A tab showing Cronsole's UI is the pinned one: first in the strip, no close button.
   const pinned = Boolean(t.url) && isCronsoleUrl(t.url, cron.ui);
   el.classList.toggle('pinned', pinned);
@@ -1102,13 +1104,19 @@ const prefsPane = createPrefs({
     if (p.homeSections) home.setSections(p.homeSections);
     if (p.termFontSize) terminals.setPrefs(p);
   },
-  resetLayout: () => {
-    Object.assign(layout, { sidebarWidth: 300, terminalHeight: 280, chatWidth: 380 });
+  layoutPreset: (/** @type {string} */ name) => {
+    const sizes = layoutPreset(name, window.innerHeight);
+    if (!sizes) return;
+    const { terminalOpen, ...px } = sizes;
+    Object.assign(layout, px);
     document.documentElement.style.setProperty('--sidebar-w', `${layout.sidebarWidth}px`);
     document.documentElement.style.setProperty('--term-h', `${layout.terminalHeight}px`);
     document.documentElement.style.setProperty('--chat-w', `${layout.chatWidth}px`);
-    api.saveLayout({ sidebarWidth: layout.sidebarWidth, terminalHeight: layout.terminalHeight, chatWidth: layout.chatWidth });
+    api.saveLayout(px);
+    if (terminalOpen && !layout.terminalOpen) setTerminalOpen(true);
+    requestAnimationFrame(() => { reportBounds(); terminals.fitActive(); });
   },
+
 });
 
 const bookmarkManager = createBookmarkManager({

@@ -89,6 +89,16 @@ Moved from 44.9.3 to **45.0.0** (Chromium 156, Node 24.22). `npm run spike:exten
 
 Keep the profile path short when spiking with a scratch profile: past Windows' 260-character limit, IndexedDB fails to open, and LastPass reports "No available storage method found".
 
+## Update 2026-12-14: if electron-chrome-extensions stalls
+
+electron-chrome-extensions and electron-chrome-web-store are one author's monorepo (audit HOU-ARCH-003). If they stop keeping up with Electron, in this order:
+
+1. **Stay on the last good version with Electron pinned** to the newest major it works with, and take that major's security releases while it's one of the three Electron supports (24 weeks at most).
+2. **Drop extensions** when that window closes: the app already starts without them when setup fails (`setupExtensions()` in `main.js` logs and goes on), so this is removing the Extensions menu, the toolbar and the two packages. Ad blocking is Ghostery's own library on the browse session's `webRequest` and doesn't depend on them.
+3. A fork is a last resort, and only for a fix small enough to send upstream.
+
+`npm run spike:extensions` on each Electron major is the early warning.
+
 ---
 
 <p align="center">

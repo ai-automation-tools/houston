@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendOutput, cleanOutput, lastLines, outputBatcher } from '../src/shared/output.js';
+import { appendOutput, cleanOutput, lastLines, outputBatcher, tailOutput } from '../src/shared/output.js';
 
 test('cleanOutput strips colours, cursor moves, titles and hyperlinks, keeps the text', () => {
   const raw = '\x1b[?25l\x1b[2J\x1b[H\x1b]0;PowerShell\x07\x1b[32mPS D:\\app>\x1b[0m npm test\r\n\x1b]8;;https://x.example\x1b\\link\x1b]8;;\x1b\\ done\r\n\x1b[?25h';
@@ -37,6 +37,18 @@ test('appendOutput keeps only the newest characters', () => {
   assert.equal(appendOutput('abc', 'def', 100), 'abcdef');
   assert.equal(appendOutput('abcdef', 'ghij', 5), 'fghij');
   assert.equal(appendOutput('', 'x'.repeat(10), 4), 'xxxx');
+});
+
+test('appendOutput trims lazily, and tailOutput never hands out more than the cap', () => {
+  let buf = '';
+  for (let i = 0; i < 1000; i++) {
+    buf = appendOutput(buf, String(i % 10), 100);
+    assert.ok(buf.length <= 150, `buffer ${buf.length}`);
+    assert.ok(tailOutput(buf, 100).length <= 100);
+  }
+  // The newest characters are always the ones kept.
+  assert.equal(tailOutput(buf, 10), '0123456789');
+  assert.equal(tailOutput('abc', 100), 'abc');
 });
 
 test("outputBatcher sends each terminal's chunks together, in order, and at once past the cap or on flush", () => {
