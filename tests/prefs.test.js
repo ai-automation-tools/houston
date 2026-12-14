@@ -100,11 +100,25 @@ test('Settings › Terminal: each choice checked, hand-broken values back to the
   const broken = layoutPrefs({ termRightClick: 'x', termCopyOnSelect: 'yes', termConfirmPaste: 0, termFontSize: 99, termCursor: 'beam', termCursorBlink: 'no', termScrollback: -1 });
   assert.deepEqual({ ...broken, termConfirmPaste: true, termCursorBlink: true }, layoutPrefs({}), 'only an explicit false turns the two on-by-default switches off');
   assert.equal(layoutPrefs({ termConfirmPaste: false }).termConfirmPaste, false);
-  assert.deepEqual(termOptions(layoutPrefs({ termFontSize: 16, termCursor: 'underline', termCursorBlink: false, termScrollback: 50000 })), { fontSize: 16, cursorStyle: 'underline', cursorBlink: false, scrollback: 50000 });
+  assert.deepEqual(termOptions(layoutPrefs({ termFontSize: 16, termCursor: 'underline', termCursorBlink: false, termScrollback: 50000 })), { fontSize: 16, cursorStyle: 'underline', cursorBlink: false, scrollback: 50000, screenReaderMode: false });
 });
 
 test('layout:save keeps only pane sizes, open panes and the Bookmarks source (HOU-SEC-009)', () => {
   assert.deepEqual(layoutPatch({ sidebarWidth: 300.4, chatOpen: true, bookmarkSource: 'x', adBlock: false, theme: 'dark', closeToTray: false }), { sidebarWidth: 300, chatOpen: true, bookmarkSource: 'x' });
   assert.deepEqual(layoutPatch({ terminalHeight: 'big', chatWidth: Infinity, terminalOpen: 1, sidebarWidth: -5 }), { sidebarWidth: 0 });
   for (const v of [null, 'x', 3]) assert.deepEqual(layoutPatch(v), {});
+});
+
+test('the terminal follows Windows: no blink with fewer animations, screen-reader mode when one runs or when asked (HOU-UX-015)', () => {
+  const p = layoutPrefs({});
+  assert.equal(p.termScreenReader, 'auto');
+  assert.equal(termOptions(p).cursorBlink, true);
+  assert.equal(termOptions(p, { reducedMotion: true }).cursorBlink, false);
+  assert.equal(termOptions(p).screenReaderMode, false);
+  assert.equal(termOptions(p, { screenReader: true }).screenReaderMode, true);
+  assert.equal(termOptions(layoutPrefs({ termScreenReader: 'off' }), { screenReader: true }).screenReaderMode, false);
+  assert.equal(termOptions(layoutPrefs({ termScreenReader: 'on' })).screenReaderMode, true);
+  assert.equal(layoutPrefs({ termScreenReader: 'loud' }).termScreenReader, 'auto');
+  assert.deepEqual(prefChange('termScreenReader', 'on', { shells: [] }), { file: 'layout', key: 'termScreenReader', value: 'on' });
+  assert.throws(() => prefChange('termScreenReader', true, { shells: [] }), /one of auto, on, off/);
 });

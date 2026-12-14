@@ -14,7 +14,8 @@ export const SHELL_COMMAND = 'cmd.exe /d /q /k';
  * @typedef {{ id: string, kind: string, displayName: string, backend: string | null, status: string, containment: string, reviewBy?: string | null }} Identity
  * @typedef {{ id: string, identity: string, workspace: string, startedAt: string }} Session
  * @typedef {{ name: string, displayName: string, installed: boolean, signIn: string }} Backend
- * @typedef {{ id: string, name: string, status: string, what: string, canStart: boolean, why: string, signIn: string, sessions: Session[], review: string, overdue: boolean, broad: boolean }} AgentRow
+ * label: what it runs, without the broad-access warning, which the row shows as its own badge (HOU-UX-005)
+ * @typedef {{ id: string, name: string, status: string, what: string, label: string, canStart: boolean, why: string, signIn: string, sessions: Session[], review: string, overdue: boolean, broad: boolean }} AgentRow
  */
 
 /**
@@ -23,8 +24,26 @@ export const SHELL_COMMAND = 'cmd.exe /d /q /k';
  * @param {string} folder where the session starts
  */
 export function startTitle(r, folder) {
-  return r.broad ? `Start ${r.name} with broad access: it runs on this PC as you and nothing contains it, in ${folder}`
+  return r.broad ? `Start ${r.name} with BROAD ACCESS: it runs on this PC with your own permissions, in ${folder}. Nothing contains it.`
     : `Start ${r.name} contained: it reaches only what its grants allow, in ${folder}`;
+}
+
+/** "1 running session", "2 running sessions". @param {number} n */
+const runningSessions = (n) => `${n} running session${n === 1 ? '' : 's'}`;
+
+/**
+ * What Suspend and Retire do to this row, said before the click: how many sessions end (HOU-UX-005).
+ * @param {{ name: string, sessions: unknown[] }} r an agentRows row
+ * @returns {{ suspend: string, retire: string, retireAsk: string }} the tooltips, and the sentence Retire asks in
+ */
+export function lifecycleText(r) {
+  const n = r.sessions.length;
+  return {
+    suspend: n ? `Refuse new sessions and end its ${runningSessions(n)}; Activate undoes it` : 'Refuse new sessions; Activate undoes it',
+    retire: n ? `Final: ends its ${runningSessions(n)}, and it can never start again` : 'Final: it can never start again, and its id is never reused',
+    retireAsk: n ? `Retire ${r.name}? Final: ends ${runningSessions(n)} and the id is never reused.`
+      : `Retire ${r.name}? Final: it can never start again and its id is never reused.`,
+  };
 }
 
 /**
@@ -52,6 +71,7 @@ export function agentRows(identities, sessions, backends, now = Date.now()) {
       return {
         id: i.id, name: i.displayName, status: i.status,
         what: i.containment === 'unconfined' ? `⚠ broad access, unconfined · ${b ? b.displayName : i.backend ?? 'shell'}` : b ? b.displayName : i.backend ?? 'contained shell',
+        label: b ? b.displayName : i.backend ?? (i.containment === 'unconfined' ? 'shell' : 'contained shell'),
         broad: i.containment === 'unconfined',
         canStart: !why, why, signIn: b?.signIn ?? '',
         sessions: sessions.filter((s) => s.identity === i.id),

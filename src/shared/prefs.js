@@ -24,13 +24,15 @@ export const TERM_RIGHT_CLICKS = /** @type {const} */ (['menu', 'paste', 'paste-
 export const TERM_CURSORS = /** @type {const} */ (['block', 'bar', 'underline']);
 export const TERM_FONT_SIZES = [10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24];
 export const TERM_SCROLLBACKS = [1000, 5000, 10000, 50000];
+/** xterm's screen-reader mode (HOU-UX-015): auto follows whether Windows reports an assistive technology running. */
+export const TERM_SCREEN_READERS = /** @type {const} */ (['auto', 'on', 'off']);
 /** The terminal's preferences as they are before Settings changes one. */
-export const TERM_DEFAULTS = Object.freeze({ termRightClick: 'menu', termCopyOnSelect: false, termConfirmPaste: true, termFontSize: 13, termCursor: 'block', termCursorBlink: true, termScrollback: 5000 });
+export const TERM_DEFAULTS = Object.freeze({ termRightClick: 'menu', termCopyOnSelect: false, termConfirmPaste: true, termFontSize: 13, termCursor: 'block', termCursorBlink: true, termScrollback: 5000, termScreenReader: 'auto' });
 
 /** The rows of scopes.js's controls() that the pane edits, so its read-only list leaves them out. */
 export const PANE_ROWS = new Set(['Close to tray', 'Ad blocking', 'Project Hub', 'Quick links', 'News sources', 'Feed index']);
 
-/** @typedef {{ termRightClick: typeof TERM_RIGHT_CLICKS[number], termCopyOnSelect: boolean, termConfirmPaste: boolean, termFontSize: number, termCursor: typeof TERM_CURSORS[number], termCursorBlink: boolean, termScrollback: number }} TermPrefs */
+/** @typedef {{ termRightClick: typeof TERM_RIGHT_CLICKS[number], termCopyOnSelect: boolean, termConfirmPaste: boolean, termFontSize: number, termCursor: typeof TERM_CURSORS[number], termCursorBlink: boolean, termScrollback: number, termScreenReader: typeof TERM_SCREEN_READERS[number] }} TermPrefs */
 /** @typedef {{ theme: typeof THEMES[number], startTab: typeof START_TABS[number], startTerminal: boolean, defaultShell: string, tabLabels: typeof TAB_LABELS[number], menuBar: typeof MENU_BARS[number], terminalFolder: string, dotsFirst: boolean, browserBookmarks: boolean, homeSections: string[] } & TermPrefs} LayoutPrefs */
 
 /** The layout keys the renderer may save on its own: pane sizes, what's open, the Bookmarks source. Anything else goes through prefChange() (HOU-SEC-009). */
@@ -79,15 +81,23 @@ export function layoutPrefs(d) {
     termCursor: TERM_CURSORS.includes(d.termCursor) ? d.termCursor : TERM_DEFAULTS.termCursor,
     termCursorBlink: d.termCursorBlink !== false,
     termScrollback: TERM_SCROLLBACKS.includes(d.termScrollback) ? d.termScrollback : TERM_DEFAULTS.termScrollback,
+    termScreenReader: TERM_SCREEN_READERS.includes(d.termScreenReader) ? d.termScreenReader : TERM_DEFAULTS.termScreenReader,
   };
 }
 
 /**
  * The xterm.js options Settings › Terminal sets, for a new terminal and for open ones.
  * @param {TermPrefs} p
+ * @param {{ reducedMotion?: boolean, screenReader?: boolean }} [env] what Windows says now: fewer animations, an assistive technology running
  */
-export function termOptions(p) {
-  return { fontSize: p.termFontSize, cursorStyle: p.termCursor, cursorBlink: p.termCursorBlink, scrollback: p.termScrollback };
+export function termOptions(p, env = {}) {
+  return {
+    fontSize: p.termFontSize, cursorStyle: p.termCursor, scrollback: p.termScrollback,
+    // Windows set to show fewer animations: the cursor never blinks, whatever Settings says.
+    cursorBlink: p.termCursorBlink && !env.reducedMotion,
+    // Off unless asked for, or a screen reader runs: it keeps an accessible copy of the screen, which costs on heavy output.
+    screenReaderMode: p.termScreenReader === 'on' || (p.termScreenReader !== 'off' && Boolean(env.screenReader)),
+  };
 }
 
 /**
@@ -153,6 +163,9 @@ export function prefChange(key, value, ctx) {
     case 'termConfirmPaste':
     case 'termCursorBlink':
       if (typeof value !== 'boolean') throw new Error('Expected on or off');
+      return layout(value);
+    case 'termScreenReader':
+      if (!TERM_SCREEN_READERS.includes(/** @type {any} */ (value))) throw new Error(`Screen reader support is one of ${TERM_SCREEN_READERS.join(', ')}`);
       return layout(value);
     case 'theme':
       if (!THEMES.includes(/** @type {any} */ (value))) throw new Error(`Theme is one of ${THEMES.join(', ')}`);

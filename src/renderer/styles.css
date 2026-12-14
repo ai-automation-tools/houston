@@ -144,6 +144,8 @@ details.fold > summary:focus-visible { outline: 1px solid var(--accent); outline
 .row .name { overflow: hidden; text-overflow: ellipsis; flex: 1; }
 .row .sub { color: var(--text-3); overflow: hidden; text-overflow: ellipsis; font-size: 11px; max-width: 45%; }
 .row .acts { display: flex; gap: 2px; flex: none; }
+/* An unconfined identity's mark, on every one of its Agents rows (HOU-UX-005). */
+.row .badge.broad { flex: none; margin: 0 4px; padding: 0 4px; border: 1px solid var(--warn); border-radius: 3px; color: var(--warn); font-size: 10px; font-weight: 600; line-height: 14px; }
 /* Only a row's primary action shows until hover or focus (HOU-UX-006). */
 .row .acts > :not(.primary) { display: none; }
 
@@ -249,6 +251,7 @@ details.fold > summary:focus-visible { outline: 1px solid var(--accent); outline
 .chat-msg { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
 .chat-msg.user { align-self: flex-end; max-width: 90%; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px; }
 .chat-msg.note { color: var(--text-3); }
+.chat-msg.usage { color: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
 .chat-msg.error { color: var(--bad); }
 .chat-msg.tool { font-family: "Cascadia Mono", Consolas, monospace; font-size: 11px; color: var(--text-2); max-height: 4.5em; overflow: hidden; }
 .chat-msg.tool.ok { color: var(--ok); }

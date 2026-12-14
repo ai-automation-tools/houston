@@ -33,6 +33,8 @@ export class TerminalPanel {
     this.windowsPty = windowsPty ?? null;
     /** @type {import('./shared/prefs.js').TermPrefs} */
     this.prefs = { ...TERM_DEFAULTS, ...prefs };
+    /** What Windows says: fewer animations, a screen reader running (setEnv). @type {{ reducedMotion?: boolean, screenReader?: boolean }} */
+    this.env = {};
     this.openLink = openLink;
     this.tabsEl = tabs;
     this.api = api;
@@ -78,7 +80,7 @@ export class TerminalPanel {
   mount() {
     const term = new Terminal({
       fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, monospace',
-      ...termOptions(this.prefs),
+      ...termOptions(this.prefs, this.env),
       // The search addon's match highlights and count use registerDecoration, still a proposed API in xterm 6.
       allowProposedApi: true,
       // ConPTY reflows the cursor's line too when the width changes; xterm must match, or a
@@ -246,8 +248,21 @@ export class TerminalPanel {
    */
   setPrefs(prefs) {
     this.prefs = { ...TERM_DEFAULTS, ...prefs };
-    for (const s of this.sessions.values()) Object.assign(s.term.options, termOptions(this.prefs));
+    this.applyOptions();
     this.fitActive();
+  }
+
+  /**
+   * Windows changed: fewer animations, or a screen reader started or stopped (HOU-UX-015).
+   * @param {{ reducedMotion?: boolean, screenReader?: boolean }} patch
+   */
+  setEnv(patch) {
+    this.env = { ...this.env, ...patch };
+    this.applyOptions();
+  }
+
+  applyOptions() {
+    for (const s of this.sessions.values()) Object.assign(s.term.options, termOptions(this.prefs, this.env));
   }
 
   /** @param {number | null} id null shows none */

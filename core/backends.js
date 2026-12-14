@@ -28,7 +28,8 @@ export class BackendError extends Error {
  *
  * @typedef {object} Manifest
  * @property {string} displayName
- * @property {(w: Where) => string[]} programs  the CLI's native program, first one found wins.
+ * @property {(w: Where) => string[]} programs  the CLI's native program, first one found wins: its own installer's
+ *   place, npm's global folder, then each PATH folder (where winget links it), a link followed to its file (findProgram).
  *   Native, not a Node wrapper: Node won't start a script under the denied profile (S3).
  * @property {'file' | 'folder'} read  what of the program the container may read
  * @property {string} homeVar  the variable that points the CLI at its config folder
@@ -48,11 +49,20 @@ export class BackendError extends Error {
  *   the session's relay `url` (ending /v1) with `model`; the session's token is its key
  */
 
+/** The PATH's absolute folders, in order. @param {Where} w */
+const pathFolders = (w) => w.PATH.split(';').map((d) => d.trim().replace(/^"(.*)"$/, '$1')).filter((d) => path.win32.isAbsolute(d));
+/** Codex's native program under an npm folder, for each Windows architecture. @param {string} npmDir */
+const codexUnder = (npmDir) => ['x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc'].map((t) => path.win32.join(
+  npmDir, 'node_modules', '@openai', 'codex', 'node_modules', '@openai', `codex-win32-${t.startsWith('x86') ? 'x64' : 'arm64'}`, 'vendor', t, 'bin', 'codex.exe'));
+/** Claude Code's native program under an npm folder: npm 2.x installs bin\claude.exe, not a Node script. @param {string} npmDir */
+const claudeUnder = (npmDir) => [path.win32.join(npmDir, 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe')];
+
 /** @type {Record<string, Manifest>} */
 export const BACKENDS = {
   'claude-code': {
     displayName: 'Claude Code',
-    programs: ({ home }) => [path.win32.join(home, '.local', 'bin', 'claude.exe')],
+    programs: (w) => [path.win32.join(w.home, '.local', 'bin', 'claude.exe'), ...claudeUnder(path.win32.join(w.appData, 'npm')),
+      ...pathFolders(w).flatMap((d) => [path.win32.join(d, 'claude.exe'), ...claudeUnder(d)])],
     read: 'file',
     homeVar: 'CLAUDE_CONFIG_DIR',
     // Only servers from --mcp-config, which is the session's gateway (gatewayArgs): a workspace .mcp.json adds nothing.
@@ -74,8 +84,7 @@ export const BACKENDS = {
   },
   codex: {
     displayName: 'Codex',
-    programs: ({ appData }) => ['x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc'].map((t) => path.win32.join(
-      appData, 'npm', 'node_modules', '@openai', 'codex', 'node_modules', '@openai', `codex-win32-${t.startsWith('x86') ? 'x64' : 'arm64'}`, 'vendor', t, 'bin', 'codex.exe')),
+    programs: (w) => [...codexUnder(path.win32.join(w.appData, 'npm')), ...pathFolders(w).flatMap((d) => [path.win32.join(d, 'codex.exe'), ...codexUnder(d)])],
     // Its folder: codex.exe starts codex-code-mode-host.exe beside it.
     read: 'folder',
     homeVar: 'CODEX_HOME',
@@ -135,7 +144,7 @@ const checks = new Map();
 export async function checkBackend(name, where, { isFile = exists, run = runHelp, stamp = (p) => String(fs.statSync(p).mtimeMs), now = () => new Date() } = {}) {
   const m = Object.hasOwn(BACKENDS, name) ? BACKENDS[name] : null;
   if (!m) throw new BackendError(`unknown backend '${name}'; one of ${Object.keys(BACKENDS).join(', ')}`);
-  const program = m.programs(where).find(isFile) ?? null;
+  const program = findProgram(m, where, isFile);
   if (!program) return { name, ok: false, program, version: null, missing: [], error: `${m.displayName} is not installed`, checkedAt: now().toISOString() };
   let key = '';
   try { key = `${program}|${stamp(program)}`; } catch { /* unstatable: don't cache */ }
@@ -157,6 +166,18 @@ export async function checkBackend(name, where, { isFile = exists, run = runHelp
 /** @param {string} p */
 const exists = (p) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
 
+/**
+ * A backend's program: the first of its places that holds a file, a link (winget's in WinGet\Links) followed to the
+ * file itself, so the container is given the real file or folder to read (HOU-AIMCP-003).
+ * @param {Manifest} m @param {Where} where @param {(p: string) => boolean} isFile
+ * @param {(p: string) => string} [real]
+ * @returns {string | null}
+ */
+export function findProgram(m, where, isFile, real = (p) => { try { return fs.realpathSync.native(p); } catch { return p; } }) {
+  const found = m.programs(where).find(isFile);
+  return found ? real(found) : null;
+}
+
 /** @param {string} id e.g. local:dev-codex @returns {string} a folder name */
 const slug = (id) => id.replace(/^local:/, '').replaceAll('/', '+'); // ids can't hold '+'
 
@@ -174,8 +195,8 @@ export function resolveBackend(name, { identity, agentsRoot, where, isFile = exi
   const m = Object.hasOwn(BACKENDS, name) ? BACKENDS[name] : null;
   if (!m) throw new BackendError(`unknown backend '${name}'; one of ${Object.keys(BACKENDS).join(', ')}`);
   if (prompt !== undefined && !m.headless) throw new BackendError(`${m.displayName} has no unattended start yet`);
-  const program = m.programs(where).find(isFile);
-  if (!program) throw new BackendError(`${m.displayName} is not installed (looked for ${m.programs(where).join(', ')})`);
+  const program = findProgram(m, where, isFile);
+  if (!program) throw new BackendError(`${m.displayName} is not installed (looked for ${m.programs({ ...where, PATH: '' }).join(', ')}, then on PATH)`);
 
   const home = path.win32.join(agentsRoot, slug(identity), name);
   const readonly = [m.read === 'file' ? program : path.win32.dirname(program)];

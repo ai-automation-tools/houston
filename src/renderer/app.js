@@ -147,6 +147,11 @@ $('chat-hide').addEventListener('click', () => setChatOpen(false));
 // ---- terminals ---------------------------------------------------------------
 
 const terminals = new TerminalPanel({ host: $('term-host'), tabs: $('term-tabs'), api, openLink: (url) => openUrl(url), prefs: layout, windowsPty: info.windowsPty });
+// What Windows says about motion and screen readers, now and when it changes (HOU-UX-015).
+const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
+terminals.setEnv({ reducedMotion: lessMotion.matches, screenReader: info.screenReader === true });
+lessMotion.addEventListener('change', () => terminals.setEnv({ reducedMotion: lessMotion.matches }));
+api.onScreenReader((/** @type {unknown} */ on) => terminals.setEnv({ screenReader: on === true }));
 // The sidebar, browser and terminal strips: one Tab stop each, arrows inside (HOU-UX-004).
 for (const list of [/** @type {HTMLElement} */ (document.querySelector('.side-tabs')), $('tabstrip'), $('term-tabs')]) rovingTablist(list);
 

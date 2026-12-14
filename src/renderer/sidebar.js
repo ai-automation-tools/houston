@@ -17,7 +17,7 @@ import { pushEntry } from './shared/mcplog.js';
 import { explainRequest, logDay, logRow, transcriptUrl } from './shared/logs.js';
 import { hubLabel, resultWord, tabLabel } from './shared/labels.js';
 import { IDENTITIES_URL, identityAnchor } from './shared/identities.js';
-import { startTitle } from './shared/agents.js';
+import { lifecycleText, startTitle } from './shared/agents.js';
 import { confirmText, pinText, toolDetail } from './shared/integrations.js';
 import { absPath, nodeAt, defaultAction, faviconEntry, faviconUrls, fileMenu, flatten, flattenBookmarks, isContainer, orderDots, searchAll, terminalDir } from './shared/tree.js';
 
@@ -1324,7 +1324,15 @@ export class Sidebar {
       row.innerHTML = '<span class="icon"></span><span class="name"></span><span class="sub"></span><span class="acts"></span>';
       q(row, '.icon').textContent = r.sessions.length ? '●' : r.canStart ? '▷' : '■';
       q(row, '.name').textContent = r.name;
-      q(row, '.sub').textContent = [r.why || r.what, r.overdue ? 'review overdue' : ''].filter(Boolean).join(' · ');
+      // Broad access is its own badge, on a draft or suspended row too, not text a `why` replaces (HOU-UX-005).
+      if (r.broad) {
+        const badge = document.createElement('span');
+        badge.className = 'badge broad';
+        badge.textContent = 'BROAD ACCESS';
+        badge.title = 'Unconfined: it runs on this PC with your own permissions, and nothing contains it';
+        q(row, '.name').after(badge);
+      }
+      q(row, '.sub').textContent = [r.why || r.label, r.overdue ? 'review overdue' : ''].filter(Boolean).join(' · ');
       row.title = [r.id, r.what, r.why, r.signIn && `First time: ${r.signIn}`, `Review: ${r.review}`].filter(Boolean).join('\n');
       if (r.canStart && info.folder) {
         const b = document.createElement('button');
@@ -1335,24 +1343,14 @@ export class Sidebar {
         q(row, '.acts').append(b);
       }
       // Lifecycle (H5). The Core checks each move; suspending or retiring ends the identity's sessions.
-      // Retire is final and its id is never reused, so it takes a second click within 4 s.
-      /** @type {[string, string, string][]} */
-      const moves = [
-        r.status === 'active' ? ['Suspend', 'suspend', 'Refuse new sessions and end the running ones; Activate undoes it'] : ['Activate', 'activate', 'Let it start sessions'],
-        ['Reviewed', 'review', `Its grants and purpose are checked: due again in 90 days (now: ${r.review})`],
-        ['Retire', 'retire', 'Final: it can never start again, and its id is never reused'],
-        ['Details', '', 'Open it in the Identity Center'],
-      ];
-      for (const [label, action, title] of moves) {
-        const run = () => {
-          if (!action) { this.openUrl(`${IDENTITIES_URL}#${identityAnchor(r.id)}`); return; }
-          act(this.api.agents.lifecycle(r.id, action));
-        };
-        // Retire is final: it asks in a sentence under the row, like Integrations (HOU-UX-013).
-        q(row, '.acts').append(action === 'retire'
-          ? confirmInline(row, label, title, `Retire ${r.name}? It can never start again and its id is never reused; its running sessions end.`, run)
-          : button(label, title, run));
-      }
+      // Start and Suspend or Activate stay in sight; Reviewed, Details and the final Retire sit behind … (HOU-UX-005, HOU-UX-006).
+      const says = lifecycleText(r);
+      const flip = r.status === 'active' ? button('Suspend', says.suspend, () => act(this.api.agents.lifecycle(r.id, 'suspend')))
+        : button('Activate', 'Let it start sessions', () => act(this.api.agents.lifecycle(r.id, 'activate')));
+      const more = button('…', `More for ${r.name}: Reviewed, Details, Retire`, () => this.agentMenu(r, row, says, act));
+      more.setAttribute('aria-haspopup', 'menu');
+      for (const b of [flip, more]) b.classList.add('primary');
+      q(row, '.acts').append(flip, more);
       host.append(row);
       for (const s of r.sessions) {
         const sub = document.createElement('div');
@@ -1373,6 +1371,25 @@ export class Sidebar {
         host.append(sub);
       }
     }
+  }
+
+  /**
+   * An Agents row's … menu. Retire is final, so it asks in a sentence under the row, like Integrations (HOU-UX-013).
+   * @param {import('./shared/agents.js').AgentRow} r
+   * @param {HTMLElement} row
+   * @param {ReturnType<typeof lifecycleText>} says
+   * @param {(p: Promise<unknown>) => void} act
+   */
+  async agentMenu(r, row, says, act) {
+    const picked = await this.api.menu([
+      { id: 'review', label: `Mark reviewed: due again in 90 days (now: ${r.review})` },
+      { id: 'details', label: 'Open in the Identity Center' },
+      '-',
+      { id: 'retire', label: `Retire… (${says.retire.replace(/^Final: /, '')})` },
+    ]);
+    if (picked === 'review') act(this.api.agents.lifecycle(r.id, 'review'));
+    if (picked === 'details') this.openUrl(`${IDENTITIES_URL}#${identityAnchor(r.id)}`);
+    if (picked === 'retire') askInline(row, 'Retire', says.retire, says.retireAsk, () => act(this.api.agents.lifecycle(r.id, 'retire')));
   }
 
   /**
@@ -2021,26 +2038,32 @@ export function say(text) {
  * @param {HTMLElement} row @param {string} label @param {string} title @param {string} sentence @param {() => void} fn
  */
 function confirmInline(row, label, title, sentence, fn) {
-  return button(label, title, () => {
-    const open = row.nextElementSibling;
-    if (open?.classList.contains('confirm-inline')) { /** @type {HTMLElement} */ (q(/** @type {HTMLElement} */ (open), '.cancel')).focus(); return; }
-    const bar = document.createElement('div');
-    bar.className = 'confirm-inline';
-    bar.setAttribute('role', 'group');
-    bar.setAttribute('aria-label', title);
-    const text = document.createElement('span');
-    text.textContent = sentence;
-    const close = () => { bar.remove(); row.tabIndex = -1; row.focus(); say('Cancelled.'); };
-    const yes = button(label, title, () => { bar.remove(); fn(); });
-    yes.classList.add('danger');
-    const no = button('Cancel', 'Keep it', close);
-    no.classList.add('cancel');
-    bar.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } });
-    bar.append(text, yes, no);
-    row.after(bar);
-    say(sentence);
-    no.focus();
-  });
+  return button(label, title, () => askInline(row, label, title, sentence, fn));
+}
+
+/**
+ * The sentence confirmInline asks in, under the row, focus on Cancel; asking again while it shows focuses it.
+ * @param {HTMLElement} row @param {string} label @param {string} title @param {string} sentence @param {() => void} fn
+ */
+function askInline(row, label, title, sentence, fn) {
+  const open = row.nextElementSibling;
+  if (open?.classList.contains('confirm-inline')) { /** @type {HTMLElement} */ (q(/** @type {HTMLElement} */ (open), '.cancel')).focus(); return; }
+  const bar = document.createElement('div');
+  bar.className = 'confirm-inline';
+  bar.setAttribute('role', 'group');
+  bar.setAttribute('aria-label', title);
+  const text = document.createElement('span');
+  text.textContent = sentence;
+  const close = () => { bar.remove(); row.tabIndex = -1; row.focus(); say('Cancelled.'); };
+  const yes = button(label, title, () => { bar.remove(); fn(); });
+  yes.classList.add('danger');
+  const no = button('Cancel', 'Keep it', close);
+  no.classList.add('cancel');
+  bar.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } });
+  bar.append(text, yes, no);
+  row.after(bar);
+  say(sentence);
+  no.focus();
 }
 
 /** @param {string} text */

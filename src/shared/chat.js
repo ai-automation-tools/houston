@@ -46,10 +46,12 @@ const SYSTEM = [
  * @typedef {{ text: string, isError: boolean }} ToolOutcome
  * @typedef {{ type: 'text', text: string } | { type: 'delta', text: string } | { type: 'note', text: string }
  *   | { type: 'user', text: string } | { type: 'tool', name: string, input: unknown }
- *   | { type: 'result', name: string, ok: boolean, text: string }} ChatEvent
+ *   | { type: 'result', name: string, ok: boolean, text: string } | ({ type: 'usage' } & Usage)} ChatEvent
  *   'delta' is a piece of streamed text that continues the reply being shown; 'user' is
- *   only in a transcript of a restored conversation.
- * @typedef {{ content: Block[], stop_reason: string }} Reply
+ *   only in a transcript of a restored conversation; 'usage' ends a turn with what it cost (HOU-AIMCP-004).
+ * @typedef {{ input: number, output: number, cacheRead: number, cacheWrite: number, requests: number }} Usage
+ *   tokens the API counted: input is all of it, cacheRead and cacheWrite the parts read from or written to the prompt cache
+ * @typedef {{ content: Block[], stop_reason: string, usage?: Usage }} Reply
  */
 
 /**
@@ -235,7 +237,7 @@ export function messagesApi(apiKey, fetchFn = fetch) {
     const json = await res.json().catch(() => null);
     if (!res.ok) throw new Error(`Anthropic API ${res.status}: ${json?.error?.message || res.statusText}`);
     if (!Array.isArray(json?.content)) throw new Error('Anthropic API sent a reply without content');
-    return json;
+    return json.usage ? { ...json, usage: usageOf(json.usage) } : json;
   };
 }
 
@@ -255,6 +257,10 @@ export async function readStream(chunks, onText = () => {}) {
   /** @type {string[]} */
   const inputJson = [];
   let stopReason = '';
+  /** message_start's counts, then message_delta's, which are running totals. @type {Record<string, number>} */
+  const counted = {};
+  /** @param {any} u */
+  const count = (u) => { for (const [k, v] of Object.entries(u ?? {})) if (Number.isSafeInteger(v) && v >= 0) counted[k] = v; };
   let done = false;
   let pending = '';
   /** @type {string[]} */
@@ -266,6 +272,8 @@ export async function readStream(chunks, onText = () => {}) {
     let e;
     try { e = JSON.parse(raw); } catch { return; }
     const i = e?.index;
+    if (e?.type === 'message_start') count(e.message?.usage);
+    if (e?.type === 'message_delta') count(e.usage);
     if (e?.type === 'content_block_start' && e.content_block) {
       content[i] = { ...e.content_block };
       inputJson[i] = '';
@@ -307,7 +315,29 @@ export async function readStream(chunks, onText = () => {}) {
   onLine('');
   if (!done) throw new Error('Anthropic API stream ended before the reply was finished');
   // The API refuses empty text blocks when they're sent back.
-  return { content: content.filter((b) => b && !(b.type === 'text' && !b.text)), stop_reason: stopReason };
+  return { content: content.filter((b) => b && !(b.type === 'text' && !b.text)), stop_reason: stopReason, ...(Object.keys(counted).length && { usage: usageOf(counted) }) };
+}
+
+/**
+ * The API's usage object as Usage, for one request. input counts the cached parts too, as the API bills them all.
+ * @param {any} u
+ * @returns {Usage}
+ */
+export function usageOf(u) {
+  const n = (/** @type {unknown} */ v) => (Number.isSafeInteger(v) && /** @type {number} */ (v) >= 0 ? /** @type {number} */ (v) : 0);
+  const cacheRead = n(u?.cache_read_input_tokens);
+  const cacheWrite = n(u?.cache_creation_input_tokens);
+  return { input: n(u?.input_tokens) + cacheRead + cacheWrite, output: n(u?.output_tokens), cacheRead, cacheWrite, requests: 1 };
+}
+
+/** Two counts added. @param {Usage} a @param {Usage} b @returns {Usage} */
+export const addUsage = (a, b) => ({ input: a.input + b.input, output: a.output + b.output, cacheRead: a.cacheRead + b.cacheRead, cacheWrite: a.cacheWrite + b.cacheWrite, requests: a.requests + b.requests });
+
+/** One line for the panel: "1,234 tokens in (1,000 from cache), 56 out, over 2 requests". @param {Usage} u */
+export function usageLine(u) {
+  const f = (/** @type {number} */ v) => v.toLocaleString('en');
+  const cached = u.cacheRead ? ` (${f(u.cacheRead)} from cache)` : '';
+  return `${f(u.input)} tokens in${cached}, ${f(u.output)} out${u.requests > 1 ? `, over ${u.requests} requests` : ''}`;
 }
 
 /** Rough token count of a message: about four characters a token, over the JSON the API gets. @param {Message} m */
@@ -438,8 +468,25 @@ export function closeToolUses(messages) {
   if (results.length) messages.push({ role: 'user', content: results });
 }
 
-/** @param {Parameters<typeof runTurn>[0]} opts */
-async function turn({ messages, text, model, tools, post, callTool, onEvent = () => {}, maxSteps = MAX_STEPS, attached = [], budget = TOKEN_BUDGET, signal }) {
+/**
+ * One turn, then what its requests cost, even when it stopped or failed part way (HOU-AIMCP-004).
+ * @param {Parameters<typeof runTurn>[0]} opts
+ */
+async function turn(opts) {
+  /** @type {Usage | null} */
+  let spent = null;
+  try {
+    await steps(opts, (u) => { spent = spent ? addUsage(spent, u) : u; });
+  } finally {
+    if (spent) (opts.onEvent ?? (() => {}))({ type: 'usage', ...spent });
+  }
+}
+
+/**
+ * @param {Parameters<typeof runTurn>[0]} opts
+ * @param {(u: Usage) => void} spend each request's usage
+ */
+async function steps({ messages, text, model, tools, post, callTool, onEvent = () => {}, maxSteps = MAX_STEPS, attached = [], budget = TOKEN_BUDGET, signal }, spend) {
   /** A tool call shown in the panel like any other. @param {string} name @param {unknown} input */
   const use = async (name, input) => {
     onEvent({ type: 'tool', name, input });
@@ -462,6 +509,7 @@ async function turn({ messages, text, model, tools, post, callTool, onEvent = ()
       streamed = true;
       onEvent({ type: 'delta', text: t });
     }, signal);
+    if (reply.usage) spend(reply.usage);
     // An empty assistant message would be refused next time; the next text joins the user turn instead.
     if (reply.content.length) messages.push({ role: 'assistant', content: reply.content });
     if (!streamed) for (const b of reply.content) if (b.type === 'text' && b.text) onEvent({ type: 'text', text: b.text });

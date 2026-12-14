@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SHELL_COMMAND, agentRows, newAgentPlan, startTitle } from '../src/shared/agents.js';
+import { SHELL_COMMAND, agentRows, lifecycleText, newAgentPlan, startTitle } from '../src/shared/agents.js';
 import { toolchainPath } from '../src/shared/toolchain.js';
 
 test('toolchainPath keeps absolute program folders outside the users and Windows folders', () => {
@@ -43,6 +43,7 @@ test('agentRows: no operator or retired identities, active first, and why a row 
   assert.equal(rows[0].signIn, 'Run /login');
   assert.equal(rows[3].what, 'contained shell');
   assert.deepEqual([rows[4].what, rows[4].broad, rows[3].broad], ['⚠ broad access, unconfined · shell', true, false], 'a broad-access identity starts, and says so');
+  assert.deepEqual(rows.map((r) => r.label), ['Claude Code', 'Codex', 'gemini', 'contained shell', 'shell', 'Codex']);
 });
 
 test('the shell an identity with no backend runs is fixed', () => {
@@ -51,7 +52,7 @@ test('the shell an identity with no backend runs is fixed', () => {
 
 test('the Start tooltip says contained for a contained identity and broad access for an unconfined one', () => {
   assert.equal(startTitle({ name: 'Dev Claude', broad: false }, 'D:\\work\\app'), 'Start Dev Claude contained: it reaches only what its grants allow, in D:\\work\\app');
-  assert.equal(startTitle({ name: 'Dev Claude', broad: true }, 'D:\\work\\app'), 'Start Dev Claude with broad access: it runs on this PC as you and nothing contains it, in D:\\work\\app');
+  assert.equal(startTitle({ name: 'Dev Claude', broad: true }, 'D:\\work\\app'), 'Start Dev Claude with BROAD ACCESS: it runs on this PC with your own permissions, in D:\\work\\app. Nothing contains it.');
 });
 
 test('newAgentPlan: an id from the name, a write grant on the folder only, and the backend\'s hosts (HOU-UX-001)', () => {
@@ -83,4 +84,18 @@ test('a starter adds only the package registry its kind of project needs, for ei
   assert.deepEqual(hosts('codex', 'python'), ['net:api.openai.com:443', 'net:pypi.org:443', 'net:files.pythonhosted.org:443']);
   assert.deepEqual(hosts('codex', ''), ['net:api.openai.com:443']);
   assert.throws(() => hosts('codex', 'rust'), /Unknown starter/);
+});
+
+test('a draft broad-access identity is still marked broad, and Suspend and Retire say how many sessions end (HOU-UX-005)', () => {
+  const [draft] = agentRows([{ id: 'local:w', kind: 'ai-agent', displayName: 'Wide', backend: null, status: 'draft', containment: 'unconfined' }], [], []);
+  assert.deepEqual([draft.broad, draft.canStart, draft.label], [true, false, 'shell']);
+  assert.deepEqual(lifecycleText({ name: 'Wide', sessions: [] }), {
+    suspend: 'Refuse new sessions; Activate undoes it',
+    retire: 'Final: it can never start again, and its id is never reused',
+    retireAsk: 'Retire Wide? Final: it can never start again and its id is never reused.',
+  });
+  const two = lifecycleText({ name: 'Dev Claude', sessions: [{}, {}] });
+  assert.equal(two.suspend, 'Refuse new sessions and end its 2 running sessions; Activate undoes it');
+  assert.equal(two.retireAsk, 'Retire Dev Claude? Final: ends 2 running sessions and the id is never reused.');
+  assert.match(lifecycleText({ name: 'X', sessions: [{}] }).retire, /ends its 1 running session,/);
 });

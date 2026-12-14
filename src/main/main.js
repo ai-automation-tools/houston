@@ -23,7 +23,7 @@ import { setupDownloads, showDownload } from './downloads.js';
 import { Terminals, ptyDrainMs } from './terminal.js';
 import { extensionsMenu, listExtensions, setupExtensions } from './extensions.js';
 import { loadBlocker } from './adblock.js';
-import { smokeDialogs, smokeMenus } from './smokemenus.js';
+import { smokeDialogs, smokeMenus, smokePicks } from './smokemenus.js';
 import { serveDocs, invalidateDocsIndex } from './docs.js';
 import { diffPage as gitDiff, status as gitStatus } from './git.js';
 import { DevServers } from './devservers.js';
@@ -116,6 +116,9 @@ app.userAgentFallback = chromeUserAgent(app.userAgentFallback);
 function showMenu(template, closed) {
   if (process.env.ACC_SMOKE_DIR) {
     smokeMenus.push(template.map((i) => (i.type === 'separator' ? '-' : `${i.label ?? i.role}${i.enabled === false ? ' (off)' : ''}`)));
+    const pick = smokePicks.length ? smokePicks.shift() : undefined;
+    const item = pick === undefined ? undefined : template.find((i) => i.label?.startsWith(pick));
+    if (item?.click) /** @type {any} */ (item.click)();
     closed?.();
     return;
   }
@@ -924,12 +927,15 @@ async function createWindow() {
 
   // Not waiting for the WSL distributions: the shell list is asked for when the menu opens (HOU-PERF-001).
   handle('app:shells', () => terminals.ready.then(() => terminals.list()));
+  app.on('accessibility-support-changed', (_e, on) => send('a11y:changed', on));
   handle('app:info', () => Promise.resolve(({
     quickLinks: store.settings().quickLinks,
     versions: { electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node },
     shell: terminals.shell,
     shells: terminals.list(),
     windowsPty: conptyInfo(process.platform, os.release()),
+    // Whether Windows reports an assistive technology (Narrator, NVDA): the terminal's screen-reader mode follows it (HOU-UX-015).
+    screenReader: app.accessibilitySupportEnabled,
     layout,
     browsePartition: BROWSE_PARTITION,
   })).finally(() => mark('appInfo')));
@@ -1153,7 +1159,7 @@ async function createWindow() {
     const s = store.settings();
     return {
       closeToTray: l.closeToTray, adBlock: l.adBlock, theme: l.theme, startTab: l.startTab, startTerminal: l.startTerminal, tabLabels: l.tabLabels, menuBar: l.menuBar, dotsFirst: l.dotsFirst, browserBookmarks: l.browserBookmarks, homeSections: l.homeSections,
-      termRightClick: l.termRightClick, termCopyOnSelect: l.termCopyOnSelect, termConfirmPaste: l.termConfirmPaste, termFontSize: l.termFontSize, termCursor: l.termCursor, termCursorBlink: l.termCursorBlink, termScrollback: l.termScrollback,
+      termRightClick: l.termRightClick, termCopyOnSelect: l.termCopyOnSelect, termConfirmPaste: l.termConfirmPaste, termFontSize: l.termFontSize, termCursor: l.termCursor, termCursorBlink: l.termCursorBlink, termScrollback: l.termScrollback, termScreenReader: l.termScreenReader,
       defaultShell: terminals.list().some((t) => t.id === l.defaultShell) ? l.defaultShell : terminals.list()[0]?.id ?? '',
       shells: terminals.list(),
       terminalFolder: l.terminalFolder, terminalFolders: await sidebarFolders(), home: os.homedir(),
