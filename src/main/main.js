@@ -41,6 +41,7 @@ import { visitItem } from '../shared/recent.js';
 import { bookmarkOp, bookmarks } from './bookmarks.js';
 import { createMcpSources } from './mcp-sources.js';
 import { createHealth } from './health.js';
+import { createPrefs } from './prefs.js';
 import { isPermissionAllowed } from '../shared/permissions.js';
 import { mergeNews, parseNews } from '../shared/news.js';
 import { core } from './core.js';
@@ -48,8 +49,8 @@ import { windowKeyLoader } from './window-key.js';
 import { coreSettings, createAgents, identitiesPage, integrations, sessionPage, transcriptPage } from './agents.js';
 import { unconfinedInstallWarning } from '../shared/integrations.js';
 import { feed, homeInfo } from './feed.js';
-import { controls, settingsBody } from '../shared/scopes.js';
-import { PANE_ROWS, layoutPatch, prefChange, terminalStart } from '../shared/prefs.js';
+import { settingsBody } from '../shared/scopes.js';
+import { layoutPatch, terminalStart } from '../shared/prefs.js';
 import { projectsBody, projectsData } from '../shared/projects.js';
 import { secureDirOnce } from '../../core/acl.js';
 import { childEnv, renamedWarnings } from './env.js';
@@ -962,41 +963,22 @@ async function createWindow() {
     rebuild();
   }, (err) => console.error('[adblock] filter lists failed to load; browsing without blocking:', err));
 
-  // The Settings pane (src/renderer/prefs.js): the app's preferences, each change checked by
-  // prefChange() and applied here; the agent and security controls come back read-only.
-  const prefs = async () => {
-    const l = store.layout();
-    const raw = store.rawSettings();
-    const s = store.settings();
-    return {
-      closeToTray: l.closeToTray, adBlock: l.adBlock, theme: l.theme, startTab: l.startTab, startTerminal: l.startTerminal, tabLabels: l.tabLabels, menuBar: l.menuBar, dotsFirst: l.dotsFirst, browserBookmarks: l.browserBookmarks, homeSections: l.homeSections,
-      termRightClick: l.termRightClick, termCopyOnSelect: l.termCopyOnSelect, termConfirmPaste: l.termConfirmPaste, termFontSize: l.termFontSize, termCursor: l.termCursor, termCursorBlink: l.termCursorBlink, termScrollback: l.termScrollback, termScreenReader: l.termScreenReader,
-      defaultShell: terminals.list().some((t) => t.id === l.defaultShell) ? l.defaultShell : terminals.list()[0]?.id ?? '',
-      shells: terminals.list(),
-      terminalFolder: l.terminalFolder, terminalFolders: await sidebarFolders(), home: os.homedir(),
-      hubImportable: await hub.importable(),
-      quickLinks: Array.isArray(raw.quickLinks) ? s.quickLinks : [],
-      quickLinksShown: s.quickLinks,
-      newsSources: s.newsSources,
-      feedIndex: s.feedIndex ?? '',
-      readOnly: controls(await settingsData()).filter((c) => !PANE_ROWS.has(c.label)),
-    };
-  };
-  handle('prefs:get', prefs);
-  handle('prefs:set', async (key, value) => {
-    const c = prefChange(String(key), value, { shells: terminals.list().map((t) => t.id) });
-    if (c.file === 'settings') store.saveSetting(c.key, c.value);
-    else if (c.key === 'closeToTray') setCloseToTray(Boolean(c.value));
-    else store.saveLayout({ [c.key]: c.value });
-    if (c.key === 'theme') nativeTheme.themeSource = store.layout().theme;
-    if (c.key === 'menuBar') applyMenuBar(store.layout().menuBar);
-    if (c.key === 'adBlock') {
-      if (c.value) blocker?.enableBlockingInSession(browseSession);
-      else blocker?.disableBlockingInSession(browseSession);
-      rebuild();
-    }
-    return prefs();
+  // The Settings pane (prefs.js): each change checked there and written; what the window does about it, here.
+  const prefs = createPrefs({
+    store, terminals, hub, sidebarFolders, settingsData,
+    applied: (c) => {
+      if (c.key === 'closeToTray') setCloseToTray(Boolean(c.value));
+      if (c.key === 'theme') nativeTheme.themeSource = store.layout().theme;
+      if (c.key === 'menuBar') applyMenuBar(store.layout().menuBar);
+      if (c.key === 'adBlock') {
+        if (c.value) blocker?.enableBlockingInSession(browseSession);
+        else blocker?.disableBlockingInSession(browseSession);
+        rebuild();
+      }
+    },
   });
+  handle('prefs:get', () => prefs.get());
+  handle('prefs:set', (key, value) => prefs.set(key, value));
   // Project Hub's own settings (its folders and scan depth), changed from here only, by the
   // built-in engine; src/shared/hubsettings.js checks each request first, and the scanner checks it again.
   handle('prefs:hub', () => hub.settings());
