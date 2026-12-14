@@ -56,8 +56,11 @@ model is [harness-requirements.md](docs/product/harness-requirements.md). In sho
   own gateway. A grant that says *ask* waits for your answer, and no answer is a deny. Taking a
   host or tool grant away, or adding a deny, applies to a running session's next request; its
   file access stays as it was when it started. Stop All
-  ends every session. `command:` grants are checked against the command a session starts;
-  nothing checks what the agent runs inside it, and `grant.add` and the Identity Center say so.
+  ends every session. `command:` grants are checked against the command a session starts,
+  and in a Claude Code session against each Bash or PowerShell command too, by a `PreToolUse`
+  hook that asks the Core first. That hook runs in the agent's own CLI, so it is best effort:
+  an agent can get around it, and nothing checks what a Codex session runs inside it.
+  `grant.add` and the Identity Center say so.
 - **Secrets stay out of agents, the repo and the renderer.** Stored secrets are in the Core's
   vault (Windows DPAPI plus a key only the Core holds). An agent never gets a value; an MCP
   server gets one in its environment only with a `secret:` grant. Transcripts, and the window's

@@ -21,8 +21,8 @@ import { DEFAULT_PROFILE, profileOf } from './profiles.js';
 import { QUARANTINE, presetOf, quarantineGrantRefusal } from './quarantine.js';
 
 export const OPERATOR = 'local:operator';
-/** runner.js checks command grants against the command a session starts (D-09); nothing sees what the agent runs inside it. */
-export const COMMAND_SCOPE = 'checked only against the command a session starts, not what the agent runs inside it: limit that with file and net grants.';
+/** runner.js checks command grants against the command a session starts (D-09), and the gateway each command a Claude Code session's hook sends; nothing else sees what the agent runs inside it. */
+export const COMMAND_SCOPE = 'checked against the command a session starts and, in a Claude Code session, each Bash or PowerShell command it runs, by a hook in its own CLI that the agent could get around: limit what it can reach with file and net grants.';
 const ID = /^local:[a-z0-9][a-z0-9/_-]{0,62}$/;
 const KINDS = ['ai-agent', 'sub-agent', 'service-account', 'mcp-server'];
 const CONTAINMENT = ['container', 'restricted-token', 'unconfined'];

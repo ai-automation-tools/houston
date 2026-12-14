@@ -37,6 +37,11 @@ A backend is an agent CLI that the Core starts in a contained terminal or runs u
 7. **It declares the hosts it talks to** (`hosts`). Each needs a `net:` connect grant, and the egress proxy refuses
    everything else.
 
+Optional: **a hook that runs before each shell command**, so the Core can check it against the identity's
+`command:` grants (D-09). Claude Code's `PreToolUse` hook, given with `--settings`, posts each Bash or PowerShell
+command to the session's gateway (`commandHookSettings` in `core/backends.js`). Best effort: the agent's own CLI
+runs it. A backend without one has its command grants checked only against the command a session starts.
+
 ## Upstream MCP server MUSTs
 
 An upstream is an MCP server registered with `mcp.add`, which sessions reach through the gateway.
@@ -59,7 +64,7 @@ One row per manifest in `BACKENDS`. `tests/core/backends.test.js` fails if a man
 
 | Backend | Config home | Program read as | Hosts | Unattended | Local model API | Contract check (flags its help must list) |
 |:---|:---|:---|:---|:---|:---|:---|
-| `claude-code` | `CLAUDE_CONFIG_DIR` | file | `api.anthropic.com:443`, `platform.claude.com:443` | yes (`-p`) | Messages | `--strict-mcp-config`, `--mcp-config`, `--print`, `--dangerously-skip-permissions` |
+| `claude-code` | `CLAUDE_CONFIG_DIR` | file | `api.anthropic.com:443`, `platform.claude.com:443` | yes (`-p`) | Messages | `--strict-mcp-config`, `--mcp-config`, `--settings`, `--print`, `--dangerously-skip-permissions` |
 | `codex` | `CODEX_HOME` | folder | `chatgpt.com:443`, `auth.openai.com:443`, `api.openai.com:443` | yes (`exec`) | Responses | `--sandbox`, `--config`, `--model`; `exec`: `--skip-git-repo-check` |
 
 ## Not yet
