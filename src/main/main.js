@@ -40,9 +40,9 @@ import { rootFolders } from '../shared/tree.js';
 import { visitItem } from '../shared/recent.js';
 import { bookmarkOp, bookmarks } from './bookmarks.js';
 import { createMcpSources } from './mcp-sources.js';
+import { createHealth } from './health.js';
 import { isPermissionAllowed } from '../shared/permissions.js';
 import { mergeNews, parseNews } from '../shared/news.js';
-import { chatRow, coreRow, cronsoleRow, hubRow, mcpRow, shellRows } from '../shared/connections.js';
 import { core } from './core.js';
 import { windowKeyLoader } from './window-key.js';
 import { coreSettings, createAgents, identitiesPage, integrations, sessionPage, transcriptPage } from './agents.js';
@@ -50,11 +50,9 @@ import { unconfinedInstallWarning } from '../shared/integrations.js';
 import { feed, homeInfo } from './feed.js';
 import { controls, settingsBody } from '../shared/scopes.js';
 import { PANE_ROWS, layoutPatch, prefChange, terminalStart } from '../shared/prefs.js';
-import { bundleName, coreHealthRows, diagnosticsBundle, healthBody } from '../shared/health.js';
 import { projectsBody, projectsData } from '../shared/projects.js';
-import { tailLines } from '../../core/health.js';
 import { secureDirOnce } from '../../core/acl.js';
-import { appSecretValues, childEnv, renamedWarnings } from './env.js';
+import { childEnv, renamedWarnings } from './env.js';
 import { watchApprovals } from './approvals.js';
 import { STOP_ALL_DEADLINE_MS, isCoreCommandLine, stopAllText } from '../shared/stopall.js';
 import { dataDir as coreDataDir } from '../../core/client.js';
@@ -526,7 +524,7 @@ async function createWindow() {
     transcript: { title: 'Transcript', render: transcriptPage },
     session: { title: 'Session', render: sessionPage },
     settings: { title: 'Settings', render: () => settingsPage() },
-    health: { title: 'Health', render: async () => docPage({ title: 'Health', trail: 'Houston › Health', body: healthBody(await healthSnapshot(), escapeHtml, { home: os.homedir(), secrets: appSecretValues() }) }) },
+    health: { title: 'Health', render: () => health.page() },
     identities: { title: 'Identity Center', render: () => identitiesPage() },
     projects: { title: 'Projects', render: async () => docPage({ title: 'Projects', trail: 'Houston › Projects', body: projectsBody(projectsData(await hub.overview()), escapeHtml, Date.now()) }) },
   });
@@ -730,67 +728,13 @@ async function createWindow() {
   handle('dev:stop', (id) => devs.stop(Number(id)));
   handle('dev:restart', (id) => devs.restart(Number(id)));
 
-  // The Connections view: the Core, Hub, Cronsole, each shell, the chat model and the MCP server.
-  // Given a row's id it checks that one again (Retry), given a group ('shells') every row in it, and with none, all of them.
-  /**
-   * The Connections rows. Given a row's id it checks that one again (Retry), given a group ('shells') every row in it, and with none, all of them.
-   * @param {string} [id]
-   */
-  const connectionRows = async (id) => {
-    const want = (/** @type {string} */ key) => !id || id === key || (key === 'shells' && String(id).startsWith('shell:'));
-    const cronRow = async () => {
-      const info = cron.info();
-      if (!info.configured) return cronsoleRow(info, null);
-      try {
-        return cronsoleRow(info, { count: (await cron.tasks()).length });
-      } catch (err) {
-        return cronsoleRow(info, { error: err instanceof Error ? err.message : String(err) });
-      }
-    };
-    const groups = await Promise.all([
-      want('core') ? core.status().then((s) => { if (s && !('error' in s)) offerMcp(); return [coreRow(s)]; }) : [],
-      want('hub') ? hub.health().then((h) => [hubRow(h)]) : [],
-      want('cronsole') ? cronRow().then((r) => [r]) : [],
-      want('shells') ? shellRows(terminals.rescanShells()) : [],
-      want('chat') ? [chatRow(conversation.info())] : [],
-      want('mcp') ? [mcpRow(mcp)] : [],
-    ]);
-    return groups.flat().filter((r) => !id || r.id === id || (id === 'shells' && r.id.startsWith('shell:')));
-  };
-  handle('connections:check', (id) => connectionRows(id));
-
-  // The health screen (acc://health/) and the diagnostics bundle: the Connections rows, the Core's own checks, the versions.
-  const LOG_LINES = 200;
-  /** @param {number} [log] core.log lines to ask the Core for */
-  const coreHealth = (log = 0) => (process.platform !== 'win32' ? Promise.resolve(null)
-    : core.call('core.health', { log }, 30_000).catch((/** @type {Error & { code?: string }} */ e) => ({ error: e.message, code: e.code })));
-  /** @param {number} [log] */
-  // The commit it runs from: there are no tagged versions yet, so the version alone says little (HOU-RELEASE-002).
-  // An installed build has no .git: npm run dist stamps buildCommit into its package.json (ADR-006).
-  const built = /** @type {{ buildCommit?: string }} */ (JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))).buildCommit;
-  const commit = () => (built ? Promise.resolve(built) : execFileAsync('git', ['-C', ROOT, 'rev-parse', '--short', 'HEAD'], { env: childEnv(process.env), windowsHide: true, timeout: 5000 })
-    .then(({ stdout }) => stdout.trim(), () => 'unknown'));
-  const healthSnapshot = async (log = 0) => {
-    const [rows, h, sha] = await Promise.all([connectionRows(), coreHealth(log), commit()]);
-    const info = {
-      Houston: `${app.getVersion()} (${sha})`, Electron: process.versions.electron, Chromium: process.versions.chrome, Node: process.versions.node,
-      Windows: `${os.version()} (${os.release()})`, Profile: activeProfile(), 'Data folder': app.getPath('userData'),
-      Licence: 'GPL-3.0-or-later; third-party licences in THIRD_PARTY_NOTICES.txt on each release, or npm run notices',
-    };
-    return { app: info, rows: [...rows, ...coreHealthRows(h)], core: h };
-  };
-  saveDiagnostics = async () => {
-    const now = new Date();
-    const { app: info, rows, core: h } = await healthSnapshot(LOG_LINES);
-    const text = diagnosticsBundle({
-      created: now.toISOString(), app: info, rows, core: h, appLog: tailLines(path.join(app.getPath('userData'), 'logs', 'app.log'), LOG_LINES),
-    }, { home: os.homedir(), secrets: appSecretValues() });
-    const dir = path.join(app.getPath('userData'), 'diagnostics');
-    fs.mkdirSync(dir, { recursive: true });
-    const file = path.join(dir, bundleName(now));
-    fs.writeFileSync(file, text);
-    return file;
-  };
+  // The Connections view, the Health page and the diagnostics bundle (health.js).
+  const health = createHealth({
+    core, hub, cron, terminals, conversation, mcp: () => mcp, offerMcp, activeProfile,
+    root: ROOT, version: app.getVersion(), userData: app.getPath('userData'),
+  });
+  handle('connections:check', (id) => health.connectionRows(id));
+  saveDiagnostics = health.saveDiagnostics;
 
   // Not waiting for the WSL distributions: the shell list is asked for when the menu opens (HOU-PERF-001).
   handle('app:shells', () => terminals.ready.then(() => terminals.list()));
