@@ -3,7 +3,7 @@
 // the only client a server has; the server can't reach an agent, and what it asks of its
 // client (sampling, roots, elicitation) is refused.
 
-import { StringDecoder } from 'node:string_decoder';
+import { splitLines } from './client.js';
 import { LEGACY_VERSIONS, isObject } from './mcp-protocol.js';
 
 /** A message larger than this ends the connection. Screenshots are the big ones. */
@@ -61,19 +61,11 @@ export function connectStdio({ input, output, timeoutMs = 120_000 }) {
     // Notifications (logging, list_changed) are dropped: a changed list is caught when the gateway lists again.
   }
 
-  const decoder = new StringDecoder('utf8');
-  let buf = '';
-  output.on('data', (chunk) => {
-    buf += decoder.write(chunk);
-    let i;
-    while ((i = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, i).trim();
-      buf = buf.slice(i + 1);
-      if (!line) continue;
-      try { receive(JSON.parse(line)); } catch { /* a server that writes logs to stdout: skip the line */ }
-    }
-    if (buf.length > MAX_LINE) end(new UpstreamError('the server sent a message over 32 MB'));
-  });
+  output.on('data', splitLines((raw) => {
+    const line = raw.trim();
+    if (!line) return;
+    try { receive(JSON.parse(line)); } catch { /* a server that writes logs to stdout: skip the line */ }
+  }, { maxLine: MAX_LINE, onTooLong: () => end(new UpstreamError('the server sent a message over 32 MB')) }));
   output.on('end', () => end(new UpstreamError('the server closed its output')));
   output.on('error', (e) => end(new UpstreamError(`the server's output failed: ${e.message}`)));
   input.on('error', (e) => end(new UpstreamError(`the server's input failed: ${e.message}`)));

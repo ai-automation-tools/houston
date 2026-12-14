@@ -7,14 +7,15 @@
 import { app } from 'electron';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import { cronsoleConfig, exportedTask, initialize, listTasks, runFromUrl, runOutput, runTask, standingGrantIn, stdioRpc, taskHistory, taskIdArg } from '../shared/cronsole.js';
+import { connectStdio } from '../../core/upstream.js';
+import { TIMEOUT_MS, cronsoleConfig, exportedTask, initialize, listTasks, runFromUrl, runOutput, runTask, standingGrantIn, taskHistory, taskIdArg } from '../shared/cronsole.js';
 import { runPage } from '../shared/docs.js';
 import { childEnv, env } from './env.js';
 
 export function cronsole() {
   /** @type {import('node:child_process').ChildProcess | null} */
   let child = null;
-  /** @type {Promise<ReturnType<typeof stdioRpc>> | null} */
+  /** @type {Promise<import('../shared/cronsole.js').Rpc> | null} */
   let ready = null;
   let stderr = '';
 
@@ -28,16 +29,24 @@ export function cronsole() {
     });
     child = proc;
     stderr = '';
-    const rpc = stdioRpc((line) => proc.stdin?.write(line));
-    proc.stdout?.setEncoding('utf8').on('data', (d) => rpc.receive(d));
+    // The gateway's own stdio client (HOU-ARCH-004): the same framing, ping answer and refusals as any MCP server's.
+    const conn = connectStdio({ input: /** @type {import('node:stream').Writable} */ (proc.stdin), output: /** @type {import('node:stream').Readable} */ (proc.stdout), timeoutMs: TIMEOUT_MS });
     // Cronsole's server logs to stderr; keep the tail for the error it exits with.
     proc.stderr?.setEncoding('utf8').on('data', (d) => { stderr = (stderr + d).slice(-2000); });
+    const tail = () => (stderr.trim() ? `: ${stderr.trim().split('\n').pop()}` : '');
     const gone = (/** @type {string} */ why) => {
       if (child === proc) { child = null; ready = null; }
-      rpc.fail(new Error(`Cronsole's MCP server ${why}${stderr.trim() ? `: ${stderr.trim().split('\n').pop()}` : ''}`));
+      conn.close(`${why}${tail()}`);
     };
     proc.on('exit', (code) => gone(`exited (${code})`));
     proc.on('error', (err) => gone(`didn't start (${err.message})`));
+    /** @type {import('../shared/cronsole.js').Rpc} */
+    const rpc = {
+      request: (method, params) => conn.request(method, params).catch((/** @type {Error} */ e) => {
+        throw new Error(`Cronsole's MCP server: ${e.message}${conn.closed && !e.message.includes(tail()) ? tail() : ''}`);
+      }),
+      notify: (method, params) => conn.notify(method, params),
+    };
     return initialize(rpc, app.getVersion()).then(() => rpc);
   };
 
