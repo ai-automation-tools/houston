@@ -254,4 +254,13 @@ export const MIGRATIONS = [
     at    TEXT NOT NULL
   ) STRICT;
   `,
+
+  // v16 (audit 2026-12-09, HOU-SEC-004): the paired window's key, by its SHA-256 only (control.js).
+  `
+  CREATE TABLE window_pairing (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    key_hash   TEXT NOT NULL CHECK (length(key_hash) = 64),
+    paired_at  TEXT NOT NULL
+  ) STRICT;
+  `,
 ];

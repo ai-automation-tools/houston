@@ -4,7 +4,7 @@
 // A value that parses as JSON (a number, true, ["a","b"]) is taken as JSON, anything else as text.
 import fs from 'node:fs';
 import readline from 'node:readline/promises';
-import { callControl, dataDir } from './client.js';
+import { ADMIN_METHODS, WINDOW_CONFIRM_MS, callControl, dataDir } from './client.js';
 import { importPlan } from './mcp-import.js';
 
 const [method, ...args] = process.argv.slice(2);
@@ -56,7 +56,8 @@ async function review(result, identity) {
     for (const p of proposals) {
       const yes = /^y(es)?$/i.test((await rl.question(`\n${p.permission} ${p.resource}\n  refused: ${p.evidence.join(', ')}\nAdd this grant to ${identity}? [y/N] `)).trim());
       if (!yes) { console.error('  not added'); continue; }
-      const g = /** @type {any} */ (await callControl(dataDir(), 'grant.add', { identity, resource: p.resource, permission: p.permission, effect: 'allow' }));
+      console.error("  waiting for Run on its card in Houston's window…");
+      const g = /** @type {any} */ (await callControl(dataDir(), 'grant.add', { identity, resource: p.resource, permission: p.permission, effect: 'allow' }, { timeoutMs: WINDOW_CONFIRM_MS }));
       console.error(`  added: grant ${g.id}`);
     }
   } finally { rl.close(); }
@@ -118,8 +119,9 @@ try {
     params.export = JSON.parse((await readValue()).replace(/^﻿/, ''));
   }
   if (method === 'mcp.import') { await importServers(params); process.exit(0); }
-  // A learning run answers when it ends: its budget, and a minute more.
-  const timeoutMs = method === 'identity.learn' ? ((Number(params.minutes) || 5) + 1) * 60_000 : undefined;
+  // A learning run answers when it ends: its budget, and a minute more. A window-only method waits for its card (HOU-SEC-004).
+  const timeoutMs = method === 'identity.learn' ? ((Number(params.minutes) || 5) + 1) * 60_000 : ADMIN_METHODS.includes(method) ? WINDOW_CONFIRM_MS : undefined;
+  if (ADMIN_METHODS.includes(method)) console.error(`${method} runs once you click Run on its card in Houston's window (it waits ${Math.round(WINDOW_CONFIRM_MS / 60_000 * 10) / 10} min at most)…`);
   const result = await callControl(dataDir(), method, params, timeoutMs ? { timeoutMs } : undefined);
   console.log(JSON.stringify(result, null, 2));
   if (method === 'identity.learn') await review(/** @type {any} */ (result), String(params.identity));

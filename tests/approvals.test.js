@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ANSWERS, argsTag, askNote, describeAsk, isAnswer, secondsLeft, sessionLabel } from '../src/shared/approvals.js';
-import { ANSWERS as CORE_ANSWERS } from '../core/approvals.js';
+import { ANSWERS, CONTROL_SESSION, argsTag, askNote, describeAsk, isAnswer, secondsLeft, sessionLabel } from '../src/shared/approvals.js';
+import { ANSWERS as CORE_ANSWERS, CONTROL_SESSION as CORE_CONTROL } from '../core/approvals.js';
 
 test('describeAsk says exactly what was asked', () => {
   assert.equal(describeAsk({ action: 'net.connect', resource: { type: 'Host', id: 'example.com:443' } }), 'connect to example.com:443');
@@ -42,4 +42,16 @@ test('the card names the arguments hash and the session answer says what it cove
   assert.equal(sessionLabel(host), 'Allow for this session');
   assert.match(askNote(call), /^No answer = denied\. .*same arguments/);
   assert.match(askNote({ ...host, containment: 'unconfined' }), /^⚠ Broad access: .*only check/);
+});
+
+test("a Control API call's card says it's a program running as you, and allows once (HOU-SEC-004)", () => {
+  assert.equal(CONTROL_SESSION, CORE_CONTROL);
+  const card = { action: 'control.call', session_id: CONTROL_SESSION, containment: 'unconfined', resource: { type: 'ControlMethod', id: 'grant.add', args_preview: '{"identity":"local:dev"}' } };
+  assert.equal(describeAsk(card), 'call the Core\'s grant.add with {"identity":"local:dev"}');
+  assert.match(askNote(card), /^No answer = not run\. A program running as you/);
+  assert.doesNotMatch(askNote(card), /this session/);
+});
+
+test('the card shows line and paragraph separators as code points too', () => {
+  assert.equal(describeAsk({ action: 'command.run', resource: { type: 'Command', id: 'a\u2028b\u2029c' } }), 'run a⟦U+2028⟧b⟦U+2029⟧c');
 });

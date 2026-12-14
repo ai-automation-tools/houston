@@ -67,6 +67,8 @@ const SEEDS = [
      VALUES ('drift', 'local:mcp/drift', 'node d.js', 'needs_review', '[{"name":"a","description":"new"}]', 'h2', 'h1', '[{"name":"a","description":"old"}]', '${T}', '${T}');`,
   // v15: the audit log's anchored head.
   `INSERT INTO audit_anchor (id, seq, hash, at) VALUES (1, 41, 'abc', '${T}');`,
+  // v16: a paired window.
+  `INSERT INTO window_pairing (id, key_hash, paired_at) VALUES (1, '${'a'.repeat(64)}', '${T}');`,
 ];
 
 /** @param {DatabaseSync} db @param {number} version */

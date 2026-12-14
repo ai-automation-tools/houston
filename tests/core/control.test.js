@@ -11,7 +11,8 @@ import { openAudit } from '../../core/audit.js';
 import { createTranscripts } from '../../core/transcripts.js';
 import { createApprovals } from '../../core/approvals.js';
 import { attachSession } from '../../core/client.js';
-import { METHODS, callControl, queryAudit, startControl } from '../../core/control.js';
+import { ADMIN_METHODS } from '../../core/client.js';
+import { CONTROL_CALLER, METHODS, callControl, keyHash, memoryPairing, queryAudit, startControl } from '../../core/control.js';
 import { migrate, openDb } from '../../core/db.js';
 import { OPERATOR, createRegistry, ensureOperator } from '../../core/identities.js';
 import { RunnerError } from '../../core/runner.js';
@@ -19,6 +20,8 @@ import { StandingError } from '../../core/standing.js';
 import { core } from '../../src/main/core.js';
 
 const CTL = fileURLToPath(new URL('../../core/ctl.js', import.meta.url));
+/** A window's pairing key (src/main/window-key.js makes one like it): the first call that sends it pairs the test's Core. */
+const WINDOW_KEY = 'w'.repeat(43);
 
 /** A fake runner that records what it was asked. */
 function fakeRunner() {
@@ -63,7 +66,7 @@ async function setup(t, extra = {}) {
   const transcripts = createTranscripts({ dir: path.join(dir, 'transcripts'), audit });
   const control = await startControl({ dir, runner, registry, audit, schema: 3, approvals, transcripts, checkContainment: async () => ({ ok: true, tier: 'base-container' }), ...extra });
   t.after(async () => { await control.close(); audit.close(); fs.rmSync(dir, { recursive: true, force: true }); });
-  const call = (method, params) => callControl(dir, method, params, { timeoutMs: 5000 });
+  const call = (method, params) => callControl(dir, method, params, { timeoutMs: 5000, windowKey: WINDOW_KEY });
   return { dir, audit, runner, control, call, approvals };
 }
 
@@ -414,15 +417,24 @@ test('secrets go in through secret.set (ctl reads the value from stdin) and neve
   migrate(db);
   ensureOperator(db, s.audit);
   const vault = await (await import('../../core/vault.js')).openVault({ db, dir: path.join(dir), audit: s.audit });
-  const v = await startControl({ dir, runner: fakeRunner(), registry: createRegistry({ db, audit: s.audit }), audit: s.audit, vault });
+  const v = await startControl({ dir, runner: fakeRunner(), registry: createRegistry({ db, audit: s.audit }), audit: s.audit, vault, approvals: createApprovals({ audit: s.audit }) });
   t.after(async () => { await v.close(); fs.rmSync(dir, { recursive: true, force: true }); });
-  const call = (method, params) => callControl(dir, method, params, { timeoutMs: 5000 });
+  const call = (method, params) => callControl(dir, method, params, { timeoutMs: 5000, windowKey: WINDOW_KEY });
   const value = ['sk', 'ctltest', 'Zr7KpL0xQ8w2abcd'].join('-');
 
-  const piped = await new Promise((resolve) => {
+  // ctl has no window key, so its secret.set is a card in the window (HOU-SEC-004): the window, open, runs it.
+  await call('approval.list', {});
+  const ctlRun = new Promise((resolve) => {
     const child = execFile(process.execPath, [CTL, 'secret.set', 'name=api-key'], { env: { ...process.env, HOUSTON_CORE_DATA: dir } }, (err, stdout, stderr) => resolve({ code: err?.code ?? 0, stdout, stderr }));
     child.stdin.end(`${value}\n`);
   });
+  let card;
+  for (let i = 0; i < 100 && !(card = (await call('approval.list', {}))[0]); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(card?.action, 'control.call');
+  assert.equal(card.resource.id, 'secret.set');
+  assert.ok(!JSON.stringify(card).includes(value), 'the card hides the value');
+  await call('approval.decide', { id: card.id, answer: 'once' });
+  const piped = /** @type {any} */ (await ctlRun);
   assert.equal(piped.code, 0, piped.stderr);
   assert.ok(!piped.stdout.includes(value));
   assert.equal(vault.reveal('api-key'), value, 'the trailing newline is not part of it');
@@ -468,4 +480,63 @@ test('METHODS lists every method the Control API answers, so unknown_method and 
   const handlers = [...src.matchAll(/^\s+'([a-z]+\.[a-zA-Z]+)': (?:\(|async|\w)/gm)].map((m) => m[1]);
   // session.attach is answered before the handler table: it turns the connection into a stream.
   assert.deepEqual([...METHODS].sort(), [...handlers, 'session.attach'].sort());
+});
+
+test('the window key (HOU-SEC-004): the first pairs, another is refused, and without one an admin method waits for the window', async (t) => {
+  const s = await setup(t);
+  const plain = (method, params = {}, o = {}) => callControl(s.dir, method, params, { timeoutMs: 5000, ...o });
+  assert.ok(ADMIN_METHODS.every((m) => METHODS.includes(m)), 'every admin method is a method');
+  // No window has paired yet: a look still answers, an admin call is refused at once.
+  assert.deepEqual(await plain('session.list'), []);
+  // A draft identity is inert, so making one needs no window.
+  await plain('identity.create', { id: 'local:dev', kind: 'ai-agent', displayName: 'Dev' });
+  const before = await plain('grant.add', { identity: 'local:dev', resource: 'net:example.com:443', permission: 'connect' }).catch((e) => e);
+  assert.equal(before.code, 'needs_window');
+  assert.match(before.message, /no window has paired/);
+  // The first key pairs; the Core keeps its hash only.
+  assert.deepEqual(await s.call('session.list', {}), []);
+  const paired = [...s.audit.events()].filter((e) => e.type === 'control.paired');
+  assert.equal(paired.length, 1);
+  assert.ok(!JSON.stringify(paired).includes(WINDOW_KEY));
+  // Another key is refused for every method, and audited.
+  const other = await plain('session.list', {}, { windowKey: 'x'.repeat(43) }).catch((e) => e);
+  assert.equal(other.code, 'not_paired');
+  assert.match(other.message, /--unpair/);
+  assert.ok([...s.audit.events()].some((e) => e.type === 'control.denied' && e.decision.reasons[0] === 'another window is paired with this Core'));
+  assert.equal((await plain('session.list', {}, { windowKey: 'short' }).catch((e) => e)).code, 'not_paired');
+  // The window open: ctl's admin call becomes a card, and Deny refuses it.
+  const asked = plain('grant.add', { identity: 'local:dev', resource: 'net:example.com:443', permission: 'connect' });
+  let card;
+  for (let i = 0; i < 100 && !(card = (await s.call('approval.list', {}))[0]); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(card.identity, CONTROL_CALLER);
+  assert.equal(card.containment, 'unconfined');
+  assert.equal(card.session_id, 'control');
+  assert.match(card.resource.args_preview, /net:example\.com:443/);
+  await s.call('approval.decide', { id: card.id, answer: 'deny' });
+  assert.equal((await asked.catch((e) => e)).code, 'denied');
+  // "For this session" on a control card allows once: the same call asks again.
+  const first = plain('grant.add', { identity: 'local:dev', resource: 'net:example.com:443', permission: 'connect' });
+  for (let i = 0; i < 100 && !(card = (await s.call('approval.list', {}))[0]); i++) await new Promise((r) => setTimeout(r, 20));
+  await s.call('approval.decide', { id: card.id, answer: 'session' });
+  assert.equal((await first).identity, 'local:dev');
+  const again = plain('grant.add', { identity: 'local:dev', resource: 'net:example.com:443', permission: 'connect' });
+  for (let i = 0; i < 100 && !(card = (await s.call('approval.list', {}))[0]); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(card, 'asked again');
+  await s.call('approval.decide', { id: card.id, answer: 'deny' });
+  await again.catch(() => {});
+  // Too long for the card to show: refused, never summarised.
+  assert.equal((await plain('memory.add', { text: 'x'.repeat(5000) }).catch((e) => e)).code, 'bad_request');
+  // The window itself runs it at once.
+  assert.equal((await s.call('grant.add', { identity: 'local:dev', resource: 'net:example.org:443', permission: 'connect' })).identity, 'local:dev');
+});
+
+test('a paired Core whose window is not open refuses an admin call at once rather than waiting (HOU-SEC-004)', async (t) => {
+  const pairing = memoryPairing();
+  pairing.save(keyHash(WINDOW_KEY));
+  const s = await setup(t, { pairing });
+  const r = await callControl(s.dir, 'audit.prune', { before: new Date().toISOString() }, { timeoutMs: 5000 }).catch((e) => e);
+  assert.equal(r.code, 'needs_window');
+  assert.match(r.message, /window isn't open/);
+  // Nothing was paired over the kept hash.
+  assert.equal(pairing.hash(), keyHash(WINDOW_KEY));
 });

@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { installExtension } from 'electron-chrome-web-store';
 import { callControl, dataDir } from '../../core/client.js';
+import { core } from './core.js';
 import { hasInherited } from '../../core/acl.js';
 import { onPath } from './env.js';
 import { listExtensions } from './extensions.js';
@@ -1212,7 +1213,8 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           env: { ...process.env, HOUSTON_SESSION_TEMP: path.join(root, 'sessions') }, stdio: 'ignore', windowsHide: true,
         });
         for (let i = 0; i < 150 && !fs.existsSync(path.join(coreDir, 'control.json')); i++) await wait(100);
-        const ctl = (/** @type {string} */ m, /** @type {object} */ p) => callControl(coreDir, m, p);
+        // As the window: its key pairs this Core, so grant.add and identity.activate run without a card (HOU-SEC-004).
+        const ctl = (/** @type {string} */ m, /** @type {object} */ p) => core.call(m, p, 30_000);
         await ctl('identity.create', { id: 'local:smoke-shell', kind: 'ai-agent', displayName: 'Smoke shell' });
         await ctl('grant.add', { identity: 'local:smoke-shell', resource: `file:${ws.replaceAll('\\', '/')}/**`, permission: 'write' });
         // Two hosts the operator is asked about: one gets Deny, the other Allow for this session.
@@ -1259,7 +1261,8 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           const bar = document.getElementById('approval-bar');
           for (let i = 0; i < 100 && bar.hidden; i++) await pause(100);
           const card = { shown: !bar.hidden, who: document.getElementById('approval-who').textContent, what: document.getElementById('approval-what').textContent,
-            where: document.getElementById('approval-where').textContent, left: document.getElementById('approval-left').textContent, focus: document.activeElement?.id };
+            where: document.getElementById('approval-where').textContent, left: document.getElementById('approval-left').textContent, focus: document.activeElement?.id,
+            sessionHidden: document.getElementById('approval-session').hidden, note: document.getElementById('approval-note').textContent };
           document.getElementById(${JSON.stringify(button)}).click();
           return card;
         })()`);
@@ -1279,6 +1282,10 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         const decided = (await ctl('audit.query', { type: 'approval.decided' })).events;
         agentRun.approvals = { asked: asked.map((/** @type {any} */ e) => e.resource.id), decided: decided.map((/** @type {any} */ e) => `${e.resource.id} ${e.approval.answer} ${e.decision.result}`) };
         agentRun.barAfter = await wc.executeJavaScript(`document.getElementById('approval-bar').hidden`);
+        // A call without the window's key, as ctl or a host-run server would make it: a card here, no "this session", and Deny refuses it (HOU-SEC-004).
+        const keyless = callControl(coreDir, 'grant.add', { identity: 'local:smoke-shell', resource: 'net:smoke.invalid:443', permission: 'connect' }, { timeoutMs: 30_000 }).then(() => 'ran', (/** @type {any} */ e) => e.code);
+        agentRun.controlCard = await answerCard('approval-deny');
+        agentRun.controlCard.outcome = await keyless;
         // The folder the Core started it in, as main recorded it from session.list.
         agentRun.cwd = t.cwd;
         agentRun.after = await wc.executeJavaScript(`(async () => {
@@ -1603,6 +1610,10 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           && agentRun.denied === '403' && agentRun.allowCard?.what === 'connect to example.com:443' && agentRun.allowed === 'done'
           && agentRun.approvals?.asked.join() === 'example.org:443,example.com:443'
           && agentRun.approvals.decided.join() === 'example.org:443 deny deny,example.com:443 session allow' && agentRun.barAfter === true), agentRun);
+      check('a Control API call without the window\'s key (ctl, a host-run server) waits on a card naming a program running as you, with no "this session", and Deny refuses it',
+        Boolean(agentRun?.controlCard?.shown && agentRun.controlCard.who === 'A program running as you' && agentRun.controlCard.what?.startsWith("call the Core's grant.add with ")
+          && agentRun.controlCard.what.includes('net:smoke.invalid:443') && agentRun.controlCard.sessionHidden === true && /^No answer = not run/.test(agentRun.controlCard.note ?? '')
+          && agentRun.controlCard.outcome === 'denied'), agentRun?.controlCard);
       check('Stop All on the navbar ends every running session within 5 s, says how many, and is audited; the menu gives it Ctrl+Shift+Backspace',
         Boolean(agentRun?.stopAll?.running === 2 && agentRun.stopAll.left === 0 && agentRun.stopAll.ms < 5000
           && agentRun.stopAll.toast === 'Stop All: stopped 2 agent sessions.' && agentRun.stopAll.kept && agentRun.stopAll.closed && agentRun.stopAll.audit?.join() === 'local:operator 2 running'

@@ -9,13 +9,23 @@
 // that, the pipe's name is random for each start and every request carries a token. Both are in
 // control.json in the Core's data folder, which is in the operator's profile and denied to every
 // session. A request with a bad token is audited as control.denied and its connection closed.
+//
+// Two powers (HOU-SEC-004, D-03). The token makes a caller the operator for everything but
+// ADMIN_METHODS (client.js). Those also need the window's key: 32 random bytes the window keeps
+// sealed by Windows (Electron safeStorage) in its own profile, never in this folder. The first
+// key any caller sends pairs it, and the Core keeps only its hash; after that a request with
+// another key is refused. Without the key, an admin call (ctl's, or one from a host-run MCP
+// server or a broad-access session that read control.json) becomes a card in the window and runs
+// only on its Run. Not a wall: anything running as the operator can also edit Houston's files or
+// read the window's memory. It keeps the paths an agent finds by reading files and docs closed.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { ApprovalError } from './approvals.js';
+import { ARGS_SHOWN_MAX, ApprovalError, CONTROL_SESSION } from './approvals.js';
+import { ADMIN_METHODS } from './client.js';
 import { GatewayError } from './gateway.js';
 import { OPERATOR, RegistryError } from './identities.js';
 import { CONTAINMENT, RunnerError, containmentCheck } from './runner.js';
@@ -43,6 +53,24 @@ export const METHODS = [
   'standing.list', 'standing.get', 'standing.create', 'standing.update', 'standing.pause', 'standing.resume', 'standing.revoke', 'standing.run',
 ];
 const MAX_LINE = 1024 * 1024;
+/** Who a card for an admin call names: a program running as the operator, not the window. */
+export const CONTROL_CALLER = 'local:control';
+/** The window polls approval.list every 1.5 s; quieter than this, it isn't open to answer a card. */
+export const WINDOW_SEEN_MS = 10_000;
+/** A window key is 32 random bytes as base64url, 43 characters; shorter can't pair. */
+const KEY_MIN = 43;
+/** @param {string} key */
+export const keyHash = (key) => crypto.createHash('sha256').update(key).digest('hex');
+/**
+ * The paired window's key hash, in memory: a test's Core, or one started with no database store.
+ * core/main.js keeps it in the database instead, so the pairing outlives a restart.
+ * @returns {{ hash: () => string | null, save: (hash: string) => void }}
+ */
+export function memoryPairing() {
+  /** @type {string | null} */
+  let h = null;
+  return { hash: () => h, save: (x) => { h = x; } };
+}
 /** How much of a session's recent output an attach replays first. */
 const TAIL = 256 * 1024;
 
@@ -108,19 +136,23 @@ const address = (dir, name) => (process.platform === 'win32' ? `\\\\.\\pipe\\${n
 /**
  * Start the Control API and write control.json (pipe name and token) into the data folder.
  *
- * Every caller holds the operator's token, so every call acts as the operator.
+ * Every caller holds the operator's token, so every call acts as the operator; ADMIN_METHODS also
+ * need the paired window's key, or its Run on a card.
  *
- * @param {{ dir: string, runner: ReturnType<typeof import('./runner.js').createRunner>, registry: ReturnType<typeof import('./identities.js').createRegistry>, audit: ReturnType<typeof import('./audit.js').openAudit>, schema?: number, approvals?: ReturnType<typeof import('./approvals.js').createApprovals>, transcripts?: ReturnType<typeof import('./transcripts.js').createTranscripts>, gateway?: ReturnType<typeof import('./gateway.js').createGateway>, vault?: Awaited<ReturnType<typeof import('./vault.js').openVault>>, standing?: ReturnType<typeof import('./standing.js').createStanding>, profiles?: ReturnType<typeof import('./profiles.js').createProfiles>, skills?: ReturnType<typeof import('./skills.js').createSkills>, memory?: ReturnType<typeof import('./memory.js').createMemory>, onSessionEnd?: () => void }} opts
+ * @param {{ dir: string, runner: ReturnType<typeof import('./runner.js').createRunner>, registry: ReturnType<typeof import('./identities.js').createRegistry>, audit: ReturnType<typeof import('./audit.js').openAudit>, schema?: number, approvals?: ReturnType<typeof import('./approvals.js').createApprovals>, transcripts?: ReturnType<typeof import('./transcripts.js').createTranscripts>, gateway?: ReturnType<typeof import('./gateway.js').createGateway>, vault?: Awaited<ReturnType<typeof import('./vault.js').openVault>>, standing?: ReturnType<typeof import('./standing.js').createStanding>, profiles?: ReturnType<typeof import('./profiles.js').createProfiles>, skills?: ReturnType<typeof import('./skills.js').createSkills>, memory?: ReturnType<typeof import('./memory.js').createMemory>, onSessionEnd?: () => void, pairing?: ReturnType<typeof memoryPairing> }} opts
  *   schema: the database's schema version, for core.status
  *   onSessionEnd: after a session's transcript is closed (main.js runs log retention)
+ *   pairing: where the paired window's key hash is kept (main.js: the database)
  * @returns {Promise<{ pipe: string, file: string, close: () => Promise<void> }>}
  */
-export async function startControl({ dir, runner, registry, audit, schema = 0, approvals, transcripts, gateway, vault, standing, profiles, skills, memory, checkContainment = containmentCheck, onSessionEnd = () => {} }) {
+export async function startControl({ dir, runner, registry, audit, schema = 0, approvals, transcripts, gateway, vault, standing, profiles, skills, memory, checkContainment = containmentCheck, onSessionEnd = () => {}, pairing = memoryPairing() }) {
   /** Bad-token requests, one event a minute per reason (HOU-SEC-015). */
   const refusals = createThrottle(audit.append);
   /** The containment probe, run once at the first core.status. @type {Promise<{ ok: boolean, tier?: string, error?: string }> | null} */
   let containmentProbe = null;
   const startedAt = new Date().toISOString();
+  /** When the paired window last called: a card is asked only while it's open. */
+  let windowSeenAt = 0;
   const pipe = address(dir, `houston-core-${crypto.randomBytes(16).toString('hex')}`);
   const token = Buffer.from(crypto.randomBytes(32).toString('base64url'));
   /** @type {Set<net.Socket>} */
@@ -239,7 +271,7 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
       if (!r) throw new ControlError('not_found', 'no transcript has that session id');
       return r;
     },
-    // Log deletion and export (LOG-04): the operator's, from ctl. The window has no way to call these.
+    // Log deletion and export (LOG-04): the operator's, from ctl. The window has no button for these, so ctl's call waits for its card.
     'transcript.delete': (p) => {
       if ((p.id === undefined) === (p.before === undefined)) throw new ControlError('bad_request', 'give id or before, not both');
       const deleted = need(transcripts, 'transcripts').delete(p.id === undefined ? { before: when(p.before, 'before'), by: OPERATOR } : { id: str(p.id, 'id'), by: OPERATOR });
@@ -373,6 +405,48 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
   /** @param {net.Socket} sock @param {object} msg */
   const send = (sock, msg) => { if (!sock.destroyed) sock.write(`${JSON.stringify(msg)}\n`); };
 
+  /**
+   * The window's key on a request: pairs the first one, then must match it. No key is fine (not the window).
+   * @param {unknown} key @returns {'window' | 'none' | string} string: why it's refused
+   */
+  function windowOf(key) {
+    if (key === undefined) return 'none';
+    if (typeof key !== 'string' || key.length < KEY_MIN) return 'a window key is at least 43 characters';
+    const saved = pairing.hash();
+    const h = keyHash(key);
+    if (!saved) {
+      pairing.save(h);
+      audit.append({
+        type: 'control.paired', action: 'control.pair', identity: { subject: OPERATOR }, session_id: null, resource: { type: 'Core', id: 'window' },
+        decision: { result: 'allow', policy_version: 'none', reasons: ['the first window key this Core was sent; later calls must carry it to answer approvals or change policy'] },
+      });
+    } else if (!crypto.timingSafeEqual(Buffer.from(h), Buffer.from(saved))) return 'another window is paired with this Core';
+    windowSeenAt = Date.now();
+    return 'window';
+  }
+
+  /**
+   * An admin call without the window's key: a card in the window, and the call runs only on Run.
+   * Refused at once when no window could answer it. The card shows the parameters, a secret's value hidden.
+   * @param {string} method @param {any} params
+   */
+  async function confirmInWindow(method, params) {
+    const where = `${method} changes what agents may do, so it runs from Houston's window, or from here once you click Run on its card there`;
+    if (!approvals) throw new ControlError('needs_window', `${where}; this Core has no approval inbox`);
+    if (!pairing.hash()) throw new ControlError('needs_window', `${where}; no window has paired with this Core yet: open Houston once, then try again`);
+    if (Date.now() - windowSeenAt > WINDOW_SEEN_MS) throw new ControlError('needs_window', `${where}; the window isn't open: open Houston, then try again`);
+    const shown = method === 'secret.set' ? { ...params, value: '(hidden)' } : params;
+    // Values the vault holds are redacted, as in a tool call's card, so the audit event doesn't keep them.
+    const preview = vault ? vault.redact(JSON.stringify(shown)) : JSON.stringify(shown);
+    // The whole call or no card: a summary would let a restore's memory text and grants through unseen (HOU-SEC-003).
+    if (preview.length > ARGS_SHOWN_MAX) throw new ControlError('bad_request', `${method}'s parameters are longer than the window's card can show (${ARGS_SHOWN_MAX} characters); split it into smaller calls`);
+    const o = await approvals.ask({
+      identity: CONTROL_CALLER, containment: 'unconfined', session_id: CONTROL_SESSION, workspace: 'the Control API', action: 'control.call',
+      resource: { type: 'ControlMethod', id: method, args_preview: preview, args_hash: crypto.createHash('sha256').update(preview).digest('hex') }, policy_version: 'none',
+    });
+    if (o.result !== 'allow') throw new ControlError('denied', `${method} wasn't run: ${o.reason}`);
+  }
+
   /** @param {net.Socket} sock @param {string} line */
   async function handle(sock, line) {
     let req;
@@ -393,6 +467,16 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
       send(sock, { id, error: { code: 'unauthorized', message: 'bad or missing token' } });
       return sock.end();
     }
+    const caller = windowOf(req.window);
+    if (caller !== 'window' && caller !== 'none') {
+      refusals.event(caller, {
+        type: 'control.denied', action: 'control.call', identity: { subject: 'unknown' }, session_id: null,
+        resource: { type: 'ControlMethod', id: String(req.method || '?').slice(0, 100) },
+        decision: { result: 'deny', policy_version: 'none', reasons: [caller] },
+      });
+      send(sock, { id, error: { code: 'not_paired', message: `${caller}. Answering approvals and changing policy need the paired window; to pair this one instead, restart the Core with --unpair (core/README.md, "Who can call it")` } });
+      return sock.end();
+    }
     // Synchronous on purpose: lines after this one in the same chunk are already stream lines.
     if (req.method === 'session.attach') {
       const sid = req.params?.id;
@@ -410,6 +494,7 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
     const params = req.params ?? {};
     if (typeof params !== 'object' || Array.isArray(params)) return send(sock, { id, error: { code: 'bad_request', message: 'params is an object' } });
     try {
+      if (caller !== 'window' && ADMIN_METHODS.includes(req.method)) await confirmInWindow(req.method, params);
       send(sock, { id, result: await fn(params) });
     } catch (e) {
       const err = /** @type {Error & { code?: string }} */ (e);
@@ -438,7 +523,8 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
         buf = buf.slice(i + 1);
         const sid = attachedTo.get(sock);
         if (sid) stream(sock, sid, line);
-        else if (line.trim()) void handle(sock, line);
+        // A throw before handle()'s own try (a busy database while pairing) answers internal, never ends the Core.
+        else if (line.trim()) handle(sock, line).catch((e) => { console.error(`control: ${/** @type {Error} */ (e).message}`); send(sock, { id: null, error: { code: 'internal', message: 'the Core failed to answer that request' } }); });
       }
       if (buf.length > MAX_LINE) tooBig();
     });

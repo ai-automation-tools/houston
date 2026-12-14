@@ -76,6 +76,10 @@ export function coreRow(status) {
     if (status.code === 'ENOENT' || status.code === 'ECONNREFUSED') {
       return { ...base, state: 'off', detail: 'Not running', fix: 'Run the Houston Core task in Task Scheduler, or npm run core. To start it at every logon: scripts\\Register-HoustonCore.ps1 -StartNow.' };
     }
+    // The Core is paired with another window's key (HOU-SEC-004): this one can't answer approvals.
+    if (status.code === 'not_paired') {
+      return { ...base, state: 'bad', detail: 'Paired with another window: this one can\'t answer approvals or change policy', fix: 'If you didn\'t pair another, look for control.paired on the Logs tab. To pair this window: stop the Core, start it once with node core/main.js --unpair, then Retry.' };
+    }
     // The task runs the checkout's code from when it started, so after a pull it can be behind the app.
     if (status.code === 'unknown_method') {
       return { ...base, state: 'bad', detail: 'Running older code than the app', fix: 'End and Run the Houston Core task in Task Scheduler (or restart npm run core), then Retry.' };

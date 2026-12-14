@@ -12,7 +12,7 @@ import { openAudit } from './audit.js';
 import { dataDir } from './client.js';
 import { CoreLockedError, migrate, openDb } from './db.js';
 import { startControl } from './control.js';
-import { createRegistry, ensureOperator } from './identities.js';
+import { OPERATOR, createRegistry, ensureOperator } from './identities.js';
 import { globalDenies } from './policy.js';
 import { createRunner, markInterrupted, processInfo } from './runner.js';
 import { createStanding } from './standing.js';
@@ -50,6 +50,20 @@ export function backupFile(dir, from, now = new Date()) {
 export function readAnchor(db) {
   const r = /** @type {any} */ (db.prepare('SELECT seq, hash FROM audit_anchor WHERE id = 1').get());
   return r ? { seq: r.seq, hash: r.hash } : null;
+}
+
+/**
+ * The paired window's key hash in the database (HOU-SEC-004), so a restart keeps the pairing.
+ * `--unpair` at start clears it: the next window key sent pairs instead (core/README.md).
+ * @param {import('node:sqlite').DatabaseSync} db
+ */
+export function dbPairing(db) {
+  return {
+    hash: () => /** @type {any} */ (db.prepare('SELECT key_hash FROM window_pairing WHERE id = 1').get())?.key_hash ?? null,
+    /** @param {string} h */
+    save: (h) => { db.prepare('INSERT INTO window_pairing (id, key_hash, paired_at) VALUES (1, ?, ?) ON CONFLICT (id) DO UPDATE SET key_hash = excluded.key_hash, paired_at = excluded.paired_at').run(h, new Date().toISOString()); },
+    clear: () => db.prepare('DELETE FROM window_pairing').run().changes > 0,
+  };
 }
 
 /**
@@ -189,7 +203,14 @@ if (import.meta.main) {
     const memory = createMemory({ db: core.db, audit: core.audit, redact: vault?.redact });
     gateway?.useMemory(memory);
     if (gateway && runner && registry) gateway.useDelegation(createDelegation({ db: core.db, registry, runner, transcripts, tap: (s) => control?.tap(s) }));
-    control = runner && registry ? await startControl({ dir: core.dir, runner, audit: core.audit, schema: core.schema.to, approvals, transcripts, registry, gateway, vault, standing, profiles, skills, memory, onSessionEnd: retain }) : null;
+    const pairing = dbPairing(core.db);
+    if (process.argv.includes('--unpair') && pairing.clear()) {
+      core.audit.append({
+        type: 'control.unpaired', action: 'control.unpair', identity: { subject: OPERATOR }, session_id: null, resource: { type: 'Core', id: 'window' },
+        decision: { result: 'allow', policy_version: 'none', reasons: ['the Core was started with --unpair; the next window key sent pairs'] },
+      });
+    }
+    control = runner && registry ? await startControl({ dir: core.dir, runner, audit: core.audit, schema: core.schema.to, approvals, transcripts, registry, gateway, vault, standing, profiles, skills, memory, onSessionEnd: retain, pairing }) : null;
     if (!control) setInterval(() => {}, 2 ** 30);
     const line = { event: 'core.start', pid: process.pid, node: process.version, dir: core.dir, schema: core.schema, auditBreaks: core.audit.breaks.length, interrupted: core.interrupted.length, pipe: control?.pipe ?? null };
     console.log(JSON.stringify(line));
