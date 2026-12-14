@@ -17,7 +17,7 @@ import { pushEntry } from './shared/mcplog.js';
 import { explainRequest, logDay, logRow, sessionUrl, transcriptUrl } from './shared/logs.js';
 import { hubLabel, resultWord, tabLabel } from './shared/labels.js';
 import { IDENTITIES_URL, identityAnchor } from './shared/identities.js';
-import { lifecycleText, startTitle } from './shared/agents.js';
+import { lifecycleText, runningCount, startTitle } from './shared/agents.js';
 import { confirmText, pinText, toolDetail } from './shared/integrations.js';
 import { absPath, nodeAt, defaultAction, faviconEntry, faviconUrls, fileMenu, flatten, flattenBookmarks, isContainer, orderDots, searchAll, terminalDir } from './shared/tree.js';
 
@@ -1306,7 +1306,7 @@ export class Sidebar {
     this.el.agentsFolder.title = info.folder ? `Sessions start in ${info.folder}` : '';
     if (info.error) { host.append(note(info.error, true)); return; }
     // The list isn't a live region (HOU-UX-007): a change in how many run is said once instead.
-    const running = info.rows.reduce((/** @type {number} */ n, /** @type {any} */ r) => n + r.sessions.length, 0);
+    const running = runningCount(info.rows);
     if (this.agentsRunning !== undefined && running !== this.agentsRunning) say(`Agents: ${running} running`);
     this.agentsRunning = running;
     if (!info.rows.length) {
@@ -1352,14 +1352,16 @@ export class Sidebar {
       for (const b of [flip, more]) b.classList.add('primary');
       q(row, '.acts').append(flip, more);
       host.append(row);
-      for (const s of r.sessions) {
+      // Each session, then its sub-agents' under it, deeper ones further in (HOU-AIMCP-011).
+      for (const s of r.sessions.flatMap((/** @type {any} */ x) => [{ ...x, depth: 0 }, ...x.children])) {
         const sub = document.createElement('div');
         sub.className = 'row dev-server ready';
-        sub.style.paddingLeft = '26px';
+        sub.style.paddingLeft = `${26 + 14 * s.depth}px`;
         sub.innerHTML = '<span class="icon">↳</span><span class="name"></span><span class="sub"></span><span class="acts"></span>';
-        q(sub, '.name').textContent = baseName(s.workspace);
-        q(sub, '.sub').textContent = `since ${new Date(s.startedAt).toLocaleTimeString()}`;
-        sub.title = [s.id, s.workspace, `Started ${new Date(s.startedAt).toLocaleString()}`].join('\n');
+        const ends = s.endsAt ? new Date(s.endsAt).toLocaleTimeString() : '';
+        q(sub, '.name').textContent = s.depth ? s.identity.replace(/^local:/, '') : baseName(s.workspace);
+        q(sub, '.sub').textContent = s.depth ? `sub-agent${ends ? ` · ends by ${ends}, with its parent` : ''}` : `since ${new Date(s.startedAt).toLocaleTimeString()}`;
+        sub.title = [s.id, s.depth ? `sub-agent ${s.identity}, started by session ${s.parent}` : '', s.workspace, `Started ${new Date(s.startedAt).toLocaleString()}`, ends && `Ends by ${new Date(s.endsAt).toLocaleString()} at the latest`].filter(Boolean).join('\n');
         /** @type {[string, () => void][]} */
         const buttons = [[s.shown ? 'Show' : 'Open', () => open(this.api.agents.open(s.id))], ['Timeline', () => this.openUrl(sessionUrl(s.id))], ['Stop', () => act(this.api.agents.stop(s.id))]];
         for (const [label, fn] of buttons) {

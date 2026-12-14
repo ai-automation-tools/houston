@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SHELL_COMMAND, agentRows, lifecycleText, newAgentPlan, startTitle } from '../src/shared/agents.js';
+import { SHELL_COMMAND, agentRows, lifecycleText, newAgentPlan, runningCount, startTitle } from '../src/shared/agents.js';
 import { toolchainPath } from '../src/shared/toolchain.js';
 
 test('toolchainPath keeps absolute program folders outside the users and Windows folders', () => {
@@ -102,4 +102,24 @@ test('a draft broad-access identity is still marked broad, and Suspend and Retir
   assert.equal(two.suspend, 'Refuse new sessions and end its 2 running sessions; Activate undoes it');
   assert.equal(two.retireAsk, 'Retire Dev Claude? Final: ends 2 running sessions and the id is never reused.');
   assert.match(lifecycleText({ name: 'X', sessions: [{}] }).retire, /ends its 1 running session,/);
+});
+
+test("a sub-agent's session sits under the session that started it, deeper ones further in, with when it ends (HOU-AIMCP-011)", () => {
+  const ids = [
+    { id: 'local:dev', kind: 'ai-agent', displayName: 'Dev', backend: null, status: 'active', containment: 'container' },
+    { id: 'local:dev-sub-1', kind: 'sub-agent', displayName: 'Dev sub-agent 1', backend: null, status: 'active', containment: 'container' },
+    { id: 'local:dev-sub-2', kind: 'sub-agent', displayName: 'Dev sub-agent 2', backend: null, status: 'active', containment: 'container' },
+  ];
+  const sessions = [
+    { id: 's1', identity: 'local:dev', workspace: 'D:\\w', startedAt: 't', parent: null, endsAt: '2026-12-14T12:00:00.000Z' },
+    { id: 's2', identity: 'local:dev-sub-1', workspace: 'D:\\w', startedAt: 't', parent: 's1', endsAt: '2026-12-14T11:00:00.000Z' },
+    { id: 's3', identity: 'local:dev-sub-2', workspace: 'D:\\w', startedAt: 't', parent: 's2', endsAt: '2026-12-14T10:30:00.000Z' },
+    { id: 'loop-a', identity: 'local:other', workspace: 'D:\\w', startedAt: 't', parent: 'loop-b' },
+    { id: 'loop-b', identity: 'local:other', workspace: 'D:\\w', startedAt: 't', parent: 'loop-a' },
+  ];
+  const rows = agentRows(ids, sessions, []);
+  assert.deepEqual(rows.map((r) => r.id), ['local:dev'], 'sub-agent identities have no rows of their own');
+  assert.deepEqual(rows[0].sessions.map((s) => s.id), ['s1']);
+  assert.deepEqual(rows[0].sessions[0].children.map((c) => [c.id, c.depth, c.endsAt]), [['s2', 1, '2026-12-14T11:00:00.000Z'], ['s3', 2, '2026-12-14T10:30:00.000Z']]);
+  assert.equal(runningCount(rows), 3);
 });

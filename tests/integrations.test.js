@@ -179,3 +179,15 @@ test('an installed server row says which tools were flagged before a pin (HOU-AI
   assert.match(row.sub, /read before pinning: a \(hidden characters\)/);
   assert.doesNotMatch(serverRows([{ ...base, state: 'pinned', flags: [{ name: 'a', flags: ['hidden characters'] }] }])[0].sub, /read before/);
 });
+
+test("serverRows says what a server declared beyond tools that Houston doesn't serve (HOU-AIMCP-012)", () => {
+  const base = { identity: 'local:mcp/s', transport: 'container', command: 'x', env: {}, pathDirs: [], state: 'pinned', tools: [], toolsHash: 'h', pinnedHash: 'h' };
+  const [said, quiet, unknown] = serverRows(/** @type {any} */ ([
+    { ...base, name: 'a', unserved: ['resources', 'prompts'] },
+    { ...base, name: 'b', unserved: [] },
+    { ...base, name: 'c', unserved: null },
+  ]));
+  assert.match(said.sub, /it also offers resources and prompts, which Houston doesn't serve: sessions get its tools only/);
+  assert.doesNotMatch(quiet.sub, /also offers/);
+  assert.doesNotMatch(unknown.sub, /also offers/);
+});

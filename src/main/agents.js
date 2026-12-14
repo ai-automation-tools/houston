@@ -215,7 +215,7 @@ export function createAgents({ terminals, send, workspace }) {
       try {
         const [identities, sessions, backends] = await Promise.all([core.call('identity.list', { profile: activeProfile() }), core.call('session.list'), core.call('backend.list')]);
         const rows = agentRows(identities, sessions, backends);
-        for (const r of rows) for (const s of /** @type {any[]} */ (r.sessions)) s.shown = terminals.bySession(s.id) !== undefined;
+        for (const r of rows) for (const s of /** @type {any[]} */ (r.sessions).flatMap((x) => [x, ...x.children])) s.shown = terminals.bySession(s.id) !== undefined;
         return { folder: workspace().folder, rows };
       } catch (e) {
         return { error: why(e) };
