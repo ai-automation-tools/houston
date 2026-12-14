@@ -163,7 +163,8 @@ export function createHome(o) {
         return {
           dot: s ? 'run' : r.canStart ? '' : 'off',
           name: r.name,
-          sub: s ? `${r.sessions.length} running` : r.why || r.what,
+          // A draft broad-access identity keeps its warning beside why it can't start (HOU-UX-005).
+          sub: s ? `${r.sessions.length} running` : r.broad && r.why ? `⚠ broad access · ${r.why}` : r.why || r.what,
           title: [r.id, r.what, r.why].filter(Boolean).join('\n'),
           acts: s ? [['Show', () => show(api.agents.open(s.id))]]
             : r.canStart && a.folder ? [['Start', () => show(api.agents.start(r.id)), startTitle(r, a.folder)]] : [],

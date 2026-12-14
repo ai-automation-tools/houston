@@ -4,6 +4,10 @@
 /** @type {string[][]} */
 export const smokeMenus = [];
 
+/** Labels a smoke run picks, in order: the next menu clicks its first item that starts with the first of them. */
+/** @type {string[]} */
+export const smokePicks = [];
+
 /** The message boxes it saw instead (their message), each answered with its last button. */
 /** @type {string[]} */
 export const smokeDialogs = [];

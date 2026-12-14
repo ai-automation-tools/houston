@@ -359,7 +359,7 @@ npm run ctl -- session.start identity=local:dev-claude workspace=D:\work\app
 
 | | Claude Code (`claude-code`) | Codex (`codex`) |
 |:---|:---|:---|
-| Program, read-only | `%USERPROFILE%\.local\bin\claude.exe` (the file) | the native `codex.exe`'s folder under the npm global `@openai/codex` (not the Node wrapper, S3) |
+| Program, read-only | `claude.exe` (the file): `%USERPROFILE%\.local\bin`, then npm's `@anthropic-ai/claude-code\bin`, then each `PATH` folder (winget's link followed to its file) | the native `codex.exe`'s folder under the npm global `@openai/codex` (not the Node wrapper, S3), then `codex.exe` or that package on each `PATH` folder (`findProgram()`, HOU-AIMCP-003) |
 | Arguments | `--strict-mcp-config`; in a session, `--mcp-config` and `--settings` (the gateway and its command hook) | `--sandbox danger-full-access` (its own Windows sandbox can't be set up in a container), no update check, no analytics |
 | Home | `CLAUDE_CONFIG_DIR` | `CODEX_HOME` |
 | Also | Git Bash: Git's folder read-only, `CLAUDE_CODE_GIT_BASH_PATH`; no telemetry or self-update | |

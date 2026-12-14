@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { BACKENDS, BackendError, gatewayArgs, listBackends, quote, resolveBackend } from '../../core/backends.js';
+import { BACKENDS, BackendError, findProgram, gatewayArgs, listBackends, quote, resolveBackend } from '../../core/backends.js';
 
 const where = { home: 'C:\\Users\\op', appData: 'C:\\Users\\op\\AppData\\Roaming', PATH: 'relative\\git;C:\\Program Files\\Git\\cmd;C:\\Windows\\System32' };
 const CLAUDE = 'C:\\Users\\op\\.local\\bin\\claude.exe';
@@ -142,4 +142,28 @@ test('docs/INTEROP.md has a matrix row for every backend manifest, and none for 
     for (const h of b.hosts) assert.ok(row.includes(h), `${id}: host ${h}`);
     for (const f of b.contract.flatMap((c) => c.flags)) assert.ok(row.includes(f), `${id}: contract flag ${f}`);
   }
+});
+
+test('a CLI installed by npm or winget is found: npm\'s global folder, then PATH, a link followed to its file (HOU-AIMCP-003)', () => {
+  const w = { home: 'C:\\Users\\op', appData: 'C:\\Users\\op\\AppData\\Roaming', PATH: 'relative;"C:\\Users\\op\\AppData\\Local\\Microsoft\\WinGet\\Links";D:\\nvm\\node' };
+  const only = (/** @type {string} */ want) => (/** @type {string} */ p) => p === want;
+  const npmClaude = 'C:\\Users\\op\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe';
+  assert.equal(findProgram(BACKENDS['claude-code'], w, only(npmClaude), (p) => p), npmClaude);
+  // winget's link on PATH, followed to the package's file.
+  const link = 'C:\\Users\\op\\AppData\\Local\\Microsoft\\WinGet\\Links\\claude.exe';
+  const target = 'C:\\Users\\op\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Anthropic.ClaudeCode_x\\claude.exe';
+  assert.equal(findProgram(BACKENDS['claude-code'], w, only(link), (p) => (p === link ? target : p)), target);
+  // An npm prefix of its own (nvm) on PATH.
+  const nvmCodex = 'D:\\nvm\\node\\node_modules\\@openai\\codex\\node_modules\\@openai\\codex-win32-x64\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe';
+  assert.equal(findProgram(BACKENDS.codex, w, only(nvmCodex), (p) => p), nvmCodex);
+  // The native installer's place wins over PATH, and a relative PATH entry is never looked in.
+  const native = 'C:\\Users\\op\\.local\\bin\\claude.exe';
+  assert.equal(findProgram(BACKENDS['claude-code'], w, (p) => p === native || p.endsWith('claude.exe'), (p) => p), native);
+  assert.ok(!BACKENDS['claude-code'].programs(w).some((p) => p.startsWith('relative')));
+  assert.equal(findProgram(BACKENDS.codex, w, () => false), null);
+  // The runner is given the real file to read in the container.
+  const r = resolveBackend('codex', { identity: 'local:dev-codex', agentsRoot: 'C:\\a', where: w, isFile: only(nvmCodex) });
+  assert.equal(r.program, nvmCodex);
+  assert.ok(r.pathDirs.includes(path.win32.dirname(nvmCodex)));
+  assert.throws(() => resolveBackend('codex', { identity: 'local:x', agentsRoot: 'C:\\a', where: w, isFile: () => false }), /then on PATH/);
 });

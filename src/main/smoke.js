@@ -20,7 +20,7 @@ import { cleanOutput } from '../shared/output.js';
 import { docsTasks } from '../shared/cronsole.js';
 import { HOME_SECTIONS } from '../shared/home.js';
 import { store } from './store.js';
-import { smokeDialogs, smokeMenus } from './smokemenus.js';
+import { smokeDialogs, smokeMenus, smokePicks } from './smokemenus.js';
 import { savePage } from './downloads.js';
 import { marks } from './startup.js';
 
@@ -1516,8 +1516,10 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           agentRun.feed.discovered = await ctl('mcp.get', { name: 'smoke-feed-mcp' }).then((s) => s.state, (e) => e.message);
         }
 
-        // The Identity Center (H5): Reviewed, Suspend and Activate from the Agents tab change the Core;
+        // The Identity Center (H5): Reviewed (in the row's … menu), Suspend and Activate from the Agents tab change the Core;
         // Identities opens the page, a script-free acc:// page with a section for the identity.
+        smokePicks.push('Mark reviewed');
+        const menusBefore = smokeMenus.length;
         agentRun.lifecycle = await wc.executeJavaScript(`(async () => {
           const pause = (ms) => new Promise((r) => setTimeout(r, ms));
           const until = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await pause(100); return ok(); };
@@ -1525,9 +1527,9 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           const row = () => [...document.querySelectorAll('#agents-list .dev-server')].find((r) => r.querySelector('.name')?.textContent === 'Smoke shell');
           const buttons = () => [...(row()?.querySelectorAll('.acts button') ?? [])];
           const press = (label) => buttons().find((b) => b.textContent === label)?.click();
-          await until(() => buttons().some((b) => b.textContent === 'Reviewed'));
+          await until(() => buttons().some((b) => b.textContent === '…'));
           const before = buttons().map((b) => b.textContent);
-          press('Reviewed');
+          press('…');
           await pause(800);
           press('Suspend');
           await until(() => buttons().some((b) => b.textContent === 'Activate'));
@@ -1548,6 +1550,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           })`);
           tabs.close(iTab.id);
         }
+        agentRun.lifecycle.menu = smokeMenus[menusBefore] ?? null;
         const me = await ctl('identity.get', { id: 'local:smoke-shell' });
         agentRun.lifecycle.core = { status: me.status, reviewBy: me.reviewBy, actions: (await ctl('audit.query', { type: 'identity.lifecycle' })).events.map((/** @type {any} */ e) => e.action) };
 
@@ -1669,8 +1672,8 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           && /Smoke new/.test(na.tab) && na.core?.status === 'active' && na.core.grants.length === 1 && /^file:.*\/\*\* write allow$/.test(na.core.grants[0])), na);
       const lc = agentRun?.lifecycle;
       const due = lc?.core?.reviewBy ? Math.round((Date.parse(lc.core.reviewBy) - Date.now()) / 86_400_000) : null;
-      check('the Agents tab marks an identity reviewed, suspends and activates it in the Core, and opens the Identity Center with its grants and reach',
-        Boolean(lc?.before?.join() === 'Start,Suspend,Reviewed,Retire,Details' && lc.suspended.buttons[0] === 'Activate' && /suspended/.test(lc.suspended.sub)
+      check('the Agents tab keeps Start and Suspend in sight, marks an identity reviewed from its … menu, suspends and activates it in the Core, and opens the Identity Center with its grants and reach',
+        Boolean(lc?.before?.join() === 'Start,Suspend,…' && /^Mark reviewed,Open in the Identity Center,-,Retire…/.test(lc.menu?.join() ?? '') && lc.suspended.buttons[0] === 'Activate' && /suspended/.test(lc.suspended.sub)
           && lc.core.status === 'active' && due === 90 && lc.core.actions.slice(-3).join() === 'identity.review,identity.suspend,identity.activate'
           && lc.page?.h1 === 'Identity Center' && lc.page.scripts === 0 && lc.page.h2.includes('Smoke shell')
           && lc.page.h3.includes('What it can reach') && lc.page.text.includes('due in 90 days')), lc && { ...lc, page: lc.page && { ...lc.page, text: lc.page.text.slice(0, 400) } });

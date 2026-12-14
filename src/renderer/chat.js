@@ -2,6 +2,8 @@
 // (src/main/chat.js); this file only shows the turns and sends what the user types.
 // Everything Claude says is shown as text, never as HTML.
 
+import { usageLine } from './shared/chat.js';
+
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
 /** @param {any} api */
@@ -95,6 +97,7 @@ export async function startChat(api) {
     if (e.type === 'user') line('user', e.text);
     if (e.type === 'tool') line('tool', `→ ${e.name} ${JSON.stringify(e.input)}`);
     if (e.type === 'result') line(`tool ${e.ok ? 'ok' : 'failed'}`, `${e.ok ? '✓' : '✗'} ${e.text}`);
+    if (e.type === 'usage') line('usage', usageLine(e));
   };
   const intro = async () => {
     log.replaceChildren();

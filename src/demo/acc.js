@@ -390,6 +390,7 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
       browsePartition: 'persist:browse',
     }),
     shells: async () => SHELLS,
+    onScreenReader: () => () => {},
     saveLayout: async () => {},
     // The Settings pane: made-up preferences, changed in memory only, checked like the app's.
     prefs: {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { API_URL, STOPPED, addUserText, chatAttach, chatConfig, chatText, cleanMessages, estimateTokens, mcpClient, messagesApi, readStream, runTurn, toApiTools, toolOutcome, transcript, trimHistory, trayItem, withAttachments } from '../src/shared/chat.js';
+import { API_URL, STOPPED, addUserText, chatAttach, chatConfig, chatText, cleanMessages, estimateTokens, mcpClient, messagesApi, readStream, runTurn, usageLine, toApiTools, toolOutcome, transcript, trimHistory, trayItem, withAttachments } from '../src/shared/chat.js';
 import { createMcpServer } from '../src/shared/mcp.js';
 
 test('chatConfig reads the key and model from the environment, with no default model', () => {
@@ -407,4 +407,36 @@ test('a tool call that fails on its own (a deadline) is reported to Claude, not 
     : { content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn' });
   await runTurn({ messages, text: 'x', model: 'm', tools: [], post, signal: new AbortController().signal, callTool: async () => { throw new Error('timed out'); } });
   assert.deepEqual(messages[2].content[0], { type: 'tool_result', tool_use_id: 'u1', content: 'timed out', is_error: true });
+});
+
+test('a turn ends with what it cost: usage read from the stream, added up over its requests (HOU-AIMCP-004)', async () => {
+  const counted = [
+    { type: 'message_start', message: { usage: { input_tokens: 1200, cache_read_input_tokens: 800, cache_creation_input_tokens: 0, output_tokens: 1 } } },
+    ...STREAM.slice(0, -2),
+    { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 42 } },
+    { type: 'message_stop' },
+  ];
+  const reply = await readStream(sse(counted, 9));
+  assert.deepEqual(reply.usage, { input: 2000, output: 42, cacheRead: 800, cacheWrite: 0, requests: 1 });
+  // Two requests (a tool round, then the answer), one usage event after the last.
+  /** @type {any[]} */
+  const events = [];
+  const replies = [
+    { content: [{ type: 'tool_use', id: 'u1', name: 'recent', input: {} }], stop_reason: 'tool_use', usage: { input: 100, output: 10, cacheRead: 0, cacheWrite: 50, requests: 1 } },
+    { content: [{ type: 'text', text: 'Done.' }], stop_reason: 'end_turn', usage: { input: 150, output: 5, cacheRead: 100, cacheWrite: 0, requests: 1 } },
+  ];
+  await runTurn({ messages: [], text: 'hi', model: 'm', tools: [], post: async () => /** @type {any} */ (replies.shift()), callTool: async () => ({ text: 'ok', isError: false }), onEvent: (e) => events.push(e) });
+  assert.deepEqual(events.at(-1), { type: 'usage', input: 250, output: 15, cacheRead: 100, cacheWrite: 50, requests: 2 });
+  assert.equal(usageLine(events.at(-1)), '250 tokens in (100 from cache), 15 out, over 2 requests');
+  assert.equal(usageLine({ input: 1234, output: 5, cacheRead: 0, cacheWrite: 0, requests: 1 }), '1,234 tokens in, 5 out');
+  // A failed turn still says what its finished requests cost; a reply with no usage adds no event.
+  const failing = [{ content: [{ type: 'tool_use', id: 'u2', name: 'recent', input: {} }], stop_reason: 'tool_use', usage: { input: 7, output: 1, cacheRead: 0, cacheWrite: 0, requests: 1 } }];
+  /** @type {any[]} */
+  const seen = [];
+  await assert.rejects(runTurn({ messages: [], text: 'hi', model: 'm', tools: [], post: async () => { const r = failing.shift(); if (!r) throw new Error('Anthropic API 529: Overloaded'); return /** @type {any} */ (r); }, callTool: async () => ({ text: 'ok', isError: false }), onEvent: (e) => seen.push(e) }), /Overloaded/);
+  assert.deepEqual(seen.at(-1), { type: 'usage', input: 7, output: 1, cacheRead: 0, cacheWrite: 0, requests: 1 });
+  /** @type {any[]} */
+  const none = [];
+  await runTurn({ messages: [], text: 'hi', model: 'm', tools: [], post: async () => ({ content: [{ type: 'text', text: 'x' }], stop_reason: 'end_turn' }), callTool: async () => ({ text: '', isError: false }), onEvent: (e) => none.push(e) });
+  assert.ok(!none.some((e) => e.type === 'usage'));
 });
