@@ -3,7 +3,6 @@
 // stacked over the shell's content area.
 
 import { app, BaseWindow, Menu, Notification, Tray, WebContentsView, dialog, ipcMain, nativeTheme, net, protocol, safeStorage, session, shell } from 'electron';
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -26,7 +25,6 @@ import { smokeDialogs, smokeMenus, smokePicks } from './smokemenus.js';
 import { serveDocs, invalidateDocsIndex } from './docs.js';
 import { diffPage as gitDiff, status as gitStatus } from './git.js';
 import { DevServers } from './devservers.js';
-import { fileListing, isLocalFileUrl } from '../shared/url.js';
 import { chromeUserAgent } from '../shared/session.js';
 import { createWorkspaces } from './workspace.js';
 import { createRunTracker } from './runs.js';
@@ -46,7 +44,7 @@ import { registerAppIpc } from './ipc/app.js';
 import { registerTabIpc } from './ipc/tabs.js';
 import { createHealth } from './health.js';
 import { createPrefs } from './prefs.js';
-import { isPermissionAllowed } from '../shared/permissions.js';
+import { hardenSession } from './sessions.js';
 import { core } from './core.js';
 import { windowKeyLoader } from './window-key.js';
 import { coreSettings, createAgents, identitiesPage, integrations, sessionPage, transcriptPage } from './agents.js';
@@ -217,25 +215,8 @@ async function createWindow() {
   const browseSession = session.fromPartition(BROWSE_PARTITION);
   // An MCP client's tabs: the same page rules, none of the browse session's cookies, extensions or app pages.
   const agentSession = session.fromPartition(AGENT_PARTITION);
-  for (const ses of [browseSession, agentSession]) {
-    // Pages are untrusted: deny every permission but the few in src/shared/permissions.js.
-    // Without these handlers Electron grants whatever a page asks for.
-    ses.setPermissionRequestHandler((_wc, permission, callback) => callback(isPermissionAllowed(permission)));
-    ses.setPermissionCheckHandler((_wc, permission) => isPermissionAllowed(permission));
-    ses.setDevicePermissionHandler(() => false);
-    // Every file: request in a tab, a page's image as much as a navigation: one naming a host
-    // (an SMB sign-in that sends the user's NTLM hash) is refused, a folder gets a plain listing,
-    // and anything else is read as Chromium would.
-    ses.protocol.handle('file', async (req) => {
-      if (!isLocalFileUrl(req.url)) return new Response(null, { status: 403 });
-      const where = fileURLToPath(req.url);
-      if (fs.statSync(where, { throwIfNoEntry: false })?.isDirectory()) {
-        const entries = (await fs.promises.readdir(where, { withFileTypes: true })).map((d) => ({ name: d.name, dir: d.isDirectory() }));
-        return new Response(fileListing(req.url, entries), { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" } });
-      }
-      return net.fetch(req, { bypassCustomProtocolHandlers: true });
-    });
-  }
+  // Untrusted pages in both (sessions.js): deny-by-default permissions, and no file: request that names a host.
+  for (const ses of [browseSession, agentSession]) hardenSession(ses, (req) => net.fetch(req, { bypassCustomProtocolHandlers: true }));
   const devs = new DevServers(send);
   serveDocs(browseSession, {
     run: { title: 'Cronsole run', render: (url) => cron.page(url) },
