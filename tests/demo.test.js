@@ -27,7 +27,7 @@ test('demoHtml adds the source bar and loads the mock before app.js', () => {
 });
 
 test('renderer imports are relative', () => {
-  for (const f of ['app.js', 'sidebar.js', 'sidebar-ui.js', 'sidebar-cron.js', 'terminal.js', 'chat.js']) {
+  for (const f of ['app.js', 'sidebar.js', 'sidebar-ui.js', 'sidebar-cron.js', 'sidebar-agents.js', 'sidebar-integrations.js', 'terminal.js', 'chat.js']) {
     assert.doesNotMatch(read(`../src/renderer/${f}`), /from '\//, f);
   }
 });
