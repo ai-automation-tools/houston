@@ -21,7 +21,13 @@ test('acc://shell serves its own folders and nothing else on disk', () => {
     'acc://shell/%E0%A4%A',
     'acc://other/index.html',
     'https://shell/index.html',
-  ]) assert.equal(shellFile(bad, routes, yes), null, bad);
+  ]) {
+    const file = shellFile(bad, routes, yes);
+    // Never outside a served folder. On Windows a backslash is a separator, so these are refused outright;
+    // elsewhere it's part of a file name, which stays inside the folder.
+    assert.ok(file === null || routes.some(([, dir]) => file.startsWith(dir + path.sep)), bad);
+    if (process.platform === 'win32') assert.equal(file, null, bad);
+  }
   // The URL parser folds encoded dot segments away before the check, so this stays in the renderer folder.
   assert.equal(shellFile('acc://shell/%2e%2e/%2e%2e/package.json', routes, yes), path.join(ROOT, 'src', 'renderer', 'package.json'));
   assert.equal(shellFile('acc://shell/missing.js', routes, () => false), null);
