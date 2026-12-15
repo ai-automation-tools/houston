@@ -45,6 +45,7 @@ import { createHealth } from './health.js';
 import { createPrefs } from './prefs.js';
 import { hardenSession } from './sessions.js';
 import { appPages, createSettings } from './apppages.js';
+import { createShellView } from './shellview.js';
 import { core } from './core.js';
 import { windowKeyLoader } from './window-key.js';
 import { coreSettings, createAgents, identitiesPage, integrations, sessionPage, transcriptPage } from './agents.js';
@@ -173,42 +174,10 @@ async function createWindow() {
   const layout = store.layout();
   win = new BaseWindow({ width: 1500, height: 950, minWidth: 800, minHeight: 480, title: 'Houston', autoHideMenuBar: layout.menuBar === 'alt', backgroundColor: '#0b0d10' });
 
-  shellView = new WebContentsView({
-    webPreferences: {
-      preload: path.join(ROOT, 'src', 'preload', 'shell.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      // The shell loads only acc://shell files from this repo. Its preload needs
-      // require() for <browser-action-list>, which a sandboxed preload can't do.
-      sandbox: false,
-    },
-  });
-  win.contentView.addChildView(shellView);
-  const fit = () => {
-    if (!win || !shellView) return;
-    const { width, height } = win.getContentBounds();
-    shellView.setBounds({ x: 0, y: 0, width, height });
-  };
-  win.on('resize', fit);
+  // The menu bar first, so the shell's first fit sees the content size it leaves.
   applyMenuBar(layout.menuBar);
-  fit();
-
-  // Nothing in the shell navigates away or opens windows; links go to tabs.
-  shellView.webContents.on('will-navigate', (e) => e.preventDefault());
-  shellView.webContents.setWindowOpenHandler(({ url }) => {
-    tabs.create(url);
-    return { action: 'deny' };
-  });
-  // The shell's own text fields (address bar, search, chat, Settings) get the usual edit menu.
-  // Rows and the terminal cancel their contextmenu event themselves, so they never reach this.
-  shellView.webContents.on('context-menu', (_e, params) => {
-    if (!params.isEditable) return;
-    const f = params.editFlags;
-    showMenu([
-      { role: 'cut', enabled: f.canCut }, { role: 'copy', enabled: f.canCopy }, { role: 'paste', enabled: f.canPaste },
-      { type: 'separator' }, { role: 'selectAll', enabled: f.canSelectAll },
-    ]);
-  });
+  // The shell UI (shellview.js): isolated, fitted to the window, never navigating away; links go to tabs.
+  shellView = createShellView({ View: WebContentsView, win, root: ROOT, openTab: (url) => tabs.create(url), showMenu });
 
   const browseSession = session.fromPartition(BROWSE_PARTITION);
   // An MCP client's tabs: the same page rules, none of the browse session's cookies, extensions or app pages.
