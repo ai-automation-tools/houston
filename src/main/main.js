@@ -30,7 +30,6 @@ import { createWorkspaces } from './workspace.js';
 import { createRunTracker } from './runs.js';
 import { allTools } from '../shared/tools.js';
 import { conptyInfo } from '../shared/shells.js';
-import { docPage, escapeHtml } from '../shared/docs.js';
 import { Activity, activityRows } from '../shared/activity.js';
 import { visitItem } from '../shared/recent.js';
 import { bookmarkOp, bookmarks } from './bookmarks.js';
@@ -45,12 +44,11 @@ import { registerTabIpc } from './ipc/tabs.js';
 import { createHealth } from './health.js';
 import { createPrefs } from './prefs.js';
 import { hardenSession } from './sessions.js';
+import { appPages, createSettings } from './apppages.js';
 import { core } from './core.js';
 import { windowKeyLoader } from './window-key.js';
 import { coreSettings, createAgents, identitiesPage, integrations, sessionPage, transcriptPage } from './agents.js';
 import { feed, homeInfo } from './feed.js';
-import { settingsBody } from '../shared/scopes.js';
-import { projectsBody, projectsData } from '../shared/projects.js';
 import { secureDirOnce } from '../../core/acl.js';
 import { renamedWarnings } from './env.js';
 import { watchApprovals } from './approvals.js';
@@ -218,18 +216,11 @@ async function createWindow() {
   // Untrusted pages in both (sessions.js): deny-by-default permissions, and no file: request that names a host.
   for (const ses of [browseSession, agentSession]) hardenSession(ses, (req) => net.fetch(req, { bypassCustomProtocolHandlers: true }));
   const devs = new DevServers(send);
-  serveDocs(browseSession, {
-    run: { title: 'Cronsole run', render: (url) => cron.page(url) },
-    git: { title: 'Git diff', render: (url) => gitDiff(current().folder, url) },
-    dev: { title: 'Dev server', render: async (url) => devs.page(url) },
-    runlog: { title: 'Run', render: async (url) => tracker.page(url) },
-    transcript: { title: 'Transcript', render: transcriptPage },
-    session: { title: 'Session', render: sessionPage },
-    settings: { title: 'Settings', render: () => settingsPage() },
-    health: { title: 'Health', render: () => health.page() },
-    identities: { title: 'Identity Center', render: () => identitiesPage() },
-    projects: { title: 'Projects', render: async () => docPage({ title: 'Projects', trail: 'Houston › Projects', body: projectsBody(projectsData(await hub.overview()), escapeHtml, Date.now()) }) },
-  });
+  // The app's own pages (apppages.js); the tracker, Settings and Health are made below, so they're read when a page renders.
+  serveDocs(browseSession, appPages({
+    cron, devs, hub, gitDiff, transcriptPage, sessionPage, identitiesPage,
+    tracker: { page: (url) => tracker.page(url) }, health: () => health, folder: () => current().folder, settingsPage: () => settings.page(),
+  }));
   // Hub rescans on its own; reload the tree and drop the doc index when it says so.
   stopEvents = subscribeHubEvents(() => {
     invalidateDocsIndex();
@@ -252,22 +243,14 @@ async function createWindow() {
     store, terminals, activity, workChanged, send, logError,
     gitFiles: (dir) => gitStatus(dir).then((st) => (st.repo ? st.files : null), () => null),
   });
-  /** The acc://settings/ page: every control, its value now, its scope and where it's changed. */
-  const settingsData = async () => {
-    const settings = store.settings();
-    const layout = store.layout();
-    const ws = current();
-    return {
-      quickLinks: settings.quickLinks.length, newsSources: settings.newsSources.length, feedIndex: settings.feedIndex, bookmarkSource: layout.bookmarkSource,
-      adBlock: layout.adBlock, closeToTray: layout.closeToTray,
-      chat: conversation.info(), cronsole: cron.info(), mcpUrl: mcp?.url ?? '',
-      workspaces: workspaces.count,
-      workspace: { name: ws.name, folder: ws.folder ?? '', tabs: tabs.list().length, terminals: terminals.listSessions().filter((t) => t.ws === workspaces.active).length },
-      core: await coreSettings(),
-      profile: await profileInfo(),
-    };
-  };
-  const settingsPage = async () => docPage({ title: 'Settings', trail: 'Houston › Settings', body: settingsBody(await settingsData(), escapeHtml) });
+  // The acc://settings/ page's data (apppages.js).
+  const settings = createSettings({
+    store, coreSettings, profileInfo: () => profileInfo(), chat: () => conversation.info(), cronsole: () => cron.info(), mcpUrl: () => mcp?.url ?? '',
+    workspace: () => {
+      const ws = current();
+      return { count: workspaces.count, name: ws.name, folder: ws.folder ?? '', tabs: tabs.list().length, terminals: terminals.listSessions().filter((t) => t.ws === workspaces.active).length };
+    },
+  });
 
   const workspaces = createWorkspaces({
     store, tabs, terminals, send,
@@ -404,7 +387,7 @@ async function createWindow() {
 
   // The Settings pane (prefs.js): each change checked there and written; what the window does about it, here.
   const prefs = createPrefs({
-    store, terminals, hub, sidebarFolders, settingsData,
+    store, terminals, hub, sidebarFolders, settingsData: settings.data,
     applied: (c) => {
       if (c.key === 'closeToTray') setCloseToTray(Boolean(c.value));
       if (c.key === 'theme') nativeTheme.themeSource = store.layout().theme;
