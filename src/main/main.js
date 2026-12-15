@@ -55,6 +55,7 @@ import { feed, homeInfo } from './feed.js';
 import { watchApprovals } from './approvals.js';
 import { createStopAll } from './stopall.js';
 import { createWindowControls } from './windowctl.js';
+import { createRemote } from './remote.js';
 import { fromShell, guardedIpc, shellFile, shellRoutes } from './shellguard.js';
 import { CONTROL_SESSION, describeAsk } from '../shared/approvals.js';
 
@@ -104,10 +105,12 @@ const cron = cronsole();
 let stopEvents = null;
 /** Writes the diagnostics bundle and returns its path; set once the window is up. @type {(() => Promise<string>) | null} */
 let saveDiagnostics = null;
+/** The remote window (remote.js, ADR-007); made once the window's handlers are registered. @type {ReturnType<typeof createRemote> | null} */
+let remote = null;
 
 // Show, nudge, close to tray, the menu bar and the tray (windowctl.js).
 const { showWindow, nudge, setCloseToTray, applyMenuBar, createTray, hidesOnClose, beginQuit, destroyTray } = createWindowControls({
-  win: () => win, store, stopAll: () => stopAllSessions(), quit: () => app.quit(),
+  win: () => win, store, stopAll: () => stopAllSessions(), quit: () => app.quit(), remoteOff: () => remote?.turnOff(),
   buildMenu: (t) => Menu.buildFromTemplate(t),
   appMenuItem: (id) => Menu.getApplicationMenu()?.getMenuItemById(id),
   notification: (o) => (Notification.isSupported() ? new Notification(o) : null),
@@ -126,6 +129,7 @@ const stopAllSessions = createStopAll({
 function send(channel, ...args) {
   if (channel === 'term:data') mark('termData');
   if (shellView && !shellView.webContents.isDestroyed()) shellView.webContents.send(channel, ...args);
+  remote?.broadcast(channel, args);
 }
 
 function serveShell() {
@@ -136,7 +140,14 @@ function serveShell() {
 }
 
 // IPC from the shell's own main frame only (shellguard.js): anyone else's invoke is refused, their send dropped.
-const { handle, on } = guardedIpc(ipcMain, (e) => fromShell(e, shellView));
+const ipc = guardedIpc(ipcMain, (e) => fromShell(e, shellView));
+// Each handler by channel too: the remote window (remote.js) calls the same ones, for the channels its classes allow.
+/** @type {Map<string, (...args: any[]) => unknown>} */
+const handlers = new Map();
+/** @param {string} channel @param {(...args: any[]) => unknown} fn */
+const handle = (channel, fn) => { handlers.set(channel, fn); ipc.handle(channel, fn); };
+/** @param {string} channel @param {(...args: any[]) => void} fn */
+const on = (channel, fn) => { handlers.set(channel, fn); ipc.on(channel, fn); };
 
 /** @param {Electron.MenuItemConstructorOptions[]} [extensions] the Extensions submenu, once they're set up */
 function buildMenu(extensions) {
@@ -192,6 +203,7 @@ async function createWindow() {
   // The acc://settings/ page's data (apppages.js).
   const settings = createSettings({
     store, coreSettings, profileInfo: () => profileInfo(), chat: () => conversation.info(), cronsole: () => cron.info(), mcpUrl: () => mcp?.url ?? '',
+    remote: () => { const r = remote?.info(); return r && { enabled: r.config.enabled, host: r.config.host, devices: r.devices.length }; },
     workspace: () => {
       const ws = current();
       return { count: workspaces.count, name: ws.name, folder: ws.folder ?? '', tabs: tabs.list().length, terminals: terminals.listSessions().filter((t) => t.ws === workspaces.active).length };
@@ -340,6 +352,24 @@ async function createWindow() {
   });
   app.on('accessibility-support-changed', (_e, on) => send('a11y:changed', on));
 
+  // The remote window (remote.js, ADR-007): off until Settings › Remote turns it on; its own
+  // settings, pairing and devices answer the PC's window only (class `pc` in src/shared/remote.js).
+  const r = createRemote({
+    file: path.join(app.getPath('userData'), 'remote.json'),
+    routes: [['/remote/', path.join(ROOT, 'src', 'remote')], ...SERVE],
+    rendererIndex: path.join(ROOT, 'src', 'renderer', 'index.html'),
+    handlers, log: (line) => appendLog('remote.log', line),
+    notify: (title, body) => { if (Notification.isSupported()) new Notification({ title, body }).show(); },
+    changed: () => send('remote:changed', r.info()),
+  });
+  remote = r;
+  handle('remote:info', () => r.info());
+  handle('remote:configure', (input) => r.configure(input));
+  handle('remote:pair', () => r.pair());
+  handle('remote:revoke', (id) => r.revoke(id));
+  handle('remote:signOutAll', () => r.signOutAll());
+  r.start().catch((err) => logError('remote', err));
+
   // Loaded only for a smoke run, so the 1,500-line harness isn't parsed on every launch (HOU-ARCH-002).
   if (process.env.ACC_SMOKE_DIR) (await import('./smoke.js')).smoke(process.env.ACC_SMOKE_DIR, shellView.webContents, tabs, terminals, browseSession, saveDiagnostics);
   // Not waiting for the MCP server: the first terminal does, briefly, so it still gets the address (HOU-PERF-001).
@@ -383,6 +413,7 @@ app.on('window-all-closed', () => app.quit());
 app.on('quit', () => {
   destroyTray();
   mcp?.close();
+  remote?.stop();
   cron.close();
   stopEvents?.();
   stopBuiltIn();

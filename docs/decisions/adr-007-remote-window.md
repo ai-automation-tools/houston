@@ -53,7 +53,7 @@ Option 2: a **remote window**, off by default.
 1. **Host** equals the MagicDNS name set in Settings (exact match, as Hub's `allowedHosts` did).
 2. **`Tailscale-User-Login`** equals the operator's login set in Settings. This keeps out a user the PC is shared with.
 3. **A paired-device credential:** a `__Host-` cookie (`HttpOnly`, `Secure`, `SameSite=Strict`, 32 random bytes). The profile stores only its SHA-256, the device's name, when it was paired and last seen, and an expiry (30 days, renewed on use). Checks 1 and 2 alone aren't enough: any process on the PC can reach `127.0.0.1:47821` with forged headers, since Serve strips them only from traffic it proxies. A local process can't make a cookie whose hash is in the profile.
-4. **Origin** equals `https://<magicdns-name>` on every `POST` and on the event stream.
+4. **Origin** equals `https://<magicdns-name>` on every `POST`. The event stream is a `GET`, which a browser may send without `Origin`: it needs that Origin when one is sent, else `Sec-Fetch-Site: same-origin`.
 
 Pages are served with `script-src 'self'`, `frame-ancestors 'none'`, no inline scripts, `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. A body is capped at 1 MB.
 
@@ -70,8 +70,8 @@ Pages are served with `script-src 'self'`, `frame-ancestors 'none'`, no inline s
 
 | Class | Channels | Needs |
 |:---|:---|:---|
-| **Look** | Reads: app info, the sidebar tree and documents, bookmarks, news, feed, home, recent, runs, activity, Git status, dev servers, agents, logs, approvals list, Cronsole tasks and history, connections, chat list and info, Settings | An unlocked device |
-| **Act** | Terminals (open, type, resize, close, share), chat, dev servers (start, stop, restart), agent sessions (start, open, stop), browser tabs on the PC (list, open, navigate, close), layout, **Stop All**, **Turn off remote window**, **Revoke** | An unlocked device |
+| **Look** | Reads: app info, the sidebar tree and documents, bookmarks, news, feed, home, recent, runs, Git status, dev servers, agents, logs, approvals list, Cronsole tasks and history, Settings. Nothing that holds what an MCP client or the chat was asked, and nothing that starts a probe | An unlocked device |
+| **Act** | The MCP activity and its log (tool-call arguments and asked commands), Connections (it rescans the shells and hands the Core the MCP token), terminals (open, type, resize, close, share), chat and its transcript, dev servers (start, stop, restart), agent sessions (start, open, stop), browser tabs on the PC (list, open, navigate, close), layout, **Stop All**, **Turn off remote window**, **Revoke** | An unlocked device |
 | **Elevated** | Answering the confirm bar (`mcp:answer`) and approval cards (`approvals:decide`); integrations (install, pin, disable, remove, delete a secret, standing grants, memory review); New agent; profile create and switch; Settings changes, Hub folders and depth; restart | An unlocked device **and a passkey step-up for that one action** |
 | **PC only** | Pairing a device; Settings › Remote (on, port, host name, allowed login); Windows' own dialogs (folder pickers, Hub import), native menus, Show in folder, extensions | Being at the PC |
 
@@ -91,7 +91,9 @@ The cookie says *which device*. It doesn't say *who's holding it*. Remote access
 4. **The PC can see it.** While any device is unlocked, the navbar shows **Remote: \<device\>**, next to Stop All, where nothing can hide it. Clicking it opens the device list. Each unlock and each elevated action raises a Windows notification on the PC.
 5. **One kill switch at the PC.** The tray's **Turn off remote window** and Settings' **Sign out all** act at once, without a confirm, like Stop All.
 
-Passkeys need no dependency. The browser's `navigator.credentials` makes them, and the main process checks them with `node:crypto`. At registration the page sends `getPublicKey()` (SPKI) and its algorithm, so no CBOR parser is needed. Each check verifies the client data's type, challenge and origin, the authenticator data's `rpId` hash and its user-present and user-verified flags, the signature counter where the authenticator keeps one, and the signature over the authenticator data plus the client data's hash.
+Passkeys take one dependency in the main process, `@simplewebauthn/server` (MIT): WebAuthn verification is where a hand-rolled check hides its bugs. The page stays native, with `PublicKeyCredential.parseCreationOptionsFromJSON()`, `parseRequestOptionsFromJSON()` and `toJSON()` and no library. *(Changed in R1, 2026-12-15: this said `node:crypto` with `getPublicKey()`.)* Each check verifies the client data's type, challenge and origin, the authenticator data's `rpId` hash and its user-present and user-verified flags, the signature counter where the authenticator keeps one, and the signature over the authenticator data plus the client data's hash.
+
+*Changed in R1, 2026-12-15, after its security review:* the MCP activity, the chat's transcript and Connections moved from *look* to *act*; a device makes at most 20 calls a second after a burst of 40 (429 past that); a device's `hub:scan` never forces a full rescan; and changing the host name or login in Settings signs every device out.
 
 ### Events
 
@@ -113,7 +115,7 @@ Each remote request appends a line to `logs/remote.log` (`appendLog`): time, dev
 - **No new exposure on the PC.** The listener is loopback-only, like the MCP server. Tailscale does the network part and the certificate; Houston checks the tailnet login, its own device credential and a passkey.
 - **Full reach, with friction where it counts.** Mike wants the whole window remotely. A passkey per elevated action means a stolen, unlocked phone still can't answer an ask or install a server without the owner's face or finger.
 - **Classified, not filtered.** New channels start refused until someone puts them in a class.
-- **No dependency.** `node:http`, `node:crypto`, `fetch`, `EventSource`, WebAuthn.
+- **One small dependency.** `node:http`, `fetch`, `EventSource` and the browser's WebAuthn, plus `@simplewebauthn/server` to check the passkeys.
 
 ## Consequences
 

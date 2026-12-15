@@ -1,0 +1,23 @@
+/* The remote window (ADR-007): the unlock page. The main page's phone layout is R3. */
+
+.unlock-page {
+  margin: 0;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  font: 16px/1.5 system-ui, sans-serif;
+  background: #060606;
+  color: #e4e4e7;
+}
+@media (prefers-color-scheme: light) {
+  .unlock-page { background: #fafafa; color: #18181b; }
+}
+.unlock { width: min(26rem, 100% - 2rem); display: grid; gap: 0.75rem; }
+.unlock h1 { margin: 0; font-size: 1.5rem; }
+.unlock form, .unlock #unlock-box { display: grid; gap: 0.5rem; }
+.unlock [hidden] { display: none; }
+.unlock input { font-size: 16px; padding: 0.6rem; border-radius: 6px; border: 1px solid #3f3f46; background: transparent; color: inherit; }
+.unlock button { min-height: 44px; font-size: 16px; border-radius: 6px; border: 1px solid #3f3f46; cursor: pointer; }
+.unlock button.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+.unlock button:disabled { opacity: 0.6; cursor: default; }
+.unlock .error { color: #f87171; min-height: 1.5em; margin: 0; }

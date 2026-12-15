@@ -209,6 +209,16 @@ contextBridge.exposeInMainWorld('acc', {
     onChanged: listen('approvals:changed'),
   },
 
+  /** The remote window (ADR-007): its settings, pairing a device, the devices. Answered for the PC's window only. */
+  remote: {
+    info: invoke('remote:info'),
+    configure: invoke('remote:configure'),
+    pair: invoke('remote:pair'),
+    revoke: invoke('remote:revoke'),
+    signOutAll: invoke('remote:signOutAll'),
+    onChanged: listen('remote:changed'),
+  },
+
   connections: { check: invoke('connections:check') },
 
   git: { status: invoke('git:status') },

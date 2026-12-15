@@ -1633,7 +1633,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       const st = agentRun?.settings;
       const pn = agentRun?.pane;
       check('Settings opens a pane: a checkbox saves through main and a bad value is refused with the reason; the agent controls are read-only there',
-        Boolean(pn && pn.h2.join() === 'Start and new tab,General,Browser,Files,Terminal,Sources,Project Hub,Agents and security' && pn.off === false && pn.savedOff && pn.on === true && pn.savedOn
+        Boolean(pn && pn.h2.join() === 'Start and new tab,General,Browser,Files,Terminal,Sources,Project Hub,Remote window,Agents and security' && pn.off === false && pn.savedOff && pn.on === true && pn.savedOn
           && /absolute path/.test(pn.refused) && pn.readOnly.includes('Hard denies') && !pn.readOnly.includes('Close to tray') && pn.closed), pn);
       check('the pane\'s link opens every control under its scope (global, profile, workspace, session) with its value now, the Core\'s from the Core; Ctrl+, on the menu',
         Boolean(st && st.scripts === 0 && st.h2.join() === 'Global,Profile: Default,Workspace: Agents smoke,Session'

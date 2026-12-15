@@ -289,6 +289,98 @@ export function createPrefs({ api, onOpen, onClose, openUrl, openHome, onSaved, 
     );
   }
 
+  /** The remote window's live part, refreshed when main says it changed. @type {HTMLElement | null} */
+  let remoteLive = null;
+
+  /**
+   * The remote window (ADR-007): on or off, this PC's MagicDNS name, the allowed Tailscale login and
+   * the port, then the live part. Main answers these for the PC's window only.
+   * @param {HTMLElement} box
+   */
+  async function remoteSettings(box) {
+    /** @type {any} */
+    let r;
+    try {
+      r = await api.remote.info();
+    } catch (err) {
+      box.replaceChildren(el('p', { class: 'pref-hint', text: message(err) }));
+      return;
+    }
+    const c = r.config;
+    const on = /** @type {HTMLInputElement} */ (el('input', { type: 'checkbox', id: 'remote-on' }));
+    on.checked = c.enabled;
+    /** @param {string} value @param {string} placeholder @param {string} label */
+    const field = (value, placeholder, label) => /** @type {HTMLInputElement} */ (el('input', { type: 'text', value, placeholder, 'aria-label': label, spellcheck: 'false', autocomplete: 'off' }));
+    const host = field(c.host, 'my-pc.tail1234.ts.net', "This PC's MagicDNS name");
+    const login = field(c.login, 'you@github', 'Your Tailscale login');
+    const port = /** @type {HTMLInputElement} */ (el('input', { type: 'number', min: '1024', max: '65535', step: '1', value: String(c.port), 'aria-label': 'Port on this PC', class: 'pref-depth' }));
+    const err = el('p', { class: 'pref-error', role: 'alert' });
+    const save = /** @type {HTMLButtonElement} */ (el('button', { type: 'button', class: 'primary', text: 'Save' }));
+    save.addEventListener('click', async () => {
+      err.replaceChildren();
+      save.disabled = true;
+      try {
+        await api.remote.configure({ enabled: on.checked, host: host.value, login: login.value, port: Number(port.value) });
+        say('Saved');
+      } catch (e) {
+        err.textContent = message(e);
+      } finally {
+        save.disabled = false;
+      }
+    });
+    remoteLive = el('div', { class: 'pref-remote-live' });
+    box.replaceChildren(
+      el('p', { class: 'pref-hint', text: "Houston's window in a phone or laptop browser over your tailnet. Houston listens on this PC only; tailscale serve puts it on your tailnet, and a paired device unlocks it with a passkey. A device can look at everything; typing in terminals and other actions come in later releases. Changed only here, on the PC." }),
+      el('div', { class: 'pref' }, [el('label', { class: 'pref-check', for: 'remote-on' }, [on, el('span', { text: 'Remote window on' })])]),
+      el('div', { class: 'pref' }, [el('span', { class: 'pref-label', text: "This PC's MagicDNS name" }), host, el('p', { class: 'pref-hint', text: 'As tailscale status shows it, with your tailnet: the address the device opens, and the only Host Houston answers.' })]),
+      el('div', { class: 'pref' }, [el('span', { class: 'pref-label', text: 'Your Tailscale login' }), login, el('p', { class: 'pref-hint', text: "Only requests tailscale serve marks with this login get in, so a person you share this PC with doesn't." })]),
+      el('div', { class: 'pref' }, [el('span', { class: 'pref-label', text: 'Port on this PC' }), el('div', { class: 'pref-row' }, [port, save]), err]),
+      remoteLive,
+    );
+    remoteLiveRender(r);
+  }
+
+  /** The listener's state, the serve line, pairing and the devices. @param {any} [known] */
+  async function remoteLiveRender(known) {
+    const box = remoteLive;
+    if (!box?.isConnected) return;
+    /** @type {any} */
+    let r = known;
+    try { r ??= await api.remote.info(); } catch { return; }
+    const when = (/** @type {number} */ ms) => new Date(ms).toLocaleString();
+    const state = r.error ? `Can't listen: ${r.error}` : r.listening ? `On: listening on 127.0.0.1:${r.config.port}` : 'Off';
+    const pair = /** @type {HTMLButtonElement} */ (el('button', { type: 'button', text: 'Pair a device' }));
+    pair.disabled = !r.listening;
+    pair.addEventListener('click', async () => {
+      try { await api.remote.pair(); } catch (e) { say(message(e), true); }
+    });
+    const code = r.pairing
+      ? [el('p', { class: 'remote-code', text: r.pairing.code }), el('p', { class: 'pref-hint', text: `Open https://${r.config.host}/ on the device and type this code before ${new Date(r.pairing.expires).toLocaleTimeString()}. It works once.` })]
+      : [];
+    const devices = r.devices.map((/** @type {any} */ d) => {
+      const revoke = el('button', { type: 'button', class: 'icon-btn', title: `Revoke ${d.name}: it must pair again to use the remote window`, 'aria-label': `Revoke ${d.name}`, text: '✕' });
+      revoke.addEventListener('click', async () => {
+        try { await api.remote.revoke(d.id); say(`Revoked ${d.name}`); } catch (e) { say(message(e), true); }
+      });
+      const status = d.locked ? 'locked out: pair it again' : d.unlocked ? 'unlocked now' : `last seen ${when(d.lastSeen)}`;
+      return el('div', { class: 'pref-folder' }, [el('b', { text: d.name }), el('span', { class: 'pref-path', text: `${status}; paired ${when(d.pairedAt)}, expires ${when(d.expires)}` }), revoke]);
+    });
+    const signOut = el('button', { type: 'button', text: 'Sign out all devices' });
+    signOut.addEventListener('click', async () => {
+      try { await api.remote.signOutAll(); say('Every device signed out'); } catch (e) { say(message(e), true); }
+    });
+    box.replaceChildren(
+      el('div', { class: 'pref' }, [el('span', { class: 'pref-label', text: 'State' }), el('span', { class: 'prefs-value', text: state })]),
+      el('div', { class: 'pref' }, [
+        el('span', { class: 'pref-label', text: 'Put it on your tailnet' }), el('code', { class: 'remote-serve', text: r.serve }),
+        el('p', { class: 'pref-hint', text: 'Run this once in a terminal on this PC. Never use tailscale funnel: Houston refuses anything that comes from outside your tailnet.' }),
+      ]),
+      el('div', { class: 'pref' }, [el('span', { class: 'pref-label', text: 'Devices' }), el('div', { class: 'pref-list' }, devices.length ? devices : [el('p', { class: 'pref-hint', text: 'None paired.' })]), el('div', { class: 'pref-row' }, [pair, ...(devices.length ? [signOut] : [])]), ...code]),
+    );
+  }
+
+  api.remote?.onChanged(() => { if (!pane.hidden) remoteLiveRender(); });
+
   /** The controls the Core and other places own, by scope, read-only. */
   function readOnly() {
     const groups = Object.entries(Object.groupBy(p.readOnly, (c) => c.scope)).map(([scope, rows]) => el('div', { class: 'prefs-scope' }, [
@@ -319,6 +411,7 @@ export function createPrefs({ api, onOpen, onClose, openUrl, openHome, onSaved, 
   function render() {
     const restart = el('button', { type: 'button', class: 'primary', text: 'Restart Houston now', hidden: '' });
     const hubBox = el('div', { class: 'pref-hub' });
+    const remoteBox = el('div', { class: 'pref-remote' });
     restart.addEventListener('click', () => api.prefs.restart());
     const openStart = el('button', { type: 'button', class: 'linkish', text: 'Open Home' });
     openStart.addEventListener('click', () => { close(); openHome(); });
@@ -373,9 +466,11 @@ export function createPrefs({ api, onOpen, onClose, openUrl, openHome, onSaved, 
         text('feedIndex', 'Feed index file', 'D:\\feeds\\index.json', 'The index.json a scheduled job writes, for the Feed tab and the start page. Empty turns the Feed off.'),
       ]),
       section('hub', 'Project Hub', [hubBox]),
+      section('remote', 'Remote window', [remoteBox]),
       section('security', 'Agents and security', readOnly()),
     );
     hubSettings(hubBox);
+    remoteSettings(remoteBox);
   }
 
   /** Where focus was when the pane opened, to go back to when it closes. @type {HTMLElement | null} */
