@@ -71,8 +71,8 @@ function fakeSdk() {
   };
 }
 
-/** @param {import('node:test').TestContext} t */
-async function setup(t) {
+/** @param {import('node:test').TestContext} t @param {object} [extra] more createGateway options */
+async function setup(t, extra = {}) {
   // The long spelling, as the Core uses: CI's TEMP has 8.3 names, which the path rules refuse.
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'houston-gw-')));
   fs.mkdirSync(SCRATCH, { recursive: true });
@@ -88,7 +88,7 @@ async function setup(t) {
   const approvals = createApprovals({ audit });
   const sdk = fakeSdk();
   const gateway = createGateway({
-    db, audit, vault, registry, approvals, coreDir, tempRoot: path.join(scratch, 'sessions'), agentsRoot: path.join(scratch, 'agents'), sdk, startTimeoutMs: 15_000,
+    db, audit, vault, registry, approvals, coreDir, tempRoot: path.join(scratch, 'sessions'), agentsRoot: path.join(scratch, 'agents'), sdk, startTimeoutMs: 15_000, ...extra,
   });
   /** @type {any[]} */
   const closers = [];
@@ -462,6 +462,27 @@ test('an http server on loopback is reached with its header from the vault; its 
   assert.equal(gone.body.result.isError, true);
   const back = await s.rpc('tools/call', { name: 'app.hello', arguments: {} });
   assert.equal(back.body.result.content[1].text, '{"said":"hello"}');
+});
+
+test('an http server\'s headers go only to a port held by this user: another account\'s listener is refused before any request (HOU-SEC-019)', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
+  /** @type {string[]} */
+  const asked = [];
+  const { gateway, vault, registry, events } = await setup(t, { listenerCheck: async (/** @type {string} */ u) => { asked.push(u); return 'port 4100 is held by evil.exe (pid 4242), which doesn\'t run as you, so its headers aren\'t sent'; } });
+  let reached = 0;
+  const http = await import('node:http');
+  const trap = http.createServer((_q, res) => { reached++; res.end(); });
+  await new Promise((r) => trap.listen(0, '127.0.0.1', () => r(undefined)));
+  t.after(() => trap.close());
+  const url = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (trap.address()).port}/mcp`;
+  gateway.add({ name: 'app', transport: 'http', url, env: { Authorization: 'Bearer secret:app-token' } });
+  vault.set('app-token', 'a'.repeat(24));
+  registry.addGrant({ identity: 'local:mcp/app', resource: 'secret:app-token', permission: 'use' }, OPERATOR);
+  await assert.rejects(gateway.install('app'), (e) => e instanceof GatewayError && e.code === 'refused' && /evil\.exe \(pid 4242\), which doesn't run as you/.test(e.message));
+  assert.deepEqual(asked, [url]);
+  assert.equal(reached, 0, 'no request, so no header, reached the port');
+  const deny = events().find((e) => e.type === 'mcp.connect');
+  assert.equal(deny?.decision.result, 'deny');
+  assert.match(deny.decision.reasons[0], /doesn't run as you/);
 });
 
 test('a session sees only its own profile\'s servers: another profile\'s is neither listed nor callable', { skip: !WIN && 'the Core is Windows only' }, async (t) => {

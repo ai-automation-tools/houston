@@ -104,6 +104,7 @@ import { PathError, canonicalPath, pathKey } from './paths.js';
 import { decide, decideLive, globalDenies, policyVersion } from './policy.js';
 import { compileGrants } from './runner.js';
 import { UpstreamError, connectHttp, connectStdio, initialize, listTools } from './upstream.js';
+import { listenerProblem } from './listener.js';
 
 export class GatewayError extends Error {
   /** @param {string} code @param {string} message */
@@ -210,12 +211,13 @@ export function shapeResult(result, server, redact) {
  * @property {() => Date} [now]
  * @property {number} [startTimeoutMs]  a cold `npx` server can take a minute
  * @property {number} [callTimeoutMs]
+ * @property {typeof listenerProblem} [listenerCheck]  who holds an http server's port (HOU-SEC-019); listener.js's by default
  */
 
 /** @param {GatewayOptions} opts */
 export function createGateway({
   db, audit, vault, registry, coreDir, tempRoot, agentsRoot, approvals, home = os.homedir(), sdk, version = '0.1.0',
-  now = () => new Date(), startTimeoutMs = 120_000, callTimeoutMs = 300_000,
+  now = () => new Date(), startTimeoutMs = 120_000, callTimeoutMs = 300_000, listenerCheck = listenerProblem,
 }) {
   const globals = globalDenies({ home, coreDir });
   const root = canonicalPath(tempRoot);
@@ -323,7 +325,13 @@ export function createGateway({
     /** @type {Conn} */
     let conn;
     if (reg.transport === 'http') {
-      // Its env is its request headers (an Authorization, say), secrets resolved above.
+      // Its env is its request headers (an Authorization, say), secrets resolved above. They go only
+      // to a port every listener of which runs as this user (HOU-SEC-019).
+      const problem = await listenerCheck(reg.command);
+      if (problem) {
+        event('mcp.connect', 'mcp.connect', reg.identity_id, sessionId, { type: 'McpServer', id: reg.name }, { result: 'deny', policy_version: pv, reasons: [problem] }, { server: reg.name });
+        throw new GatewayError('refused', `${reg.name} can't start: ${problem}`);
+      }
       const client = connectHttp({ url: reg.command, headers: env, timeoutMs: callTimeoutMs });
       conn = { client, close: async () => client.close(), stderr: () => '' };
     } else if (reg.transport === 'host') {
