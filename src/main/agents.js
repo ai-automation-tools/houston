@@ -17,6 +17,7 @@ import { docPage, escapeHtml } from '../shared/docs.js';
 import { identitiesBody } from '../shared/identities.js';
 import { logFilter, sessionChoices, sessionIdFromUrl, timelineBody, transcriptBody, transcriptIdFromUrl } from '../shared/logs.js';
 import { core } from './core.js';
+import { findCliLogs } from './clilogs.js';
 import { logError } from './applog.js';
 import { activeProfile } from './profile.js';
 
@@ -58,7 +59,21 @@ export async function sessionPage(url) {
   const children = starts.events.filter((/** @type {any} */ e) => e.parent_session_id === id)
     .map((/** @type {any} */ e) => ({ id: e.session_id, identity: e.identity?.subject ?? '?', time: e.time }));
   const transcript = await core.call('transcript.get', { id }).then(() => true, () => false);
-  return docPage({ title: `Session ${id.slice(0, 8)}`, trail: `Agents › Sessions › ${id}`, body: timelineBody({ id, events: mine.events, truncated: mine.truncated, children, transcript }, escapeHtml) });
+  return docPage({ title: `Session ${id.slice(0, 8)}`, trail: `Agents › Sessions › ${id}`, body: timelineBody({ id, events: mine.events, truncated: mine.truncated, children, transcript, cliLogs: cliLogsOf(mine.events) }, escapeHtml) });
+}
+
+/**
+ * The CLI's own logs for a backend session, from what its start recorded (HOU-AIMCP-005); null for a
+ * session with no backend, or one that started before the Core recorded its folder.
+ * @param {any[]} events the session's, oldest first
+ * @returns {string[] | null}
+ */
+function cliLogsOf(events) {
+  const start = events.find((e) => e.type === 'session.start');
+  const b = start?.launch?.backend;
+  if (!b?.home || !b?.name || typeof start.launch.workspace !== 'string') return null;
+  const end = events.findLast((e) => e.type === 'session.end');
+  return findCliLogs({ backend: b.name, home: b.home, workspace: start.launch.workspace, start: Date.parse(start.time), end: end ? Date.parse(end.time) : undefined });
 }
 
 /** The acc://identities/ page, the Identity Center (H5): every identity, what its grants open, its sessions. */

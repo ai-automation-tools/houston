@@ -434,6 +434,8 @@ export function createRunner({
     const startedAt = now().toISOString();
     const launch = {
       command,
+      // The folder it works in: a timeline finds the CLI's own session log by it (HOU-AIMCP-005).
+      workspace: win(ws),
       ...(unconfined ? { containment: 'unconfined', note: 'runs on the host: its file and net grants do not bind it' }
         : { container: req.containerName, readwrite: req.filesystem.readwritePaths, readonly: req.filesystem.readonlyPaths, denied: req.filesystem.deniedPaths }),
       network: proxy ? { proxy: true, hosts: compiled.net.map((g) => g.resource.slice(4)), ...(askHosts.length ? { ask: askHosts } : {}), ...(gw ? { gateway: true } : {}) } : { proxy: false },

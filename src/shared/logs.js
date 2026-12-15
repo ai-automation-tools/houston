@@ -42,11 +42,12 @@ function detailOf(e) {
 /**
  * One session's timeline as a script-free page body (HOU-AIMCP-005): who ran it and how, then every audit
  * event it made, in order, with its time from the start, what was decided and what came back.
- * @param {{ id: string, events: any[], truncated: boolean, children: { id: string, identity: string, time: string }[], transcript: boolean }} t
- *   events: the session's own, oldest first; children: the sub-agents it started; transcript: whether the Core kept one
+ * @param {{ id: string, events: any[], truncated: boolean, children: { id: string, identity: string, time: string }[], transcript: boolean, cliLogs?: string[] | null }} t
+ *   events: the session's own, oldest first; children: the sub-agents it started; transcript: whether the Core kept one;
+ *   cliLogs: the CLI's own session logs found for it (null: not a backend session, or its folder wasn't recorded)
  * @param {(s: string) => string} esc HTML escaping
  */
-export function timelineBody({ id, events, truncated, children, transcript }, esc) {
+export function timelineBody({ id, events, truncated, children, transcript, cliLogs = null }, esc) {
   const start = events.find((e) => e.type === 'session.start');
   const end = events.findLast((e) => e.type === 'session.end');
   const t0 = Date.parse(start?.time ?? events[0]?.time ?? '');
@@ -66,13 +67,28 @@ export function timelineBody({ id, events, truncated, children, transcript }, es
   return [
     `<h1>Session ${esc(id.slice(0, 8))}</h1>`,
     `<p class="note">${esc(id)}. Every event the Core logged for it, oldest first. What a tool returned isn't kept, only its size and hash.${transcript ? ` <a href="${esc(transcriptUrl(id))}">Its transcript</a> has what it printed.` : ' The Core kept no transcript of it.'}</p>`,
-    `<table><tbody>${facts.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</tbody></table>`,
+    `<table><tbody>${facts.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}${cliLogRow(start, cliLogs, esc)}</tbody></table>`,
     parent ? `<p>Started by <a href="${esc(sessionUrl(parent))}">session ${esc(parent.slice(0, 8))}</a>.</p>` : '',
     children.length ? `<h2>Sub-agents</h2><ul>${children.map((c) => `<li><a href="${esc(sessionUrl(c.id))}">${esc(c.id.slice(0, 8))}</a> ${esc(c.identity)}, ${esc(since(Date.parse(c.time) - t0))}</li>`).join('')}</ul>` : '',
     `<h2>Events</h2>`,
     truncated ? '<p class="note">Only the newest 1,000 events are shown.</p>' : '',
     rows.length ? `<table><thead><tr><th>When</th><th>Decision</th><th>What</th><th>Detail</th></tr></thead><tbody>${rows.join('')}</tbody></table>` : '<p class="note">No events for this session.</p>',
   ].join('');
+}
+
+/**
+ * The timeline's CLI log row: the paths of the logs Claude Code or Codex kept, to open in an editor.
+ * Houston reads only their names, and doesn't redact them as it does a transcript. '' for a session with no backend.
+ * @param {any} start its session.start event @param {string[] | null} logs @param {(s: string) => string} esc
+ */
+function cliLogRow(start, logs, esc) {
+  const backend = start?.launch?.backend?.name;
+  if (!backend) return '';
+  const cell = logs === null ? 'not looked for: this session started before the Core recorded its folder'
+    : !logs.length ? `none found in ${start.launch.backend.home}`
+      : logs.map((f) => `<code>${esc(f)}</code>`).join('<br>');
+  const what = `${logs?.length ? 'The CLI\'s own log, to open in an editor. Not redacted, unlike the transcript.' : ''}`;
+  return `<tr><th>CLI log</th><td>${logs?.length ? cell : esc(cell)}${what ? `<br><span class="note">${esc(what)}</span>` : ''}</td></tr>`;
 }
 
 /**
