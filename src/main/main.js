@@ -46,6 +46,8 @@ import { createPrefs } from './prefs.js';
 import { hardenSession } from './sessions.js';
 import { appPages, createSettings } from './apppages.js';
 import { createShellView } from './shellview.js';
+import { createAppMcp } from './appmcp.js';
+import { registerChatIpc } from './ipc/chat.js';
 import { core } from './core.js';
 import { windowKeyLoader } from './window-key.js';
 import { coreSettings, createAgents, identitiesPage, integrations, sessionPage, transcriptPage } from './agents.js';
@@ -258,24 +260,11 @@ async function createWindow() {
     send, nudge, activity, workChanged, tabs, terminals, hub, cron, tracker, store, bookmarks, openInHub,
     folder: () => current().folder, workspace: () => workspaces.active,
   });
-  // The Core's gateway serves this server to sessions (core.js offerMcp); a Core that starts after the app is told at its next Connections check.
-  let mcpOffered = false;
-  const offerMcp = () => { if (mcp && !mcpOffered) core.offerMcp(mcp, (e) => logError('core.offerMcp', e)).then((ok) => { mcpOffered = ok; }); };
+  // The window's own MCP server (appmcp.js): its address to every terminal, and offered to the Core's gateway.
   const callLog = mcpLog(send);
-  handle('mcp:log', () => callLog.entries);
-  handle('activity:list', () => activityRows(activity.list));
-  handle('runs:list', (query) => tracker.rows(query));
-  // Terminals get the address and token, so `claude` in one can reach the app (README,
-  // "Drive the app from Claude Code"). The shell loads after this, so even the first has them.
-  const mcpReady = startMcp(allTools(sources), (e) => callLog.add(e))
-    .then((m) => {
-      mcp = m;
-      // HOUSTON_APP_MCP_* is the name (the window's own server; HOUSTON_MCP_* is a session's gateway). ACC_MCP_* stays one more release (HOU-DEVEX-002).
-      terminals.env = { HOUSTON_APP_MCP_URL: m.url, HOUSTON_APP_MCP_TOKEN: m.token, ACC_MCP_URL: m.url, ACC_MCP_TOKEN: m.token };
-      console.log(`[mcp] listening on ${m.url}`);
-      offerMcp();
-    })
-    .catch((err) => console.error('[mcp] failed to start; the app runs without it:', err));
+  const { ready: mcpReady, offer: offerMcp } = createAppMcp({
+    start: () => startMcp(allTools(sources), (e) => callLog.add(e)), core, terminals, logError, onReady: (m) => { mcp = m; },
+  });
 
   // The chat panel and each workspace's conversations (conversations.js).
   // The tray's + page and + terminal: the user's click is the consent, so those two tools run over
@@ -286,15 +275,8 @@ async function createWindow() {
     attachRead: async (name) => /** @type {import('../shared/mcp.js').Tool} */ (attachTools.get(name)).run({}),
   });
   const { conversation } = chats;
-  handle('chat:info', () => conversation.info());
-  handle('chat:attach', (kind) => conversation.attach(kind));
-  handle('chat:send', (text, ids) => conversation.send(text, ids));
-  handle('chat:stop', () => conversation.stop());
-  handle('chat:list', (query) => chats.list(query));
-  handle('chat:new', () => chats.create());
-  handle('chat:open', (id) => chats.open(id));
-  handle('chat:rename', (id, name) => chats.rename(id, name));
-  handle('chat:delete', (id) => chats.remove(id));
+  // The chat panel, the MCP panel's log and work, the runs and the confirm bar's answer (ipc/chat.js).
+  registerChatIpc({ handle, chats, callLog, activity: () => activityRows(activity.list), runs: (q) => tracker.rows(q), confirmations });
 
   // Cronsole, Git and Dev (ipc/tools.js): always the active workspace's folder.
   registerToolIpc({ handle, cron, core, gitStatus, devs, folder: () => current().folder });
@@ -324,7 +306,6 @@ async function createWindow() {
   // Agents, Logs, Integrations and approvals (ipc/core.js).
   registerCoreIpc({ handle, agents, integrations, approvals, stopAll: () => stopAllSessions(), pickFolder, confirm: confirmBox });
 
-  handle('mcp:answer', (id, answer) => confirmations.settle(Number(id), answer === true));
 
   win.on('close', (e) => {
     workspaces.saveNow();
