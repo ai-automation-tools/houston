@@ -41,6 +41,7 @@ import { visitItem } from '../shared/recent.js';
 import { bookmarkOp, bookmarks } from './bookmarks.js';
 import { menuTemplate } from './appmenu.js';
 import { createMcpSources } from './mcp-sources.js';
+import { registerCoreIpc } from './ipc/core.js';
 import { registerTabIpc } from './ipc/tabs.js';
 import { createHealth } from './health.js';
 import { createPrefs } from './prefs.js';
@@ -49,7 +50,6 @@ import { mergeNews, parseNews } from '../shared/news.js';
 import { core } from './core.js';
 import { windowKeyLoader } from './window-key.js';
 import { coreSettings, createAgents, identitiesPage, integrations, sessionPage, transcriptPage } from './agents.js';
-import { unconfinedInstallWarning } from '../shared/integrations.js';
 import { feed, homeInfo } from './feed.js';
 import { settingsBody } from '../shared/scopes.js';
 import { layoutPatch } from '../shared/prefs.js';
@@ -484,6 +484,17 @@ async function createWindow() {
     const known = await core.call('profile.list');
     return core.call('profile.create', newProfileSpec(input ?? {}, known.map((/** @type {any} */ p) => p.id)));
   });
+  /**
+   * A box with Cancel first; true for `yes`. A smoke run records the message and answers yes, instead of drawing a box nothing could click.
+   * @param {{ message: string, detail?: string, type?: 'question' | 'warning' }} warn @param {string} yes
+   */
+  const confirmBox = async (warn, yes) => (process.env.ACC_SMOKE_DIR ? (smokeDialogs.push(warn.message), true)
+    : (await dialog.showMessageBox(/** @type {any} */ (win), { type: 'warning', ...warn, buttons: ['Cancel', yes], defaultId: 0, cancelId: 0, noLink: true })).response === 1);
+  /** Windows' own folder dialog; only the folder picked comes back. @param {string} title @param {string} [defaultPath] */
+  const pickFolder = async (title, defaultPath) => {
+    const r = await dialog.showOpenDialog(/** @type {any} */ (win), { title, defaultPath, properties: ['openDirectory'] });
+    return r.canceled ? null : r.filePaths[0] ?? null;
+  };
   // Switching relaunches: every file, the browser partition and every Core query start over in the new profile.
   handle('profile:switch', async (id) => {
     const want = String(id);
@@ -493,11 +504,7 @@ async function createWindow() {
     if (!target) throw new Error(`The Core has no profile ${want}. Make one with New profile in the 🧭 menu.`);
     // What would close is said first, Cancel the default (HOU-UX-012). A smoke run records it and goes on.
     const warn = switchWarning({ name: target.displayName ?? want, terminals: terminals.sessions.size, devServers: [...devs.servers.values()].filter((d) => d.child).length });
-    if (warn) {
-      const go = process.env.ACC_SMOKE_DIR ? (smokeDialogs.push(warn.message), true)
-        : (await dialog.showMessageBox(/** @type {any} */ (win), { type: 'question', ...warn, buttons: ['Cancel', 'Switch and restart'], defaultId: 0, cancelId: 0, noLink: true })).response === 1;
-      if (!go) return false;
-    }
+    if (warn && !(await confirmBox({ type: 'question', ...warn }, 'Switch and restart'))) return false;
     setNextProfile(want);
     app.relaunch();
     app.quit();
@@ -507,11 +514,7 @@ async function createWindow() {
   handle('workspace:add', (input) => workspaces.add(input));
   // Add a workspace (Home, the 🧭 menu): Windows' own folder dialog, opened in the sidebar's first
   // folder. Only the folder the user picks comes back; workspace:add checks it again.
-  handle('workspace:pick', async () => {
-    const start = (await sidebarFolders())[0]?.dir;
-    const r = await dialog.showOpenDialog(/** @type {any} */ (win), { title: 'Open a folder as a workspace', properties: ['openDirectory'], ...(start ? { defaultPath: start } : {}) });
-    return r.canceled ? null : r.filePaths[0] ?? null;
-  });
+  handle('workspace:pick', async () => pickFolder('Open a folder as a workspace', (await sidebarFolders())[0]?.dir));
   handle('workspace:remove', (id) => workspaces.remove(String(id)));
 
   /** @param {string} id @param {'code' | 'reveal' | 'default'} how @param {string} label */
@@ -668,44 +671,10 @@ async function createWindow() {
 
   // The Agents tab: the renderer names an identity or a session; the Core decides (agents.js).
   const agents = createAgents({ terminals, send, workspace: () => ({ id: workspaces.active, folder: current().folder }) });
-  handle('agents:info', () => agents.info());
-  handle('agents:start', (identity) => agents.start(identity));
-  handle('agents:open', (session) => agents.open(session));
-  handle('agents:stop', (session) => agents.stop(session));
-  handle('agents:lifecycle', (identity, action) => agents.lifecycle(identity, action));
-  handle('agents:stopAll', () => stopAllSessions());
-  handle('agents:plan', (draft) => agents.plan(draft));
-  handle('agents:create', (input) => agents.create(input));
-  // New agent's folder: Windows' own dialog; only the folder picked comes back, and create checks it again.
-  handle('agents:pickFolder', async () => {
-    const r = await dialog.showOpenDialog(/** @type {any} */ (win), { title: 'Choose the folder this agent may read and change', properties: ['openDirectory'] });
-    return r.canceled ? null : r.filePaths[0] ?? null;
-  });
-  handle('logs:query', (filter) => agents.logs(filter));
-  handle('logs:explain', (req) => agents.explain(req));
-  handle('integrations:info', () => integrations.info());
-  handle('integrations:install', async (name) => {
-    // A server that will run as you is confirmed on its own, Cancel first (HOU-SEC-004).
-    const warn = unconfinedInstallWarning(await integrations.get(name));
-    const buttons = ['Cancel', 'Run it outside a container'];
-    // A smoke run records it and answers Run, instead of drawing a box nothing could click.
-    const answer = !warn ? 1 : process.env.ACC_SMOKE_DIR ? (smokeDialogs.push(warn.message), 1)
-      : (await dialog.showMessageBox(/** @type {any} */ (win), { type: 'warning', ...warn, buttons, defaultId: 0, cancelId: 0, noLink: true })).response;
-    if (answer !== 1) return false;
-    return integrations.install(name);
-  });
-  handle('integrations:pin', (name, hash) => integrations.pin(name, hash));
-  handle('integrations:disable', (name) => integrations.disable(name));
-  handle('integrations:remove', (name) => integrations.remove(name));
-  handle('integrations:deleteSecret', (name) => integrations.deleteSecret(name));
-  handle('integrations:pauseGrant', (id) => integrations.pauseGrant(id));
-  handle('integrations:resumeGrant', (id) => integrations.resumeGrant(id));
-  handle('integrations:revokeGrant', (id) => integrations.revokeGrant(id));
-  handle('integrations:reviewMemory', (id, decision) => integrations.reviewMemory(id, decision));
   // The Core's approval inbox: what's waiting, and the operator's answer (approvals.js).
   const approvals = watchApprovals(send, undefined, (a) => nudge(`${a.session_id === CONTROL_SESSION ? 'A program running as you' : a.identity} wants to ${describeAsk(a)} (denied in ${Math.round((Date.parse(a.expiresAt) - Date.now()) / 60_000) || 1} min)`));
-  handle('approvals:list', () => approvals.list());
-  handle('approvals:decide', (id, answer) => approvals.decide(id, answer));
+  // Agents, Logs, Integrations and approvals (ipc/core.js).
+  registerCoreIpc({ handle, agents, integrations, approvals, stopAll: () => stopAllSessions(), pickFolder, confirm: confirmBox });
 
   handle('mcp:answer', (id, answer) => confirmations.settle(Number(id), answer === true));
 
