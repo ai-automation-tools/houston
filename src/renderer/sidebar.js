@@ -1,18 +1,14 @@
-// The left sidebar: Files (Project Hub's tree), Bookmarks (browser profiles Hub reads,
-// plus Houston's own bookmark collections), Recent, and one search box across all three; plus MCP,
-// the log of calls agents made to the app's MCP server and the run history; Cron, Cronsole's tasks;
-// and News, headlines from the sources settings.json lists.
-
+// The left sidebar: its tab row and section groups, the » menu, the Hub and Cron status, and the
+// one search box across Files, Bookmarks and Recent. Each tab's own code is a panel class in
+// sidebar-<panel>.js (Files, Bookmarks, News and Recent, MCP, Git and Dev, Agents, Logs,
+// Integrations, Cron) that mixin() adds to Sidebar below; sidebar-ui.js holds the shared parts.
 import { failedTasks } from './shared/cronsole.js';
-import { diffAreas, gitUrl } from './shared/git.js';
-import { devUrl } from './shared/devservers.js';
-import { runLogUrl, runStateText } from './shared/runs.js';
 import { SIDE_GROUPS, groupOf } from './shared/sidegroups.js';
 import { dropArea, popMenu } from './bookmarks.js';
 import { pushEntry } from './shared/mcplog.js';
 import { hubLabel, tabLabel } from './shared/labels.js';
 import { IDENTITIES_URL } from './shared/identities.js';
-import { ago, chooseWorkspace, errText, groupTitle, mixin, note, q, toast, workRow } from './sidebar-ui.js';
+import { groupTitle, mixin, note } from './sidebar-ui.js';
 import { CronPanel } from './sidebar-cron.js';
 import { AgentsPanel } from './sidebar-agents.js';
 import { IntegrationsPanel } from './sidebar-integrations.js';
@@ -20,9 +16,10 @@ import { BookmarksPanel } from './sidebar-bookmarks.js';
 import { LogsPanel } from './sidebar-logs.js';
 import { FilesPanel } from './sidebar-files.js';
 import { NewsPanel } from './sidebar-news.js';
+import { McpPanel } from './sidebar-mcp.js';
+import { DevPanel } from './sidebar-dev.js';
 import { flatten, flattenBookmarks, searchAll } from './shared/tree.js';
 
-const RUN_ICONS = { running: '◌', succeeded: '✓', failed: '✗', cancelled: '■' };
 
 /**
  * @typedef {import('./shared/tree.js').HubNode} HubNode
@@ -211,12 +208,6 @@ export class Sidebar {
     });
   }
 
-  /** The run history, searched by what's in the box; main does the search over the output. */
-  async loadRuns() {
-    this.runs = await this.api.runs.list(this.el.runsSearch.value);
-    this.renderCalls();
-  }
-
   async load() {
     this.checkHub();
     this.checkCron();
@@ -285,224 +276,6 @@ export class Sidebar {
     }
     btn.setAttribute('aria-label', tabLabel('Cron', failed.length, 'task failed', 'tasks failed'));
     this.markMore();
-  }
-
-  renderCalls() {
-    const host = this.el.mcpList;
-    host.replaceChildren();
-    this.showWorkCount();
-    const query = this.el.runsSearch.value.trim();
-    if (query) {
-      host.append(groupTitle(`Runs matching "${query}"`));
-      if (!this.runs.length) host.append(note('No run has this in its command, folder, changed files or output. The last 50 runs are kept.'));
-      for (const r of this.runs) host.append(this.runRow(r));
-      return;
-    }
-    if (this.work.length) {
-      host.append(groupTitle('Agent work'));
-      for (const w of this.work) {
-        const row = workRow(w);
-        const run = w.run;
-        if (run !== null) {
-          row.addEventListener('click', () => this.openUrl(runLogUrl(run)));
-          row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
-        }
-        host.append(row);
-      }
-    }
-    if (this.runs.length) {
-      host.append(groupTitle('Runs'));
-      for (const r of this.runs) host.append(this.runRow(r));
-    }
-    if (this.work.length || this.runs.length) host.append(groupTitle('Calls'));
-    if (!this.calls.length) {
-      host.append(note("Calls agents make to the app's MCP server show up here, newest first, under the commands and tasks they asked to run. The full log is in %APPDATA%\\ai-command-center\\logs\\mcp.log."));
-      return;
-    }
-    for (const c of this.calls) {
-      const row = document.createElement('div');
-      row.className = `row call${c.ok ? '' : ' failed'}${c.note ? ' info' : ''}`;
-      row.tabIndex = 0;
-      row.style.paddingLeft = '10px';
-      row.innerHTML = '<span class="icon"></span><span class="name"></span><span class="sub"></span>';
-      q(row, '.icon').textContent = c.note ? '·' : c.ok ? '✓' : '✗';
-      const opened = c.client && (c.method === 'initialize' || c.method === 'server/discover');
-      q(row, '.name').textContent = c.tool ? `${c.tool}${c.args && c.args !== '{}' ? ` ${c.args}` : ''}` : opened ? `${c.client} connected` : c.method;
-      // Which client made a later call, by the name it gave (self-reported, not proof).
-      q(row, '.sub').textContent = `${c.client && !opened ? `${c.client} · ` : ''}${c.status ? String(c.status) : `${c.ms} ms`}`;
-      row.title = [new Date(c.at).toLocaleString(), c.tool ? `tools/call ${c.tool}` : c.method, c.client && `from ${c.client}`, c.args, c.note, c.error].filter(Boolean).join('\n');
-      host.append(row);
-    }
-  }
-
-  /**
-   * One past terminal_run run: its command and how it ended, or the output line that
-   * matched the search. A click opens its output, changed files included, as a page.
-   * @param {import('./shared/runs.js').RunRow} r
-   */
-  runRow(r) {
-    const row = document.createElement('div');
-    row.className = `row work run ${r.state}`;
-    row.tabIndex = 0;
-    row.style.paddingLeft = '10px';
-    row.innerHTML = '<span class="icon"></span><span class="name"></span><span class="sub"></span>';
-    const files = r.changed?.length ? ` · ${r.changed.length} file${r.changed.length === 1 ? '' : 's'}` : '';
-    q(row, '.icon').textContent = RUN_ICONS[r.state];
-    q(row, '.name').textContent = r.command;
-    q(row, '.sub').textContent = r.match ?? `${runStateText(r)}${files} · ${ago(r.startedAt)}`;
-    row.title = [
-      r.command,
-      `Run ${r.run} in ${r.cwd}`,
-      runStateText(r),
-      `Started ${new Date(r.startedAt).toLocaleString()}`,
-      r.changed?.length && `Changed: ${r.changed.slice(0, 20).join(', ')}${r.changed.length > 20 ? ', …' : ''}`,
-      r.match && `Output: ${r.match}`,
-    ].filter(Boolean).join('\n');
-    row.addEventListener('click', () => this.openUrl(runLogUrl(r.run)));
-    row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
-    return row;
-  }
-
-  /**
-   * The workspace repo's branch and changed files, read-only: asked for each time the
-   * tab opens and on Refresh. A file opens its diff as a page (acc://git); a file with
-   * both staged and unstaged changes gets a row for each.
-   */
-  async loadGit() {
-    const host = this.el.gitList;
-    host.replaceChildren();
-    this.el.gitBranch.textContent = '';
-    host.append(note('Asking git…'));
-    try {
-      const st = await this.api.git.status();
-      host.replaceChildren();
-      if (!st.repo) {
-        host.append(note(st.reason));
-        if (st.noFolder) host.append(chooseWorkspace());
-        return;
-      }
-      const repoName = st.repo.split(/[\\/]/).filter(Boolean).pop();
-      const track = st.upstream ? ` → ${st.upstream}${st.ahead ? ` ↑${st.ahead}` : ''}${st.behind ? ` ↓${st.behind}` : ''}` : ' (no upstream)';
-      this.el.gitBranch.textContent = `${repoName} · ${st.branch || '(detached)'}${track}`;
-      this.el.gitBranch.title = `${st.repo}\n${this.el.gitBranch.textContent}`;
-      if (!st.files.length) host.append(note('No changes: the working tree matches the last commit.'));
-      /** @type {[string, (f: any) => boolean, 'staged' | 'unstaged' | 'untracked'][]} */
-      const groups = [
-        ['Conflicts', (f) => f.kind === 'conflict', 'unstaged'],
-        ['Staged', (f) => f.kind !== 'conflict' && Boolean(f.staged), 'staged'],
-        ['Changes', (f) => f.kind !== 'conflict' && f.kind !== 'untracked' && Boolean(f.unstaged), 'unstaged'],
-        ['Untracked', (f) => f.kind === 'untracked', 'untracked'],
-      ];
-      for (const [label, has, area] of groups) {
-        const files = st.files.filter(has);
-        if (!files.length) continue;
-        const head = document.createElement('div');
-        head.className = 'git-group';
-        head.textContent = `${label} (${files.length})`;
-        host.append(head);
-        for (const f of files) {
-          const row = document.createElement('div');
-          row.className = `row git-file ${f.kind}`;
-          row.tabIndex = 0;
-          row.style.paddingLeft = '10px';
-          row.innerHTML = '<span class="icon"></span><span class="name"></span><span class="sub"></span>';
-          q(row, '.icon').textContent = area === 'staged' ? f.staged : f.unstaged;
-          q(row, '.name').textContent = f.path.split('/').pop();
-          q(row, '.sub').textContent = f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : '';
-          row.title = f.from ? `${f.path} (renamed from ${f.from})` : f.path;
-          // A conflict has no clean diff to show; git's own working-tree diff of it is still useful.
-          const open = diffAreas(f).includes(area) || f.kind === 'conflict';
-          if (open) {
-            row.addEventListener('click', () => this.openUrl(gitUrl(f.path, area)));
-            row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
-          }
-          host.append(row);
-        }
-      }
-    } catch (err) {
-      host.replaceChildren();
-      host.append(note(errText(err), true));
-    }
-  }
-
-  /**
-   * The workspace's dev scripts, each with its server's state when it has one, then the
-   * servers started in other workspaces. Asked for when the tab opens, on Refresh, and
-   * whenever a server starts, comes up or ends.
-   */
-  async loadDev() {
-    const host = this.el.devList;
-    let info;
-    try {
-      info = await this.api.dev.info();
-    } catch (err) {
-      host.replaceChildren();
-      host.append(note(errText(err), true));
-      return;
-    }
-    host.replaceChildren();
-    const folderName = (/** @type {string} */ f) => f.split(/[\\/]/).filter(Boolean).pop() || f;
-    this.el.devFolder.textContent = info.folder ? `${folderName(info.folder)}${info.manager ? ` · ${info.manager}` : ''}` : '';
-    this.el.devFolder.title = info.folder || '';
-    if (info.reason) host.append(note(info.reason));
-    if (!info.folder) host.append(chooseWorkspace());
-    /** @param {string} label */
-    const group = (label) => {
-      const head = document.createElement('div');
-      head.className = 'git-group';
-      head.textContent = label;
-      host.append(head);
-    };
-    if (info.scripts.length) group('Scripts');
-    for (const script of info.scripts) {
-      host.append(this.devRow(script, info.servers.find((s) => s.folder === info.folder && s.script === script) ?? null, ''));
-    }
-    const others = info.servers.filter((s) => s.folder !== info.folder);
-    if (others.length) group(`Other workspaces (${others.length})`);
-    for (const s of others) host.append(this.devRow(s.script, s, folderName(s.folder)));
-  }
-
-  /**
-   * One script's row. A click opens the server's address once it's up, else its log;
-   * a script that isn't running starts on click.
-   * @param {string} script
-   * @param {any} s its server, or null when it hasn't started this run
-   * @param {string} where the folder's name, for a server from another workspace
-   */
-  devRow(script, s, where) {
-    const running = s && (s.state === 'starting' || s.state === 'ready' || s.state === 'stopping');
-    const row = document.createElement('div');
-    row.className = `row dev-server ${s ? s.state : 'idle'}`;
-    row.tabIndex = 0;
-    row.style.paddingLeft = '10px';
-    row.innerHTML = '<span class="icon"></span><span class="name"></span><span class="sub"></span><span class="acts"></span>';
-    q(row, '.icon').textContent = !s ? '▷' : s.state === 'ready' ? '●' : running ? '◌' : '■';
-    q(row, '.name').textContent = where ? `${script} · ${where}` : script;
-    q(row, '.sub').textContent = s ? s.text : '';
-    row.title = s ? [`${s.manager} run ${script}`, s.folder, s.text, s.pid && `pid ${s.pid}`].filter(Boolean).join('\n') : `Start: run ${script}`;
-    /** @param {Promise<unknown>} p */
-    const act = (p) => p.catch((err) => toast(errText(err), null, { error: true }));
-    /** @type {[string, () => void][]} */
-    const buttons = [];
-    if (s?.url && s.state === 'ready') buttons.push(['Open', () => this.openUrl(s.url)]);
-    if (s) buttons.push(['Log', () => this.openUrl(devUrl(s.id))]);
-    if (!s && !where) buttons.push(['Start', () => act(this.api.dev.start(script))]);
-    if (s && s.state !== 'stopping') buttons.push([running ? 'Restart' : 'Start', () => act(this.api.dev.restart(s.id))]);
-    if (running && s.state !== 'stopping') buttons.push(['Stop', () => act(this.api.dev.stop(s.id))]);
-    for (const [label, fn] of buttons) {
-      const b = document.createElement('button');
-      b.textContent = label;
-      b.addEventListener('click', fn);
-      q(row, '.acts').append(b);
-    }
-    row.addEventListener('click', (e) => {
-      if (/** @type {HTMLElement} */ (e.target).closest('.acts')) return;
-      if (!s) act(this.api.dev.start(script));
-      else if (s.state === 'ready' && s.url) this.openUrl(s.url);
-      else this.openUrl(devUrl(s.id));
-    });
-    row.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === row) { e.preventDefault(); row.click(); } });
-    return row;
   }
 
   /** The sidebar's tab buttons, in order (not the » button). @returns {HTMLElement[]} */
@@ -647,7 +420,7 @@ export class Sidebar {
   }
 }
 
-mixin(Sidebar, CronPanel, AgentsPanel, IntegrationsPanel, BookmarksPanel, LogsPanel, FilesPanel, NewsPanel);
+mixin(Sidebar, CronPanel, AgentsPanel, IntegrationsPanel, BookmarksPanel, LogsPanel, FilesPanel, NewsPanel, McpPanel, DevPanel);
 
 export { say, toast } from './sidebar-ui.js';
 export { rememberFavicon } from './sidebar-bookmarks.js';
