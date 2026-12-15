@@ -2,6 +2,7 @@
 // It takes the single-instance lock, brings the database up to date, opens the audit log,
 // ends what a dead Core left running, and serves the Control API until it is stopped.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -77,11 +78,35 @@ export function saveAnchor(db, head, now = new Date()) {
     .run(head.seq, head.hash, now.toISOString());
 }
 
+/** The tables that say what an agent may do and run (HOU-SEC-022). grants is what policy_version hashes. */
+export const STATE_TABLES = ['grants', 'identities', 'mcp_servers', 'standing_grants', 'memories', 'skills', 'profiles'];
+
+/**
+ * A hash of each STATE_TABLES table's rows, which `core.stop` records so the next start can tell
+ * whether the database changed while the Core was stopped (HOU-SEC-022).
+ * @param {import('node:sqlite').DatabaseSync} db @returns {Record<string, string>}
+ */
+export function stateHashes(db) {
+  return Object.fromEntries(STATE_TABLES.map((t) => [t, crypto.createHash('sha256').update(JSON.stringify(db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all())).digest('hex').slice(0, 16)]));
+}
+
+/**
+ * The tables that differ from what the last clean stop recorded: none when the last event the
+ * database anchored isn't a `core.stop` with hashes (a crash, a Core older than this check), or when
+ * a migration just changed the schema.
+ * @param {any} anchored the audit log's anchored event @param {Record<string, string>} now stateHashes(db)
+ */
+export function changedOffline(anchored, now) {
+  const was = anchored?.type === 'core.stop' ? anchored.state : null;
+  if (!was || typeof was !== 'object') return [];
+  return STATE_TABLES.filter((t) => was[t] !== now[t]);
+}
+
 /**
  * Start the Core in `dir`.
  *
  * @param {string} [dir]
- * @returns {{ dir: string, db: import('node:sqlite').DatabaseSync, schema: { from: number, to: number, backup?: string }, audit: ReturnType<typeof openAudit>, interrupted: string[], close: () => void }}
+ * @returns {{ dir: string, db: import('node:sqlite').DatabaseSync, schema: { from: number, to: number, backup?: string }, audit: ReturnType<typeof openAudit>, interrupted: string[], changedOffline: string[], close: () => void }}
  * @throws {import('./db.js').CoreLockedError} when a Core already runs on `dir`
  */
 export function start(dir = dataDir()) {
@@ -97,12 +122,28 @@ export function start(dir = dataDir()) {
     const audit = openAudit(path.join(dir, 'audit'), { anchor: readAnchor(db) });
     // The Node it runs on, so a runtime that moved (ADR-006) shows in the log (HOU-RELEASE-004).
     audit.system('core.start', { node: process.version, ...(schema.from < schema.to ? { migration: schema } : {}) });
+    // Before the Core writes anything: what changed since the last clean stop, by something other
+    // than the Core (a same-user process editing core.db, HOU-SEC-022). A migration changes rows itself.
+    const changed = schema.from < schema.to ? [] : changedOffline(audit.anchored, stateHashes(db));
+    // After a crash (or a killed Core) the anchor is an hourly or session-end one: nothing to compare,
+    // which is said rather than passed over, since a stopped Core's database is what an edit needs.
+    if (schema.from === schema.to && audit.anchored && audit.anchored.type !== 'core.stop') {
+      audit.system('db.state_unverified', {
+        decision: { result: 'allow', policy_version: 'none', reasons: [`the Core didn't stop cleanly last time (its last anchored event is ${audit.anchored.type} at ${audit.anchored.time}), so a change to its database since can't be told apart`] },
+      });
+    }
+    if (changed.length) {
+      audit.system('db.changed_offline', {
+        decision: { result: 'deny', policy_version: 'none', reasons: [`${changed.join(', ')} changed while the Core was stopped, after its clean stop at ${audit.anchored.time}: not through the Core, so nothing audited the change`] },
+        changed, stopped_at: audit.anchored.time,
+      });
+    }
     saveAnchor(db, audit.head());
     // Sessions a dead Core left open: end any container still running, close the record (AT-16).
     // The operator owns every other identity, so it exists from the first start.
     ensureOperator(db, audit);
     const interrupted = markInterrupted(db, audit);
-    return { dir, db, schema, audit, interrupted, close: () => { audit.system('core.stop'); saveAnchor(db, audit.head()); audit.close(); db.close(); } };
+    return { dir, db, schema, audit, interrupted, changedOffline: changed, close: () => { audit.system('core.stop', { state: stateHashes(db) }); saveAnchor(db, audit.head()); audit.close(); db.close(); } };
   } catch (e) {
     db.close();
     throw e;
@@ -212,7 +253,7 @@ if (import.meta.main) {
     }
     control = runner && registry ? await startControl({ dir: core.dir, runner, audit: core.audit, schema: core.schema.to, approvals, transcripts, registry, gateway, vault, standing, profiles, skills, memory, onSessionEnd: retain, pairing }) : null;
     if (!control) setInterval(() => {}, 2 ** 30);
-    const line = { event: 'core.start', pid: process.pid, node: process.version, dir: core.dir, schema: core.schema, auditBreaks: core.audit.breaks.length, interrupted: core.interrupted.length, pipe: control?.pipe ?? null };
+    const line = { event: 'core.start', pid: process.pid, node: process.version, dir: core.dir, schema: core.schema, auditBreaks: core.audit.breaks.length, changedOffline: core.changedOffline, interrupted: core.interrupted.length, pipe: control?.pipe ?? null };
     console.log(JSON.stringify(line));
     logLine(core.dir, line);
     let stopping = false;

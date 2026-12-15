@@ -254,7 +254,7 @@ export function standingId(id) {
  * and Pause or Resume, and Revoke. Stop All pauses them all, so Resume is how a scheduled run comes back.
  * Revoked ones are left out; making and approving one stays with ctl.
  * @param {{ id: string, identity: string, workspace: string, command: string, maxMinutes: number, expiresAt: string, status: string,
- *   grantsChanged: boolean, lastRunAt: string | null, running: string | null, containment?: string }[]} list standing.list's answer
+ *   grantsChanged: boolean, changeReason?: string | null, lastRunAt: string | null, running: string | null, containment?: string }[]} list standing.list's answer
  * @param {number} now ms since the epoch
  */
 export function standingRows(list, now) {
@@ -262,7 +262,7 @@ export function standingRows(list, now) {
     .filter((s) => s.status !== 'revoked')
     .map((s) => {
       const expired = !(Date.parse(s.expiresAt) > now);
-      const problem = s.status === 'paused' ? 'paused: no scheduled run starts' : expired ? 'expired' : s.grantsChanged ? "its identity's grants changed: approve it again (ctl)" : '';
+      const problem = s.status === 'paused' ? 'paused: no scheduled run starts' : expired ? 'expired' : s.grantsChanged ? `${s.changeReason ?? "its identity's grants changed"}: approve it again (ctl)` : '';
       return {
         id: s.id, problem: Boolean(problem),
         icon: s.running ? '●' : problem ? '⏸' : '⏱',

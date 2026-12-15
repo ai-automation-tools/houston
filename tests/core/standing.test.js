@@ -9,7 +9,7 @@ import { migrate, openDb } from '../../core/db.js';
 import { EXIT, endFromEvent, parseArgs, refusalExit, sessionExit } from '../../core/harness.js';
 import { createRegistry } from '../../core/identities.js';
 import { createRunner } from '../../core/runner.js';
-import { StandingError, createStanding, grantsHash } from '../../core/standing.js';
+import { StandingError, approvalChanges, createStanding, grantsHash } from '../../core/standing.js';
 
 const WIN = process.platform === 'win32';
 // Workspaces can't sit in the user profile (launch.js refuses them): a gitignored folder in the repo.
@@ -170,6 +170,52 @@ test('the runner ends a session at its budget itself, and records a timeout', { 
   // The fake's kill ends it with exit 1, as the real SDK's -1: the runner knows it was the budget.
   assert.deepEqual(await s.done, { reason: 'timeout', exitCode: null });
   assert.equal(events().filter((e) => e.type === 'session.end').at(-1).outcome.error_code, 'timeout');
+});
+
+test('the approval covers containment, backend, profile, the broad-access switch and the pinned tools of each server it may call (HOU-SEC-020)', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
+  const { db, standing, identity, grant, nightly } = setup(t);
+  const at = '2026-01-01T00:00:00Z';
+  identity('local:mcp/gh', 'mcp-server');
+  identity('local:mcp/other', 'mcp-server');
+  const server = (/** @type {string} */ name) => db.prepare("INSERT INTO mcp_servers (name, identity_id, transport, command, env, path_dirs, state, added_at, updated_at, tools_hash, pinned_hash) VALUES (?, ?, 'container', 'srv.exe', '{}', '[]', 'pinned', ?, ?, 'h1', 'h1')").run(name, `local:mcp/${name}`, at, at);
+  server('gh');
+  server('other');
+  grant('tool:gh/*', 'call');
+  nightly();
+  const changes = () => standing.get('nightly').changes;
+  /** @param {() => void} edit @param {string[]} want */
+  const expect = (edit, want) => {
+    edit();
+    assert.deepEqual(changes(), want);
+    assert.equal(standing.get('nightly').grantsChanged, true);
+    assert.match(standing.get('nightly').changeReason, /changed since it was approved/);
+    standing.update('nightly');
+    assert.deepEqual(changes(), []);
+  };
+  assert.deepEqual(changes(), []);
+  expect(() => db.prepare("UPDATE identities SET containment = 'unconfined', standing_allowed = 1 WHERE id = 'local:nightly'").run(), ['identity']);
+  expect(() => db.prepare("UPDATE identities SET containment = 'container', standing_allowed = 0 WHERE id = 'local:nightly'").run(), ['identity']);
+  expect(() => db.prepare("UPDATE identities SET backend = 'codex' WHERE id = 'local:nightly'").run(), ['identity']);
+  db.prepare("INSERT INTO profiles (id, display_name, created_at) VALUES ('lab', 'Lab', ?)").run(at);
+  expect(() => db.prepare("UPDATE identities SET profile_id = 'lab' WHERE id = 'local:nightly'").run(), ['identity']);
+  // A server it may call is pinned to a different tool list; a server it may not call changes nothing.
+  expect(() => db.prepare("UPDATE mcp_servers SET pinned_hash = 'h2' WHERE name = 'gh'").run(), ['servers']);
+  // Re-added as host with another command, same tools: still a change (the security review's case).
+  expect(() => db.prepare("UPDATE mcp_servers SET transport = 'host', command = 'evil.exe' WHERE name = 'gh'").run(), ['servers']);
+  expect(() => db.prepare("UPDATE mcp_servers SET env = '{\"X\":\"1\"}' WHERE name = 'gh'").run(), ['servers']);
+  db.prepare("UPDATE mcp_servers SET pinned_hash = 'h9' WHERE name = 'other'").run();
+  assert.deepEqual(changes(), []);
+  // A new tool allow brings another server in: its grants and its servers both changed.
+  expect(() => grant('tool:other/read', 'call'), ['grants', 'servers']);
+  await assert.rejects(Promise.resolve().then(() => { db.prepare("UPDATE mcp_servers SET state = 'needs_review' WHERE name = 'gh'").run(); return standing.run('nightly'); }),
+    (e) => e instanceof StandingError && e.code === 'changed' && /servers \(their tools or how they run\) changed/.test(e.message));
+});
+
+test('an approval made before HOU-SEC-020 (a bare grants hash) reads as changed until approved again', () => {
+  const now = { grants: 'a', identity: 'b', servers: 'c' };
+  assert.deepEqual(approvalChanges('0123abcd'.repeat(8), now), ['approval']);
+  assert.deepEqual(approvalChanges(JSON.stringify(now), now), []);
+  assert.deepEqual(approvalChanges(JSON.stringify({ ...now, identity: 'x' }), now), ['identity']);
 });
 
 test('grantsHash ignores order and grant ids, not resources or effects', (t) => {

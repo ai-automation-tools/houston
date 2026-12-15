@@ -21,9 +21,14 @@ for (const [a, bits] of [
   ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12],
   ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24],
   ['224.0.0.0', 4], ['240.0.0.0', 4],
+  // Transition and cloud ranges (HOU-SEC-024): the 6to4 relay anycast, and Azure's host endpoint.
+  ['192.88.99.0', 24], ['168.63.129.16', 32],
 ]) PRIVATE.addSubnet(a, bits, 'ipv4');
 for (const [a, bits] of [
   ['::', 128], ['::1', 128], ['64:ff9b::', 96], ['100::', 64], ['2001:db8::', 32], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8],
+  // Addresses that carry an IPv4 one inside (HOU-SEC-024): IPv4-compatible ::a.b.c.d, 6to4 and
+  // Teredo, which can wrap a private address; and the old site-local range.
+  ['::', 96], ['2002::', 16], ['2001::', 32], ['fec0::', 10], ['64:ff9b:1::', 48],
 ]) PRIVATE.addSubnet(a, bits, 'ipv6');
 
 /** @param {string} address an IP literal @returns {boolean} true only for a public unicast address */
@@ -79,7 +84,13 @@ function endToEnd(headers) {
  * @property {(req: http.IncomingMessage, res: http.ServerResponse) => void} [fallback]  origin-form requests
  * @property {number} [connectTimeoutMs]
  * @property {number} [maxResponseBytes]  cap on one plain-HTTP response; a CRL is rarely over a few MB
+ * @property {number} [maxTunnels]  open CONNECT tunnels at once (HOU-SEC-024)
+ * @property {number} [idleMs]  a tunnel with no data either way this long is closed
+ * @property {number} [maxSessionBytes]  bytes in and out across all the session's traffic; past it, everything closes
  */
+
+/** The caps' defaults: wide enough for an npm install or a long model stream, finite. */
+export const EGRESS_LIMITS = Object.freeze({ maxTunnels: 64, idleMs: 15 * 60_000, maxSessionBytes: 4 * 1024 ** 3 });
 
 /**
  * @param {ProxyOptions} opts
@@ -88,9 +99,27 @@ function endToEnd(headers) {
 export function createEgressProxy({
   check, onEvent = () => {}, lookup = defaultLookup, isPublic = isPublicAddress, fallback,
   connectTimeoutMs = 10_000, maxResponseBytes = 64 * 1024 * 1024,
+  maxTunnels = EGRESS_LIMITS.maxTunnels, idleMs = EGRESS_LIMITS.idleMs, maxSessionBytes = EGRESS_LIMITS.maxSessionBytes,
 }) {
   /** @param {EgressEvent} e */
   const emit = (e) => { try { onEvent(e); } catch { /* a logging failure must not open or kill a connection */ } };
+  /** Bytes through the proxy, both ways, for this session. */
+  let used = 0;
+  let capped = false;
+  /** Outbound tunnels open now (not the gateway's own). */
+  let outbound = 0;
+  const overCap = () => used >= maxSessionBytes;
+  /**
+   * Count bytes; at the cap, say so once and end every tunnel and response.
+   * @param {Target} target @param {number} n @param {() => void} end @param {'https' | 'http'} [scheme]
+   */
+  const count = (target, n, end, scheme = /** @type {'https' | 'http'} */ ('https')) => {
+    used += n;
+    if (!overCap()) return;
+    if (!capped) { capped = true; emit({ type: 'egress.connect', ...target, scheme, decision: 'deny', reason: `the session's traffic reached its cap of ${maxSessionBytes} bytes; every connection was closed` }); }
+    end();
+    for (const t of tunnels) t.destroy();
+  };
 
   /**
    * The one gate both kinds of traffic pass: the policy, then the address rule. Emits the
@@ -165,6 +194,10 @@ export function createEgressProxy({
       return refuse(400, 'A GET has no body.');
     }
 
+    if (overCap()) {
+      emit({ type: 'egress.connect', ...target, ...kind, decision: 'deny', reason: `the session's traffic is past its cap of ${maxSessionBytes} bytes` });
+      return refuse(429, 'This session has used its share of network traffic.');
+    }
     const ok = await authorize(target, kind);
     if (!('address' in ok)) return refuse(ok.code, ok.text);
     const { address, policy } = ok;
@@ -186,6 +219,7 @@ export function createEgressProxy({
       r.on('data', (chunk) => {
         bytes += chunk.length;
         if (bytes > maxResponseBytes) { r.destroy(); res.destroy(); }
+        count(target, chunk.length, () => { r.destroy(); res.destroy(); }, 'http');
       });
       r.pipe(res);
     });
@@ -218,6 +252,17 @@ export function createEgressProxy({
       emit({ type: 'egress.connect', host: String(req.url ?? '').slice(0, 300), port: 0, ...kind, decision: 'deny', reason: 'malformed target' });
       return refuse(400, 'The target is host:port.');
     }
+    // The caps (HOU-SEC-024): tunnels open at once, and the session's traffic so far.
+    if (outbound >= maxTunnels) {
+      emit({ type: 'egress.connect', ...target, ...kind, decision: 'deny', reason: `${outbound} tunnels are open, the most a session may hold` });
+      return refuse(429, `This session already has ${outbound} connections open.`);
+    }
+    if (overCap()) {
+      emit({ type: 'egress.connect', ...target, ...kind, decision: 'deny', reason: `the session's traffic is past its cap of ${maxSessionBytes} bytes` });
+      return refuse(429, 'This session has used its share of network traffic.');
+    }
+    outbound++;
+    client.once('close', () => { outbound--; });
     const ok = await authorize(target, kind);
     if (!('address' in ok)) return refuse(ok.code, ok.text);
     if (client.destroyed) return;
@@ -240,6 +285,11 @@ export function createEgressProxy({
       emit({ type: 'egress.connect', ...target, ...kind, decision: 'allow', reason: policy?.approval ? policy.reasons[0] : 'allowed', address, policy });
       client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
       if (head?.length) upstream.write(head);
+      // Closed after idleMs with no data either way (data either way is activity on client), and counted toward the session's cap.
+      client.setTimeout(idleMs, () => client.destroy());
+      const end = () => { client.destroy(); upstream.destroy(); };
+      client.on('data', (b) => count(target, b.length, end));
+      upstream.on('data', (b) => count(target, b.length, end));
       upstream.pipe(client);
       client.pipe(upstream);
       client.on('close', () => upstream.destroy());
