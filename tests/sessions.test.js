@@ -17,7 +17,8 @@ test('file: a host-named path is refused before anything is read (an SMB sign-in
   assert.equal(read, 0);
 });
 
-test('file: a folder gets a plain listing under a no-script policy; a file is read as Chromium would', async (t) => {
+// A local file: path starts with a drive letter (isLocalFileUrl), so the temp folder only qualifies on Windows.
+test('file: a folder gets a plain listing under a no-script policy; a file is read as Chromium would', { skip: process.platform !== 'win32' && 'needs a drive-letter path' }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'houston-file-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.writeFileSync(path.join(dir, 'a.txt'), 'x');
