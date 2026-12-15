@@ -46,8 +46,9 @@ runs it. A backend without one has its command grants checked only against the c
 
 An upstream is an MCP server registered with `mcp.add`, which sessions reach through the gateway.
 
-1. **stdio, ideally contained, or Streamable HTTP on loopback that answers with JSON.** An event-stream answer is
-   refused (`connectHttp` in `core/upstream.js`), and a remote https server isn't supported yet.
+1. **stdio, ideally contained, or Streamable HTTP on loopback.** A POST may be answered with JSON or an event
+   stream (`connectHttp` in `core/upstream.js`); the GET stream for messages sent unasked isn't opened, and a
+   remote https server isn't supported yet.
 2. **Tools only.** A request from the server to the client (sampling, roots, elicitation) is refused
    (`core/upstream.js`).
 3. **The tool list stays as pinned.** Any change in names, descriptions, schemas or annotations moves the server to
@@ -72,6 +73,6 @@ One row per manifest in `BACKENDS`. `tests/core/backends.test.js` fails if a man
 - **A weekly conformance run.** The plan is to start each backend headless and contained with "list your MCP
   tools", then check that its `tools/list` reached the gateway and that it exited 0. Until that runs on a schedule,
   `backend.check` and `npm run smoke` are the checks.
-- **Remote MCP servers** (https beyond loopback) and servers that answer with an event stream.
+- **Remote MCP servers** (https beyond loopback), and the GET stream a server uses for messages it sends unasked.
 - **A third backend.** [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md) holds new ones until a week of H2 use. One that meets
   every MUST above needs only a manifest and a row in this table.
