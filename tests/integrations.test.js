@@ -74,6 +74,8 @@ test('standingRows: ones that won\'t run first, Pause or Resume, revoked left ou
   assert.match(by.live.sub, /running now/);
   assert.equal(by.old.sub, 'expired');
   assert.match(by.moved.sub, /approve it again/);
+  assert.equal(standingRows([g({ id: 'm2', grantsChanged: true, changeReason: "local:n's containment, backend, profile or broad-access switch changed since it was approved" })], now)[0].sub,
+    "local:n's containment, backend, profile or broad-access switch changed since it was approved: approve it again (ctl)", 'Integrations says what changed (HOU-SEC-020)');
   assert.match(by.zz.title, /harness run --grant zz/);
   assert.equal(standingId('nightly-docs'), 'nightly-docs');
   for (const bad of ['Night', '', '-x', 'a'.repeat(41), 3]) assert.throws(() => standingId(bad), /not a standing grant id/);

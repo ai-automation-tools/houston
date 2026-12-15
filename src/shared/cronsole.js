@@ -248,7 +248,7 @@ export function grantLine(g, now) {
   const s = g.standing;
   if (!s) return { icon: '⚠', text: `standing grant ${g.id}`, sub: g.error ?? 'unknown', title: `Its command runs harness run --grant ${g.id}, but ${g.error ?? 'the Core has no such grant'}. The run will be refused.`, bad: true };
   const expired = !(Date.parse(s.expiresAt) > now);
-  const why = s.status !== 'active' ? s.status : expired ? 'expired' : s.grantsChanged ? 'grants changed: approve it again' : '';
+  const why = s.status !== 'active' ? s.status : expired ? 'expired' : s.grantsChanged ? `${s.changes?.includes('approval') ? 'approved before the wider check' : s.changes?.length ? `${s.changes.join(' and ')} changed` : 'grants changed'}: approve it again` : '';
   return {
     icon: why ? '⚠' : '🛡',
     text: `${s.identity} · standing grant ${s.id}`,
@@ -257,7 +257,7 @@ export function grantLine(g, now) {
       `Runs contained as ${s.identity}, unattended (every ask is a deny), under standing grant ${s.id}.`,
       `In ${s.workspace}: ${s.command}`,
       `Budget ${s.maxMinutes} min; expires ${new Date(s.expiresAt).toLocaleString()}; ${s.status}.`,
-      s.grantsChanged ? `${s.identity}'s grants changed since it was approved, so runs are refused until the operator approves it again (standing.update).` : '',
+      s.grantsChanged ? `${s.changeReason ?? `${s.identity}'s grants changed since it was approved`}, so runs are refused until the operator approves it again (standing.update).` : '',
       s.lastRunAt ? `Last run ${new Date(s.lastRunAt).toLocaleString()}.` : 'Not run yet.',
     ].filter(Boolean).join('\n'),
     bad: Boolean(why),
