@@ -28,17 +28,17 @@
   },
   "dependencies": {
     "@ghostery/adblocker-electron": "^2.20.3",
-    "@microsoft/mxc-sdk": "^1.1.0",
+    "@microsoft/mxc-sdk": "^1.2.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-search": "^0.16.0",
     "@xterm/xterm": "^6.0.0",
     "electron-chrome-extensions": "^4.10.0",
     "electron-chrome-web-store": "^0.13.0",
-    "koffi": "^3.3.8",
+    "koffi": "^3.5.0",
     "node-pty": "^1.1.0"
   },
   "devDependencies": {
-    "electron": "^45.6.1"
+    "electron": "^45.7.0"
   },
   "overrides": {
     "adm-zip": "^0.6.1"
