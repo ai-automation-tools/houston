@@ -8,7 +8,9 @@
 // so every check and quarantine rule applies and every change is audited as it is anywhere else.
 // What comes back needs the operator again before it acts: identities are drafts, servers are
 // discovered (install and pin them again), standing grants are paused, and secrets and skills are
-// listed for the operator to set and reinstall. Anything a check refuses is skipped with its reason.
+// listed for the operator to set and reinstall. A host or http server never comes back: it's listed
+// as skipped, with what it runs, for the operator to add by hand (HOU-SEC-023). Anything a check
+// refuses is skipped with its reason.
 
 import { OPERATOR } from './identities.js';
 import { VAULT_REF, redactText } from './redact.js';
@@ -96,6 +98,10 @@ export function exportProfile(parts, id, now = new Date()) {
 
 /** @param {unknown} v @returns {any[]} */
 const list = (v) => (v === undefined ? [] : Array.isArray(v) ? v : (() => { throw new ProfileError('bad_request', 'identities, servers, standing, memory, skills and secrets are lists'); })());
+/** A server transport that runs outside a container: host, or http. Anything but container, so a missing or odd one is refused too. @param {unknown} t */
+const unconfined = (t) => t !== undefined && t !== 'container';
+/** What a skipped server would have run or reached, short enough to read in a list. @param {unknown} v */
+const clip = (v) => { const t = String(v ?? '').replace(/\s+/g, ' '); return t.length > 120 ? `${t.slice(0, 119)}…` : t; };
 /** @param {unknown} v */
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -168,6 +174,13 @@ export function restoreProfile(parts, doc) {
   /** @type {string[]} */
   const registered = [];
   for (const s of servers) {
+    // A profile document from elsewhere is untrusted input (HOU-SEC-023): a host server would run its
+    // command on this PC with the operator's permissions, and an http one would get its env sent to an
+    // address. Neither comes back from a document: the operator adds one by hand, after reading what it runs.
+    if (unconfined(s?.transport)) {
+      skipped.push({ what: `server ${String(s?.name)}`, reason: `a ${s.transport} server runs outside a container, so restore doesn't add it: add it by hand on the Integrations tab if you trust what it ${s.transport === 'http' ? 'connects to' : 'runs'} (${clip(s.transport === 'http' ? s.url : s.command)})` });
+      continue;
+    }
     const r = attempt(`server ${String(s?.name)}`, () => {
       if (!gateway) throw new Error('this Core has no gateway');
       return gateway.add({ name: s.name, transport: s.transport, command: s.command, url: s.url, env: s.env, pathDirs: s.pathDirs, profile: pid });
