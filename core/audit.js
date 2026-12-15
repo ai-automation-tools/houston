@@ -124,9 +124,9 @@ function segments(dir) {
  * @param {string} dir
  * @param {number} [at] a seq whose hash to report as `atHash` (the anchor's)
  * @param {{ live?: boolean }} [o] live: the Core is running and may be writing the newest segment
- * @returns {{ breaks: Break[], recorded: Set<string>, head: Link | null, tail: { n: number, intact: boolean } | null, events: number, pruned: number, atHash: string | null }}
+ * @returns {{ breaks: Break[], recorded: Set<string>, head: Link | null, tail: { n: number, intact: boolean } | null, events: number, pruned: number, atHash: string | null, atEvent: any }}
  *   `recorded` holds the breaks an `audit.break` event already names; `head` is the newest good event; `tail` the newest
- *   segment; `pruned` the highest segment number retention deleted (0 for none).
+ *   segment; `pruned` the highest segment number retention deleted (0 for none); `atEvent` the event at `at`.
  */
 export function verifyDir(dir, at = -1, { live = false } = {}) {
   const have = segments(dir);
@@ -139,6 +139,8 @@ export function verifyDir(dir, at = -1, { live = false } = {}) {
   let pruned = 0;
   /** @type {string | null} */
   let atHash = null;
+  /** @type {any} */
+  let atEvent = null;
   /** @type {Link | null} */
   let prev = null;
   for (const n of have) {
@@ -150,7 +152,7 @@ export function verifyDir(dir, at = -1, { live = false } = {}) {
       const e = step.value;
       if (e.type === 'audit.break' && e.break) recorded.add(breakKey(e.break));
       if (Number.isInteger(e.pruned_through)) pruned = Math.max(pruned, e.pruned_through);
-      if (e.audit.seq === at) atHash = e.audit.hash;
+      if (e.audit.seq === at) { atHash = e.audit.hash; atEvent = e; }
     }
     const { last, bad } = step.value;
     if (bad) found.push({ n, segment, ...bad });
@@ -161,7 +163,7 @@ export function verifyDir(dir, at = -1, { live = false } = {}) {
   // A missing segment is a break unless retention says it deleted it.
   for (let n = pruned + 1; n < (have.at(-1) ?? 0); n++) if (!have.includes(n)) found.push({ n, segment: segmentName(n), line: 0, reason: 'the segment file is missing' });
   const breaks = found.sort((a, b) => a.n - b.n || a.line - b.line).map(({ n: _, ...b }) => b);
-  return { breaks, recorded, head, tail, events, pruned, atHash };
+  return { breaks, recorded, head, tail, events, pruned, atHash, atEvent };
 }
 
 /**
@@ -308,6 +310,8 @@ export function openAudit(dir, { now = () => new Date().toISOString(), segmentBy
     dir,
     /** Every break found at open, old and new. */
     breaks: found.breaks,
+    /** The event the database's anchor names, when the log still holds it as anchored (HOU-SEC-022): a clean stop's `core.stop`. */
+    anchored: anchor && found.atHash === anchor.hash ? found.atEvent : null,
     /** The breaks first seen at this open. Each now has an `audit.break` event. */
     newBreaks: fresh,
     /**
