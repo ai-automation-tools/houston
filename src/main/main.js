@@ -57,6 +57,7 @@ import { secureDirOnce } from '../../core/acl.js';
 import { renamedWarnings } from './env.js';
 import { watchApprovals } from './approvals.js';
 import { createStopAll } from './stopall.js';
+import { createWindowControls } from './windowctl.js';
 import { CONTROL_SESSION, describeAsk } from '../shared/approvals.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -133,78 +134,18 @@ let mcp = null;
 const cron = cronsole();
 /** @type {(() => void) | null} */
 let stopEvents = null;
-/** @type {Tray | null} */
-let tray = null;
 /** Writes the diagnostics bundle and returns its path; set once the window is up. @type {(() => Promise<string>) | null} */
 let saveDiagnostics = null;
-// Set on a real quit (File → Quit, the tray's Quit, a smoke run's app.quit()), so the
-// window's close goes through instead of hiding to the tray.
-let quitting = false;
 
-function showWindow() {
-  if (!win) return;
-  if (win.isMinimized()) win.restore();
-  win.show();
-  win.focus();
-}
-
-/**
- * A bar is waiting and the window isn't in front: flash the taskbar button and show a Windows
- * notification, so a card doesn't deny unseen (HOU-UX-002). It has no buttons: the answer
- * stays in the window, and clicking it only brings the window forward.
- * @param {string} body
- */
-function nudge(body) {
-  if (!win || win.isDestroyed() || (win.isVisible() && win.isFocused())) return;
-  win.flashFrame(true);
-  win.once('focus', () => win?.flashFrame(false));
-  // ponytail: Windows shows the toast only for an app with a Start-menu AppUserModelID, which an
-  // unpackaged run lacks; the flash always works. The installer (HOU-RELEASE-004) sets one.
-  if (!Notification.isSupported()) return;
-  const n = new Notification({ title: 'Houston is waiting for your answer', body: body.length > 200 ? `${body.slice(0, 199)}…` : body });
-  n.on('click', showWindow);
-  n.show();
-}
-
-/**
- * Closing the window hides it to the tray (layout.json's closeToTray, on by default), or quits.
- * @param {boolean} on
- */
-function setCloseToTray(on) {
-  store.saveLayout({ closeToTray: on });
-  const item = Menu.getApplicationMenu()?.getMenuItemById('close-to-tray');
-  if (item) item.checked = on;
-  tray?.setContextMenu(trayMenu());
-}
-
-/**
- * Shows or hides the window's menu bar (layout.json's menuBar). Hidden or not, the menu stays
- * set, so its shortcuts keep working; only Alt's showing it changes.
- * @param {import('../shared/prefs.js').LayoutPrefs['menuBar']} mode
- */
-function applyMenuBar(mode) {
-  if (!win) return;
-  win.setAutoHideMenuBar(mode === 'alt');
-  win.setMenuBarVisibility(mode === 'always');
-}
-
-function trayMenu() {
-  return Menu.buildFromTemplate([
-    { label: 'Show Houston', click: showWindow },
-    { label: 'Stop all agent sessions', click: () => stopAllSessions() },
-    { label: 'Close to tray', type: 'checkbox', checked: store.layout().closeToTray, click: (mi) => setCloseToTray(mi.checked) },
-    { type: 'separator' },
-    { label: 'Quit Houston', click: () => app.quit() },
-  ]);
-}
-
-// ponytail: the tray borrows the Electron binary's own icon; ship an .ico when the app gets one.
-async function createTray() {
-  tray = new Tray(await app.getFileIcon(process.execPath, { size: 'small' }));
-  tray.setToolTip('Houston');
-  tray.setContextMenu(trayMenu());
-  tray.on('click', showWindow);
-}
+// Show, nudge, close to tray, the menu bar and the tray (windowctl.js).
+const { showWindow, nudge, setCloseToTray, applyMenuBar, createTray, hidesOnClose, beginQuit, destroyTray } = createWindowControls({
+  win: () => win, store, stopAll: () => stopAllSessions(), quit: () => app.quit(),
+  buildMenu: (t) => Menu.buildFromTemplate(t),
+  appMenuItem: (id) => Menu.getApplicationMenu()?.getMenuItemById(id),
+  notification: (o) => (Notification.isSupported() ? new Notification(o) : null),
+  // ponytail: the tray borrows the Electron binary's own icon; ship an .ico when the app gets one.
+  tray: async () => new Tray(await app.getFileIcon(process.execPath, { size: 'small' })),
+});
 
 // Stop All (stopall.js): the hotkey, the tray and the toolbar button. With the window hidden, a notification says what it did.
 const stopAllSessions = createStopAll({
@@ -493,7 +434,7 @@ async function createWindow() {
   win.on('close', (e) => {
     workspaces.saveNow();
     // Hidden, not closed: terminals, dev servers and the MCP server keep running.
-    if (!quitting && tray && store.layout().closeToTray) {
+    if (hidesOnClose()) {
       e.preventDefault();
       win?.hide();
     }
@@ -557,7 +498,7 @@ async function createWindow() {
 }
 
 app.on('second-instance', (_e, argv) => { if (argv.includes('--quit')) app.quit(); else showWindow(); });
-app.on('before-quit', () => { quitting = true; });
+app.on('before-quit', beginQuit);
 app.on('will-quit', (e) => {
   // Every terminal was killed as the window closed (win 'closed'). Exiting while node-pty
   // still has their ConPTY output threads running throws in conpty.node during teardown
@@ -598,7 +539,7 @@ app.on('window-all-closed', () => app.quit());
 // the process reaches 'quit' and then never exits. Every window is closed and every
 // terminal killed by this point (win 'closed'), and will-quit waited for their threads, so exit explicitly.
 app.on('quit', () => {
-  tray?.destroy();
+  destroyTray();
   mcp?.close();
   cron.close();
   stopEvents?.();
