@@ -28,7 +28,7 @@ for (const [a, bits] of [
   ['::', 128], ['::1', 128], ['64:ff9b::', 96], ['100::', 64], ['2001:db8::', 32], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8],
   // Addresses that carry an IPv4 one inside (HOU-SEC-024): IPv4-compatible ::a.b.c.d, 6to4 and
   // Teredo, which can wrap a private address; and the old site-local range.
-  ['::', 96], ['2002::', 16], ['2001::', 32], ['fec0::', 10],
+  ['::', 96], ['2002::', 16], ['2001::', 32], ['fec0::', 10], ['64:ff9b:1::', 48],
 ]) PRIVATE.addSubnet(a, bits, 'ipv6');
 
 /** @param {string} address an IP literal @returns {boolean} true only for a public unicast address */
@@ -111,12 +111,12 @@ export function createEgressProxy({
   const overCap = () => used >= maxSessionBytes;
   /**
    * Count bytes; at the cap, say so once and end every tunnel and response.
-   * @param {Target} target @param {number} n @param {() => void} end
+   * @param {Target} target @param {number} n @param {() => void} end @param {'https' | 'http'} [scheme]
    */
-  const count = (target, n, end) => {
+  const count = (target, n, end, scheme = /** @type {'https' | 'http'} */ ('https')) => {
     used += n;
     if (!overCap()) return;
-    if (!capped) { capped = true; emit({ type: 'egress.connect', ...target, scheme: 'https', decision: 'deny', reason: `the session's traffic reached its cap of ${maxSessionBytes} bytes; every connection was closed` }); }
+    if (!capped) { capped = true; emit({ type: 'egress.connect', ...target, scheme, decision: 'deny', reason: `the session's traffic reached its cap of ${maxSessionBytes} bytes; every connection was closed` }); }
     end();
     for (const t of tunnels) t.destroy();
   };
@@ -219,7 +219,7 @@ export function createEgressProxy({
       r.on('data', (chunk) => {
         bytes += chunk.length;
         if (bytes > maxResponseBytes) { r.destroy(); res.destroy(); }
-        count(target, chunk.length, () => { r.destroy(); res.destroy(); });
+        count(target, chunk.length, () => { r.destroy(); res.destroy(); }, 'http');
       });
       r.pipe(res);
     });

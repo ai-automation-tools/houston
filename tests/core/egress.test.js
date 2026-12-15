@@ -62,7 +62,7 @@ test('isPublicAddress: only public unicast addresses pass', () => {
 });
 
 test('isPublicAddress: transition ranges that wrap an IPv4 address, site-local and Azure\'s host endpoint are refused (HOU-SEC-024)', () => {
-  for (const a of ['::192.168.1.1', '::8.8.8.8', '2002:c0a8:0101::1', '2002:0808:0808::1', '2001:0:4136:e378:8000:63bf:3fff:fdd2', 'fec0::1', '192.88.99.1', '168.63.129.16']) {
+  for (const a of ['::192.168.1.1', '::8.8.8.8', '2002:c0a8:0101::1', '2002:0808:0808::1', '2001:0:4136:e378:8000:63bf:3fff:fdd2', 'fec0::1', '192.88.99.1', '168.63.129.16', '64:ff9b:1::a00:1']) {
     assert.ok(!isPublicAddress(a), a);
   }
   for (const a of ['168.63.129.17', '2001:4860:4860::8888', '2003::1']) assert.ok(isPublicAddress(a), a);

@@ -267,9 +267,9 @@ test('grantLine: who a task runs as, and what will stop the next run', () => {
   assert.equal(grantLine({ id: 'nightly', standing: { ...s, status: 'paused' } }, now).sub, 'paused');
   assert.equal(grantLine({ id: 'nightly', standing: { ...s, expiresAt: '2026-11-01T00:00:00Z' } }, now).sub, 'expired');
   assert.match(grantLine({ id: 'nightly', standing: { ...s, grantsChanged: true } }, now).sub, /approve it again/);
-  const moved = grantLine({ id: 'nightly', standing: { ...s, grantsChanged: true, changes: ['servers'], changeReason: "local:nightly's servers' pinned tools changed since it was approved" } }, now);
+  const moved = grantLine({ id: 'nightly', standing: { ...s, grantsChanged: true, changes: ['servers'], changeReason: "local:nightly's servers (their tools or how they run) changed since it was approved" } }, now);
   assert.equal(moved.sub, 'servers changed: approve it again');
-  assert.match(moved.title, /servers' pinned tools changed since it was approved, so runs are refused/);
+  assert.match(moved.title, /how they run\) changed since it was approved, so runs are refused/);
   assert.equal(grantLine({ id: 'nightly', standing: { ...s, grantsChanged: true, changes: ['approval'] } }, now).sub, 'approved before the wider check: approve it again');
   const missing = grantLine({ id: 'gone', error: 'the Core has no standing grant by that name' }, now);
   assert.deepEqual([missing.icon, missing.bad, missing.sub], ['⚠', true, 'the Core has no standing grant by that name']);

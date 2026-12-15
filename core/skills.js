@@ -70,24 +70,30 @@ const HEAD_CHARS = 4000;
 /**
  * What a reader should look at before installing (HOU-SEC-021): files that run, and characters a
  * reader can't see in any file's text. Empty when nothing stands out.
- * @param {string} dir @param {{ rel: string }[]} files @returns {string[]}
+ * @param {{ rel: string, data: Buffer }[]} files @returns {string[]}
  */
-function skillWarnings(dir, files) {
+function skillWarnings(files) {
   const out = [];
-  const some = (/** @type {string[]} */ l) => (l.length > 10 ? `${l.slice(0, 10).join(', ')} and ${l.length - 10} more` : l.join(', '));
+  const some = (/** @type {string[]} */ l) => { const t = l.length > 10 ? `${l.slice(0, 10).join(', ')} and ${l.length - 10} more` : l.join(', '); return t.length > 300 ? `${t.slice(0, 299)}…` : t; };
   const runnable = files.filter((f) => RUNNABLE.test(f.rel)).map((f) => f.rel);
   if (runnable.length) out.push(`files an agent could run: ${some(runnable)}`);
-  const hidden = files.filter((f) => HIDDEN.test(fs.readFileSync(path.join(dir, f.rel), 'utf8').replace(/\r?\n|\t/g, ''))).map((f) => f.rel);
+  const hidden = files.filter((f) => HIDDEN.test(f.data.toString('utf8').replace(/\r?\n|\t/g, ''))).map((f) => f.rel);
   if (hidden.length) out.push(`characters you can't see (zero-width, bidi, tag or control): ${some(hidden)}`);
   return out;
 }
 
-/** The folder's content hash: each file's path and SHA-256, in order. @param {string} dir */
-export function skillHash(dir) {
+/** Every file's bytes, read once, so what's shown, warned about and hashed is the same (HOU-SEC-021). @param {string} dir */
+const readAll = (dir) => walk(dir).map((f) => ({ ...f, data: fs.readFileSync(path.join(dir, f.rel)) }));
+
+/** @param {{ rel: string, data: Buffer }[]} files */
+const hashOf = (files) => {
   const h = crypto.createHash('sha256');
-  for (const f of walk(dir)) h.update(`${f.rel}\0${crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, f.rel))).digest('hex')}\n`);
+  for (const f of files) h.update(`${f.rel}\0${crypto.createHash('sha256').update(f.data).digest('hex')}\n`);
   return h.digest('hex');
-}
+};
+
+/** The folder's content hash: each file's path and SHA-256, in order. @param {string} dir */
+export const skillHash = (dir) => hashOf(readAll(dir));
 
 /**
  * @param {{ db: import('node:sqlite').DatabaseSync, audit: ReturnType<typeof import('./audit.js').openAudit>, root: string, now?: () => Date }} o
@@ -136,12 +142,12 @@ export function createSkills({ db, audit, root, now = () => new Date() }) {
      */
     preview(spec) {
       const { real, name, profile, source } = resolve(spec);
-      const files = walk(real);
-      const text = fs.readFileSync(path.join(real, 'SKILL.md'), 'utf8');
+      const read = readAll(real);
+      const text = (read.find((f) => f.rel === 'SKILL.md')?.data ?? Buffer.alloc(0)).toString('utf8');
       const head = text.split(/\r?\n/).slice(0, HEAD_LINES).join('\n').slice(0, HEAD_CHARS);
       return {
         name, profile, source, provenance: source ? 'unverified: the source is a label you gave, not checked against any catalogue' : 'none given',
-        files, bytes: files.reduce((n, f) => n + f.size, 0), hash: skillHash(real), head, headCut: head.length < text.length, warnings: skillWarnings(real, files),
+        files: read.map(({ rel, size }) => ({ rel, size })), bytes: read.reduce((n, f) => n + f.size, 0), hash: hashOf(read), head, headCut: head.length < text.length, warnings: skillWarnings(read),
       };
     },
 

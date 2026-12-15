@@ -79,7 +79,7 @@ export function saveAnchor(db, head, now = new Date()) {
 }
 
 /** The tables that say what an agent may do and run (HOU-SEC-022). grants is what policy_version hashes. */
-export const STATE_TABLES = ['grants', 'identities', 'mcp_servers', 'standing_grants'];
+export const STATE_TABLES = ['grants', 'identities', 'mcp_servers', 'standing_grants', 'memories', 'skills', 'profiles'];
 
 /**
  * A hash of each STATE_TABLES table's rows, which `core.stop` records so the next start can tell
@@ -125,6 +125,13 @@ export function start(dir = dataDir()) {
     // Before the Core writes anything: what changed since the last clean stop, by something other
     // than the Core (a same-user process editing core.db, HOU-SEC-022). A migration changes rows itself.
     const changed = schema.from < schema.to ? [] : changedOffline(audit.anchored, stateHashes(db));
+    // After a crash (or a killed Core) the anchor is an hourly or session-end one: nothing to compare,
+    // which is said rather than passed over, since a stopped Core's database is what an edit needs.
+    if (schema.from === schema.to && audit.anchored && audit.anchored.type !== 'core.stop') {
+      audit.system('db.state_unverified', {
+        decision: { result: 'allow', policy_version: 'none', reasons: [`the Core didn't stop cleanly last time (its last anchored event is ${audit.anchored.type} at ${audit.anchored.time}), so a change to its database since can't be told apart`] },
+      });
+    }
     if (changed.length) {
       audit.system('db.changed_offline', {
         decision: { result: 'deny', policy_version: 'none', reasons: [`${changed.join(', ')} changed while the Core was stopped, after its clean stop at ${audit.anchored.time}: not through the Core, so nothing audited the change`] },

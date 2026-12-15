@@ -37,7 +37,7 @@ export class StandingError extends Error {
  */
 export function changeText(identity, changes) {
   if (changes.includes('approval')) return `it was approved before Houston checked ${identity}'s containment, backend, profile and servers, so nothing says they're unchanged`;
-  const words = { grants: 'grants', identity: 'containment, backend, profile or broad-access switch', servers: "servers' pinned tools" };
+  const words = { grants: 'grants', identity: 'containment, backend, profile or broad-access switch', servers: "servers (their tools or how they run)" };
   return `${identity}'s ${changes.map((c) => /** @type {any} */ (words)[c] ?? c).join(' and ')} changed since it was approved`;
 }
 
@@ -62,7 +62,7 @@ export const APPROVAL_PARTS = /** @type {const} */ (['grants', 'identity', 'serv
 /**
  * Everything that decides what an unattended run may do (HOU-SEC-020), one hash per part: the
  * identity's grants (grantsHash); its containment, backend, profile and standing switch; and the
- * pinned tool list of each MCP server one of its `tool:` allows covers. Stored as canonical JSON
+ * pinned tool list, transport, command, env and program folders of each MCP server one of its `tool:` allows covers. Stored as canonical JSON
  * in standing_grants.grants_hash (the column predates the other two parts).
  * @param {import('node:sqlite').DatabaseSync} db @param {string} identity @returns {Record<typeof APPROVAL_PARTS[number], string>}
  */
@@ -71,8 +71,9 @@ export function approvalState(db, identity) {
   const who = /** @type {any} */ (db.prepare('SELECT containment, backend, profile_id, standing_allowed FROM identities WHERE id = ?').get(identity)) ?? null;
   const allows = /** @type {any[]} */ (db.prepare("SELECT resource FROM grants WHERE identity_id = ? AND effect = 'allow' AND resource GLOB 'tool:*'").all(identity))
     .map((g) => { try { return compile('tool', g.resource.slice(5).split('/')[0]).re; } catch { return null; } }).filter((re) => re !== null);
-  const servers = /** @type {any[]} */ (db.prepare('SELECT name, state, pinned_hash FROM mcp_servers ORDER BY name').all())
-    .filter((sv) => allows.some((re) => re.test(sv.name))).map((sv) => ({ name: sv.name, state: sv.state, pinned: sv.pinned_hash }));
+  // How each runs too: a server removed and added again as host with another command can advertise the same tools.
+  const servers = /** @type {any[]} */ (db.prepare('SELECT name, state, pinned_hash, transport, command, env, path_dirs FROM mcp_servers ORDER BY name').all())
+    .filter((sv) => allows.some((re) => re.test(sv.name))).map((sv) => ({ name: sv.name, state: sv.state, pinned: sv.pinned_hash, transport: sv.transport, command: sv.command, env: sv.env, pathDirs: sv.path_dirs }));
   return { grants: grantsHash(db, identity).slice(0, 16), identity: h(who && { ...who }), servers: h(servers) };
 }
 

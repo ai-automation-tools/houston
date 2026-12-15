@@ -547,12 +547,19 @@ test('skill.install needs the hash skill.preview gave, and its card in the windo
   assert.deepEqual(p.warnings, ['files an agent could run: bin/go.cmd']);
   assert.equal((await s.call('skill.install', { from }).catch((e) => e)).code, 'bad_request', 'no hash: preview first');
   assert.equal((await s.call('skill.install', { from, hash: 'f'.repeat(64) }).catch((e) => e)).code, 'conflict');
+  // From ctl: no hash is refused before any card, and a hash that isn't the folder's now never reaches a card,
+  // so a card can't show one folder while the call carries another's hash (the security review's case).
+  assert.equal((await callControl(s.dir, 'skill.install', { from }, { timeoutMs: 5000 }).catch((e) => e)).code, 'bad_request');
+  const swapped = await callControl(s.dir, 'skill.install', { from, hash: 'e'.repeat(64) }, { timeoutMs: 5000 }).catch((e) => e);
+  assert.equal(swapped.code, 'conflict');
+  assert.match(swapped.message, /isn't what was previewed/);
+  assert.deepEqual(await s.call('approval.list', {}), []);
   // From ctl (no window key) the card shows the skill's files, warnings and the start of SKILL.md.
   const asked = callControl(s.dir, 'skill.install', { from, hash: p.hash }, { timeoutMs: 5000 });
   let card;
   for (let i = 0; i < 100 && !(card = (await s.call('approval.list', {}))[0]); i++) await new Promise((r) => setTimeout(r, 20));
   const shown = JSON.parse(card.resource.args_preview);
-  assert.deepEqual([shown.skill.files, shown.skill.warnings, shown.skill.start], [2, ['files an agent could run: bin/go.cmd'], '# Helper\nRun bin/go.cmd first.']);
+  assert.deepEqual([shown.skill.hash, shown.skill.files, shown.skill.warnings, shown.skill.start], [p.hash.slice(0, 12), 2, ['files an agent could run: bin/go.cmd'], '# Helper\nRun bin/go.cmd first.']);
   assert.match(shown.skill.provenance, /none given/);
   await s.call('approval.decide', { id: card.id, answer: 'once' });
   assert.equal((await asked).name, 'helper');

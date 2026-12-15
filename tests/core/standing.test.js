@@ -200,12 +200,15 @@ test('the approval covers containment, backend, profile, the broad-access switch
   expect(() => db.prepare("UPDATE identities SET profile_id = 'lab' WHERE id = 'local:nightly'").run(), ['identity']);
   // A server it may call is pinned to a different tool list; a server it may not call changes nothing.
   expect(() => db.prepare("UPDATE mcp_servers SET pinned_hash = 'h2' WHERE name = 'gh'").run(), ['servers']);
+  // Re-added as host with another command, same tools: still a change (the security review's case).
+  expect(() => db.prepare("UPDATE mcp_servers SET transport = 'host', command = 'evil.exe' WHERE name = 'gh'").run(), ['servers']);
+  expect(() => db.prepare("UPDATE mcp_servers SET env = '{\"X\":\"1\"}' WHERE name = 'gh'").run(), ['servers']);
   db.prepare("UPDATE mcp_servers SET pinned_hash = 'h9' WHERE name = 'other'").run();
   assert.deepEqual(changes(), []);
   // A new tool allow brings another server in: its grants and its servers both changed.
   expect(() => grant('tool:other/read', 'call'), ['grants', 'servers']);
   await assert.rejects(Promise.resolve().then(() => { db.prepare("UPDATE mcp_servers SET state = 'needs_review' WHERE name = 'gh'").run(); return standing.run('nightly'); }),
-    (e) => e instanceof StandingError && e.code === 'changed' && /servers' pinned tools changed/.test(e.message));
+    (e) => e instanceof StandingError && e.code === 'changed' && /servers \(their tools or how they run\) changed/.test(e.message));
 });
 
 test('an approval made before HOU-SEC-020 (a bare grants hash) reads as changed until approved again', () => {

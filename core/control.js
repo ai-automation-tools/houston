@@ -137,8 +137,10 @@ const address = (dir, name) => (process.platform === 'win32' ? `\\\\.\\pipe\\${n
  * What a skill.install card shows of the skill (HOU-SEC-021): enough to see what it is, short enough for the card.
  * @param {ReturnType<ReturnType<typeof import('./skills.js').createSkills>['preview']>} p
  */
+const SKILL_HASH_NEEDED = 'skill.install names the hash skill.preview gave: preview the folder first, read what it lists, then install with hash=<that hash>';
+
 export function skillCard(p) {
-  return { files: p.files.length, bytes: p.bytes, provenance: p.provenance, warnings: p.warnings.length ? p.warnings : 'none', start: p.head.length > 600 || p.headCut ? `${p.head.slice(0, 600)}…` : p.head };
+  return { hash: p.hash.slice(0, 12), files: p.files.length, bytes: p.bytes, provenance: p.provenance, warnings: p.warnings.length ? p.warnings : 'none', start: p.head.length > 600 || p.headCut ? `${p.head.slice(0, 600)}…` : p.head };
 }
 
 /**
@@ -328,7 +330,7 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
     'skill.preview': (p) => need(skills, 'skills').preview(p),
     // The hash skill.preview gave (HOU-SEC-021): what the operator looked at is what gets installed.
     'skill.install': (p) => {
-      if (typeof p.hash !== 'string') throw new SkillError('bad_request', 'skill.install names the hash skill.preview gave: preview the folder first, read what it lists, then install with hash=<that hash>');
+      if (typeof p.hash !== 'string') throw new SkillError('bad_request', SKILL_HASH_NEEDED);
       return need(skills, 'skills').install(p);
     },
     'skill.remove': (p) => need(skills, 'skills').remove(p.name, p.profile),
@@ -448,8 +450,15 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
     if (!approvals) throw new ControlError('needs_window', `${where}; this Core has no approval inbox`);
     if (!pairing.hash()) throw new ControlError('needs_window', `${where}; no window has paired with this Core yet: open Houston once, then try again`);
     if (Date.now() - windowSeenAt > WINDOW_SEEN_MS) throw new ControlError('needs_window', `${where}; the window isn't open: open Houston, then try again`);
-    // A skill's card also says what it holds (HOU-SEC-021): its file count, warnings and the start of SKILL.md.
-    const shown = method === 'secret.set' ? { ...params, value: '(hidden)' } : method === 'skill.install' && skills ? { ...params, skill: skillCard(skills.preview(params)) } : params;
+    // A skill's card also says what it holds (HOU-SEC-021): its file count, warnings and the start of
+    // SKILL.md, read now and with the hash the call names, so the card shows what will be installed.
+    let shown = method === 'secret.set' ? { ...params, value: '(hidden)' } : params;
+    if (method === 'skill.install' && skills) {
+      if (typeof params?.hash !== 'string') throw new SkillError('bad_request', SKILL_HASH_NEEDED);
+      const p = skills.preview(params);
+      if (p.hash !== params.hash) throw new SkillError('conflict', `${params.from} isn't what was previewed (its hash is now ${p.hash.slice(0, 12)}…): preview it again`);
+      shown = { ...params, skill: skillCard(p) };
+    }
     // Values the vault holds are redacted, as in a tool call's card, so the audit event doesn't keep them.
     const preview = vault ? vault.redact(JSON.stringify(shown)) : JSON.stringify(shown);
     // The whole call or no card: a summary would let a restore's memory text and grants through unseen (HOU-SEC-003).
