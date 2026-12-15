@@ -3,12 +3,10 @@
 // stacked over the shell's content area.
 
 import { app, BaseWindow, Menu, Notification, Tray, WebContentsView, dialog, ipcMain, nativeTheme, net, protocol, safeStorage, session, shell } from 'electron';
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
 import { appendLog, logCrashes, logError } from './applog.js';
 import { mark } from './startup.js';
 import { hub, importHub, stopBuiltIn, subscribeHubEvents } from './hub.js';
@@ -57,14 +55,12 @@ import { settingsBody } from '../shared/scopes.js';
 import { layoutPatch } from '../shared/prefs.js';
 import { projectsBody, projectsData } from '../shared/projects.js';
 import { secureDirOnce } from '../../core/acl.js';
-import { childEnv, renamedWarnings } from './env.js';
+import { renamedWarnings } from './env.js';
 import { watchApprovals } from './approvals.js';
-import { STOP_ALL_DEADLINE_MS, isCoreCommandLine, stopAllText } from '../shared/stopall.js';
-import { dataDir as coreDataDir } from '../../core/client.js';
+import { createStopAll } from './stopall.js';
 import { CONTROL_SESSION, describeAsk } from '../shared/approvals.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const execFileAsync = promisify(execFile);
 const ROOT = path.resolve(HERE, '..', '..');
 
 // acc://shell/... serves the shell UI. Mapped prefixes only, and every resolved path is
@@ -211,56 +207,12 @@ async function createTray() {
   tray.on('click', showWindow);
 }
 
-/**
- * Stop All (SEC-10): end every session the Core runs. The hotkey, the tray and the toolbar button
- * all land here, in the main process; the tray needs no page, so it works with the window hung.
- * A Core that doesn't answer in STOP_ALL_DEADLINE_MS is ended with its whole process tree, which
- * ends every container it runs (HOU-SEC-005). The window shows the result; with the window
- * hidden, a Windows notification does (HOU-UX-011).
- * @returns {Promise<import('../shared/stopall.js').StopAllResult>}
- */
-async function stopAllSessions() {
-  /** @type {import('../shared/stopall.js').StopAllResult} */
-  let r;
-  try {
-    r = await core.call('stop.all', {}, STOP_ALL_DEADLINE_MS);
-  } catch (e) {
-    const err = /** @type {Error & { code?: string }} */ (e);
-    r = err.code === 'ENOENT' ? { error: 'The Houston Core is not running, so no agent session is either.' }
-      : err.code === 'ETIMEDOUT' ? await endCore()
-        : { error: err.message };
-  }
-  send('agents:stopped', r);
-  send('agents:changed');
-  if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized()) {
-    if (Notification.isSupported()) new Notification({ title: 'Houston', body: stopAllText(r) }).show();
-  }
-  return r;
-}
-
-/**
- * Stop All's out-of-band path: end the Core process control.json names, and every process under
- * it (its containers' brokers and what runs in them), with taskkill. Only when that pid's command
- * line is the Core's (isCoreCommandLine), so a reused pid is never touched; another app's
- * containers aren't under it.
- * @returns {Promise<import('../shared/stopall.js').StopAllResult>}
- */
-async function endCore() {
-  const sys = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32');
-  const opts = { env: childEnv(process.env), windowsHide: true, timeout: 10_000 };
-  try {
-    const { pid } = JSON.parse(fs.readFileSync(path.join(coreDataDir(), 'control.json'), 'utf8'));
-    if (!Number.isInteger(pid) || pid <= 0) throw new Error('control.json names no pid');
-    const { stdout } = await execFileAsync(path.join(sys, 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-      ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`], opts);
-    if (!isCoreCommandLine(stdout.trim())) throw new Error(`process ${pid} isn't the Core, so nothing was ended`);
-    await execFileAsync(path.join(sys, 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'], opts);
-    appendLog('app.log', `${new Date().toISOString()} stop-all no answer in ${STOP_ALL_DEADLINE_MS} ms, ended the Core (pid ${pid}) and its process tree\n`);
-    return { forced: true };
-  } catch (e) {
-    return { error: `the Core didn't answer in 5 s, and ending it failed: ${/** @type {Error} */ (e).message}` };
-  }
-}
+// Stop All (stopall.js): the hotkey, the tray and the toolbar button. With the window hidden, a notification says what it did.
+const stopAllSessions = createStopAll({
+  core, send, log: (line) => appendLog('app.log', line),
+  hidden: () => !win || win.isDestroyed() || !win.isVisible() || win.isMinimized(),
+  notify: (body) => { if (Notification.isSupported()) new Notification({ title: 'Houston', body }).show(); },
+});
 
 /** @param {string} channel @param {...unknown} args */
 function send(channel, ...args) {
