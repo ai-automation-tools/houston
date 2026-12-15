@@ -27,6 +27,7 @@ export const SCOPES = {
  *   workspaces: number,
  *   workspace: { name: string, folder: string, tabs: number, terminals: number },
  *   profile?: { active: string, name: string, list: { id: string, displayName: string }[] },
+ *   remote?: { enabled: boolean, host: string, devices: number },
  *   core: null | { error: string } | {
  *     dir: string, sessions: number, identities: number, grants: number, askGrants: number, approvals: number,
  *     limits: { approvalSeconds: number, logBytes: number, transcriptBytes?: number, sessionTranscriptBytes: number },
@@ -65,6 +66,7 @@ export function controls(s) {
     { label: 'Approval timeout', scope: 'global', value: fromCore((c) => `an unanswered card denies after ${c.limits.approvalSeconds} s`), where: 'Core default (core/approvals.js)' },
     { label: 'Session limits', scope: 'global', value: fromCore((c) => (c.limits.sessions ? `${c.limits.sessions} sessions at once; a session runs ${c.limits.children} sub-agents at once and starts ${c.limits.childrenPerHour} an hour` : 'not reported: the Core runs older code')), where: 'Core default (SESSION_LIMITS in core/runner.js)' },
     { label: 'MCP server', scope: 'global', value: s.mcpUrl || 'not running', where: 'Fixed: loopback only, a new token at every launch' },
+    { label: 'Remote window', scope: 'global', value: s.remote?.enabled ? `on, ${s.remote.host}; ${count(s.remote.devices, 'device')} paired` : 'off', where: 'Settings › Remote, at the PC only: loopback behind tailscale serve, a paired device unlocks with a passkey (ADR-007); the tray turns it off' },
     { label: 'Close to tray', scope: 'global', value: s.closeToTray ? 'on' : 'off', where: 'Settings › General, the File menu, or the tray menu' },
     { label: 'Profiles', scope: 'global', value: s.profile ? `${count(s.profile.list.length, 'profile')}; this window runs as ${s.profile.name}` : 'one', where: 'Switch from the 🧭 Houston menu (restarts Houston); make one with npm run ctl -- profile.create' },
     // Profile: the active one's.

@@ -305,6 +305,18 @@ api.agents.onStopped((/** @type {import('./shared/stopall.js').StopAllResult} */
 });
 $('agents-stopped-close').addEventListener('click', () => { $('agents-stopped').hidden = true; });
 
+// The remote window (ADR-007): beside Stop All, where nothing hides it, which devices have it unlocked.
+const remoteBadge = $('remote-badge');
+/** @param {{ devices?: { name: string, unlocked: boolean }[] } | undefined} r */
+const showRemote = (r) => {
+  const names = (r?.devices ?? []).filter((d) => d.unlocked).map((d) => d.name);
+  remoteBadge.hidden = names.length === 0;
+  remoteBadge.textContent = `📱 Remote: ${names.join(', ')}`;
+};
+remoteBadge.addEventListener('click', () => prefsPane.open('remote'));
+api.remote.onChanged(showRemote);
+api.remote.info().then(showRemote, () => {});
+
 // A run's terminal, opened by main on Run: shown and brought forward.
 api.term.onOpened((/** @type {any} */ t) => {
   setTerminalOpen(true);
