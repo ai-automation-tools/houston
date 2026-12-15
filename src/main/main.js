@@ -21,7 +21,7 @@ import { Terminals, ptyDrainMs } from './terminal.js';
 import { extensionsMenu, listExtensions, setupExtensions } from './extensions.js';
 import { loadBlocker } from './adblock.js';
 import { createBlocking } from './blocking.js';
-import { smokeDialogs, smokeMenus, smokePicks } from './smokemenus.js';
+import { smokeDialogs, smokeMenu } from './smokemenus.js';
 import { serveDocs, invalidateDocsIndex } from './docs.js';
 import { diffPage as gitDiff, status as gitStatus } from './git.js';
 import { DevServers } from './devservers.js';
@@ -48,12 +48,10 @@ import { appPages, createSettings } from './apppages.js';
 import { createShellView } from './shellview.js';
 import { createAppMcp } from './appmcp.js';
 import { registerChatIpc } from './ipc/chat.js';
+import { SMOKE_SWITCHES, dataFolders, pairWithCore, secureAppFolder } from './bootstrap.js';
 import { core } from './core.js';
-import { windowKeyLoader } from './window-key.js';
 import { coreSettings, createAgents, identitiesPage, integrations, sessionPage, transcriptPage } from './agents.js';
 import { feed, homeInfo } from './feed.js';
-import { secureDirOnce } from '../../core/acl.js';
-import { renamedWarnings } from './env.js';
 import { watchApprovals } from './approvals.js';
 import { createStopAll } from './stopall.js';
 import { createWindowControls } from './windowctl.js';
@@ -70,20 +68,12 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'acc', privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
 
-// ACC_USER_DATA: run on another profile (npm run smoke's throwaway one). Before the
-// single-instance lock, which is per profile, so a smoke run works beside the real app.
-// The data folder keeps its first name while the app is called Houston (productName), until the
-// move is decided before the installer (HOU-DEVEX-002). ACC_USER_DATA is the old name of HOUSTON_USER_DATA.
-app.setPath('userData', process.env.HOUSTON_USER_DATA || process.env.ACC_USER_DATA || path.join(app.getPath('appData'), 'ai-command-center'));
-// A smoke run's downloads stay in its throwaway profile, out of the real Downloads folder.
-if (process.env.ACC_SMOKE_DIR) app.setPath('downloads', path.join(app.getPath('userData'), 'downloads'));
-
-// A smoke run keeps painting and running timers while its window is covered or minimized,
-// so its checks don't depend on the desktop being left alone. The real app keeps Chromium's
-// throttling, which saves power when it's in the background.
-if (process.env.ACC_SMOKE_DIR) {
-  for (const s of ['disable-renderer-backgrounding', 'disable-backgrounding-occluded-windows', 'disable-background-timer-throttling']) app.commandLine.appendSwitch(s);
-}
+// The data folder and a smoke run's switches (bootstrap.js): before the single-instance lock, which is
+// per profile, so a smoke run works beside the real app.
+const folders = dataFolders(process.env, app.getPath('appData'));
+app.setPath('userData', folders.userData);
+if (folders.downloads) app.setPath('downloads', folders.downloads);
+if (process.env.ACC_SMOKE_DIR) for (const s of SMOKE_SWITCHES) app.commandLine.appendSwitch(s);
 
 // The active profile's browser storage (H5): another profile's cookies and sign-ins are never loaded.
 // After the userData folder is final: profile.json is read from it.
@@ -94,23 +84,8 @@ const AGENT_PARTITION = 'houston-agent-tabs';
 // Before any renderer or service worker starts: they read navigator.userAgent from this.
 app.userAgentFallback = chromeUserAgent(app.userAgentFallback);
 
-/**
- * A native context menu. A smoke run records its items (label or role, a disabled one marked)
- * in smokeMenus and closes it at once instead of drawing a menu nothing could click.
- * @param {Electron.MenuItemConstructorOptions[]} template
- * @param {() => void} [closed]
- */
-function showMenu(template, closed) {
-  if (process.env.ACC_SMOKE_DIR) {
-    smokeMenus.push(template.map((i) => (i.type === 'separator' ? '-' : `${i.label ?? i.role}${i.enabled === false ? ' (off)' : ''}`)));
-    const pick = smokePicks.length ? smokePicks.shift() : undefined;
-    const item = pick === undefined ? undefined : template.find((i) => i.label?.startsWith(pick));
-    if (item?.click) /** @type {any} */ (item.click)();
-    closed?.();
-    return;
-  }
-  Menu.buildFromTemplate(template).popup({ callback: closed });
-}
+/** A native context menu, or in a smoke run the record of one (smokemenus.js). @param {Electron.MenuItemConstructorOptions[]} template @param {() => void} [closed] */
+const showMenu = (template, closed) => (process.env.ACC_SMOKE_DIR ? smokeMenu(template, closed) : Menu.buildFromTemplate(template).popup({ callback: closed }));
 
 // One instance: a second launch focuses the first, or with --quit (Start-Houston.ps1
 // -Quit, the Stop-Houston task) makes it quit as File → Quit does; --quit with nothing
@@ -387,18 +362,9 @@ mark('modules');
 logCrashes();
 app.whenReady().then(() => {
   mark('whenReady');
-  // The MCP server's token goes in this folder (mcp.json), and its settings say what terminals run.
-  // It inherits %APPDATA%'s access, which can name other local accounts (a CodexSandboxUsers
-  // group on the dev machine), so it becomes the operator's alone, as the Core's folder is.
-  try {
-    if (secureDirOnce(app.getPath('userData'))) appendLog('app.log', `${new Date().toISOString()} acl restricted the app folder to the operator and SYSTEM\n`);
-    for (const w of renamedWarnings) appendLog('app.log', `${new Date().toISOString()} env ${w}\n`);
-  } catch (err) { logError('acl', err); }
-  // The key that pairs this window with the Core (HOU-SEC-004). A key that can't be read is logged
-  // once and calls go without it: the window then can't answer approvals, and says so.
-  const loadKey = windowKeyLoader({ file: path.join(app.getPath('userData'), 'core-window.key'), storage: safeStorage });
-  let keyLogged = false;
-  core.useWindowKey(() => loadKey().catch((err) => { if (!keyLogged) { keyLogged = true; logError('window-key', err); } return undefined; }));
+  // The app folder the operator's alone, and this window paired with the Core (bootstrap.js).
+  secureAppFolder({ userData: app.getPath('userData'), log: (line) => appendLog('app.log', line), logError });
+  pairWithCore({ core, userData: app.getPath('userData'), storage: safeStorage, logError });
   nativeTheme.themeSource = store.layout().theme;
   serveShell();
   buildMenu();
