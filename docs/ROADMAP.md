@@ -199,7 +199,7 @@ Done when two identities finish a Roundtable conversation with correct attributi
 
 ### Harness, later
 
-Recipes and loops (CORE-12, CORE-13), third-party plugin packages (CORE-21), themes and toolbar customisation (SET-03, SET-05), per-agent Windows accounts, OAuth for remote MCP servers, a placeholder-and-proxy scheme for model credentials, runs while logged off, multi-user and remote access.
+Recipes and loops (CORE-12, CORE-13), third-party plugin packages (CORE-21), themes and toolbar customisation (SET-03, SET-05), per-agent Windows accounts, OAuth for remote MCP servers, a placeholder-and-proxy scheme for model credentials, runs while logged off, multi-user. (Remote access: Milestone R.)
 
 ### Extensions
 
@@ -342,6 +342,16 @@ Added 2026-12-03 (Mike's call, [ADR-005](decisions/adr-005-project-hub-built-in.
 - [x] E5: Hub's project pages (repos with their state, skills, CLI runtimes, roadmaps, READMEs) as a Houston page. *Done 2026-12-09, roadmap run: **View › Projects** (or the palette) opens `acc://projects/`, drawn from the built-in engine's last scan (`hub.overview()`): totals, each repo with its group, branch, state, last commit, roadmap progress (linked to its `docs/ROADMAP.md`) and README, each CLI runtime with its skill, command, sub-agent, hook, MCP server and plugin counts, the READMEs, live sites and drafts. `projectsData()` and `projectsBody()` in `src/shared/projects.js` (`tests/projects.test.js`); the page runs no scripts, opens from the app only, links only to ids in the scan and http(s) sites, and an `acc://doc/` page may open from it (`isAllowedNavigation()`). `npm run smoke` opens it and follows a README link; the browser demo draws it from made-up data. Site: Projects page (`houston-site`, same branch)*
 - [ ] E6: Retire the standalone Hub on Mike's machine: back up, then stop its watchdog task and server, and archive the project-hub repo (Mike's call at the time).
 
+### 📱 Milestone R: the remote window
+
+Added 2026-12-15 (Mike's call, [ADR-007](decisions/adr-007-remote-window.md)). Houston's own window in a phone or laptop browser over the tailnet: a listener on `127.0.0.1` behind `tailscale serve`, a paired device with a passkey, and every window call in a class (look, act, elevated, PC only).
+
+- [x] R0: ADR-007, and *Won't* in harness-requirements.md updated — 2026-12-15
+- [ ] R1: the listener (`src/main/remote.js`, off by default), the four checks (Host, `Tailscale-User-Login`, the device cookie, Origin), pairing with a one-time code and a passkey, unlock (15 minutes idle, 8 hours at most), lockout after 5 failures, the device list with Revoke and Sign out all, the navbar's **Remote** badge and the PC's notifications, the *look* class, `src/remote/acc.js`, `logs/remote.log`, the abuse tests; AGENTS.md's listener invariant and a remote-window invariant
+- [ ] R2: the *act* class: terminals, chat, dev servers, agent sessions, tabs on the PC, Stop All, turning it off and revoking from the device
+- [ ] R3: the phone pass, a terminal key row, an HTML menu and a folder picker over the sidebar's tree
+- [ ] R4: the *elevated* class, each call with a passkey step-up bound to its channel and arguments; the Core's `via` field on an answer's audit event; HOU-SEC-004 rewritten
+
 ### 🧹 Modern web platform (modern-web-guidance scan 2026-11-16)
 
 From `npx -y modern-web-guidance@latest legacy-scan .` on 2026-11-16: 54 hits, 44 kept below. The renderer's files also serve the browser demo, so each fix keeps a fallback where the guide asks for one.
@@ -361,7 +371,7 @@ Moved behind Milestones A to D on 2026-10-20: none of these helps the edit, run 
 - [ ] Saved panel views (UI/UX audit F01): the Cron and Logs filters remembered per workspace with a visible reset, never the log content. Only once the filters from the audit are in and repeated narrowing proves a chore
 - [x] A copyable health summary on the Health page (UI/UX audit F05), every string through `scrub()` like the diagnostics bundle — done 2026-12-08: **Copy for a bug report** at the foot of `acc://health/`: `healthSummary()` in `src/shared/health.js` writes the verdict, the versions and one line per check with its fix, through `scrub()` with the user folder and the app's own secrets, as the bundle does. The page runs no script, so a click selects the block whole (`user-select: all`) and Ctrl+C copies it. Tested in `tests/health.test.js`; `npm run smoke` reads it from the real page. Site: Health page (`houston-site` #29)
 - [x] Start page and new tab set from Settings: the start page's cards each on or off, what Houston opens with and the new tab's links in a first **Start and new tab** section, and a **⚙ Settings** button on a new tab — done 2026-11-27 (owner's request): `START_CARDS` and `startBody()`'s `cards` in `src/shared/feed.js`, `startCards` in `src/shared/prefs.js` (tests in `feed.test.js` and `prefs.test.js`); `npm run smoke` turns a card off from the new tab's Settings button and checks the page
-- [ ] Phone channel through an existing gateway (Claude Remote Control, Hermes or OpenClaw). Needs its own ADR first: pairing, per-device scopes and revocation. Never exposes the MCP port as it is
+- [x] Phone channel through an existing gateway (Claude Remote Control, Hermes or OpenClaw). Needs its own ADR first: pairing, per-device scopes and revocation. Never exposes the MCP port as it is — replaced 2026-12-15 by the remote window (Mike's call, [ADR-007](decisions/adr-007-remote-window.md), Milestone R): Houston's own window in a browser over the tailnet, not a gateway, and the MCP port stays as it is
 
 ### Daily use, round 2
 

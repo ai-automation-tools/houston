@@ -183,7 +183,7 @@ A feature ships when its tests pass on a real Windows 11 machine and the output 
 - **A new sandbox mechanism.** The OS supplies it.
 - **Chat-channel gateways** (Telegram, Discord, Slack).
 - **A marketplace that installs code.** Discovering, installing, attaching to an identity, and running are four separate steps with four separate permissions; the feed only does the first.
-- **Multi-user or remote access.** One operator, one machine.
+- **Multi-user.** One operator. *(Remote access from the operator's own devices came out of this list on 2026-12-15: [ADR-007](../decisions/adr-007-remote-window.md).)*
 - **Per-agent Windows accounts.** Later, once container-per-session is proven.
 - **Tamper-proof logs against a host administrator.** Tamper-evident is the claim.
 - Everything on the [spec's Won't list](spec.md) and in `AGENTS.md` still holds.
