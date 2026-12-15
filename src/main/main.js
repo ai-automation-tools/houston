@@ -34,7 +34,6 @@ import { allTools } from '../shared/tools.js';
 import { conptyInfo } from '../shared/shells.js';
 import { docPage, escapeHtml } from '../shared/docs.js';
 import { Activity, activityRows } from '../shared/activity.js';
-import { menuItems } from '../shared/menu.js';
 import { visitItem } from '../shared/recent.js';
 import { bookmarkOp, bookmarks } from './bookmarks.js';
 import { menuTemplate } from './appmenu.js';
@@ -43,6 +42,7 @@ import { registerCoreIpc } from './ipc/core.js';
 import { registerProfileIpc } from './ipc/profiles.js';
 import { registerContentIpc } from './ipc/content.js';
 import { registerToolIpc } from './ipc/tools.js';
+import { registerAppIpc } from './ipc/app.js';
 import { registerTabIpc } from './ipc/tabs.js';
 import { createHealth } from './health.js';
 import { createPrefs } from './prefs.js';
@@ -52,7 +52,6 @@ import { windowKeyLoader } from './window-key.js';
 import { coreSettings, createAgents, identitiesPage, integrations, sessionPage, transcriptPage } from './agents.js';
 import { feed, homeInfo } from './feed.js';
 import { settingsBody } from '../shared/scopes.js';
-import { layoutPatch } from '../shared/prefs.js';
 import { projectsBody, projectsData } from '../shared/projects.js';
 import { secureDirOnce } from '../../core/acl.js';
 import { renamedWarnings } from './env.js';
@@ -472,23 +471,6 @@ async function createWindow() {
   handle('connections:check', (id) => health.connectionRows(id));
   saveDiagnostics = health.saveDiagnostics;
 
-  // Not waiting for the WSL distributions: the shell list is asked for when the menu opens (HOU-PERF-001).
-  handle('app:shells', () => terminals.ready.then(() => terminals.list()));
-  app.on('accessibility-support-changed', (_e, on) => send('a11y:changed', on));
-  handle('app:info', () => Promise.resolve(({
-    quickLinks: store.settings().quickLinks,
-    versions: { electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node },
-    shell: terminals.shell,
-    shells: terminals.list(),
-    windowsPty: conptyInfo(process.platform, os.release()),
-    // Whether Windows reports an assistive technology (Narrator, NVDA): the terminal's screen-reader mode follows it (HOU-UX-015).
-    screenReader: app.accessibilitySupportEnabled,
-    layout,
-    browsePartition: BROWSE_PARTITION,
-  })).finally(() => mark('appInfo')));
-  // Pane sizes and open panes only: a preference goes through prefs:set and its checks (HOU-SEC-009).
-  handle('layout:save', (patch) => store.saveLayout(layoutPatch(patch)));
-
   // The Files tree, bookmarks, News, Feed, Home, Recent and downloads (ipc/content.js).
   const { sidebarFolders } = registerContentIpc({ handle, hub, store, feed, homeInfo, bookmarks, bookmarkOp, openInHub, showDownload, send, mark });
 
@@ -507,18 +489,6 @@ async function createWindow() {
   registerCoreIpc({ handle, agents, integrations, approvals, stopAll: () => stopAllSessions(), pickFolder, confirm: confirmBox });
 
   handle('mcp:answer', (id, answer) => confirmations.settle(Number(id), answer === true));
-
-  // A native menu, so it draws over the browser view instead of under it.
-  handle('menu:popup', (items) => new Promise((resolve) => {
-    const template = menuItems(items).map((i) => (i === '-'
-      ? { type: /** @type {const} */ ('separator') }
-      : { label: i.label, click: () => resolve(i.id) }));
-    // ponytail: on Windows the close callback can fire before the click, so give the
-    // click a moment to win; a picked item always resolves first if it fires at all.
-    showMenu(template, () => setTimeout(() => resolve(null), 100));
-  }));
-
-  handle('ext:list', () => listExtensions(browseSession));
 
   win.on('close', (e) => {
     workspaces.saveNow();
@@ -558,21 +528,25 @@ async function createWindow() {
       if (c.key === 'adBlock') blocking.apply(Boolean(c.value));
     },
   });
-  handle('prefs:get', () => prefs.get());
-  handle('prefs:set', (key, value) => prefs.set(key, value));
-  // Project Hub's own settings (its folders and scan depth), changed from here only, by the
-  // built-in engine; src/shared/hubsettings.js checks each request first, and the scanner checks it again.
-  handle('prefs:hub', () => hub.settings());
-  handle('prefs:hub-folder', (input) => hub.folder(input));
-  handle('prefs:hub-depth', (input) => hub.scanDepth(input));
-  // The one-time import of a separate Hub's config (ADR-005): the renderer only clicks; main
-  // opens the file dialog, and nothing the renderer sends names a file.
-  handle('prefs:hub-import', () => importHub(async () => {
-    const r = await dialog.showOpenDialog(/** @type {any} */ (win), { title: "Import Project Hub's config", properties: ['openFile'], filters: [{ name: 'Project Hub config', extensions: ['json'] }] });
-    return r.canceled ? null : r.filePaths[0] ?? null;
-  }));
-  // An imported Project Hub is started at launch (src/main/hub.js), so the pane offers a restart.
-  handle('prefs:restart', () => { app.relaunch(); app.quit(); });
+  // App info, the layout save, the pop-up menu, extensions, Settings and Hub's settings (ipc/app.js).
+  registerAppIpc({
+    handle, terminals, store, prefs, hub, importHub, showMenu, mark,
+    extensions: () => listExtensions(browseSession),
+    relaunch: () => { app.relaunch(); app.quit(); },
+    pickHubConfig: async () => {
+      const r = await dialog.showOpenDialog(/** @type {any} */ (win), { title: "Import Project Hub's config", properties: ['openFile'], filters: [{ name: 'Project Hub config', extensions: ['json'] }] });
+      return r.canceled ? null : r.filePaths[0] ?? null;
+    },
+    info: () => ({
+      versions: { electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node },
+      windowsPty: conptyInfo(process.platform, os.release()),
+      // Whether Windows reports an assistive technology (Narrator, NVDA): the terminal's screen-reader mode follows it (HOU-UX-015).
+      screenReader: app.accessibilitySupportEnabled,
+      layout,
+      browsePartition: BROWSE_PARTITION,
+    }),
+  });
+  app.on('accessibility-support-changed', (_e, on) => send('a11y:changed', on));
 
   // Loaded only for a smoke run, so the 1,500-line harness isn't parsed on every launch (HOU-ARCH-002).
   if (process.env.ACC_SMOKE_DIR) (await import('./smoke.js')).smoke(process.env.ACC_SMOKE_DIR, shellView.webContents, tabs, terminals, browseSession, saveDiagnostics);
