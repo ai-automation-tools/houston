@@ -17,7 +17,7 @@ import { cronsole } from './cronsole.js';
 import { mcpLog, startMcp } from './mcp.js';
 import { store } from './store.js';
 import { activeProfile, setNextProfile } from './profile.js';
-import { browsePartition, newProfileSpec, switchWarning } from '../shared/profiles.js';
+import { browsePartition } from '../shared/profiles.js';
 import { Tabs } from './tabs.js';
 import { setupDownloads, showDownload } from './downloads.js';
 import { Terminals, ptyDrainMs } from './terminal.js';
@@ -42,6 +42,7 @@ import { bookmarkOp, bookmarks } from './bookmarks.js';
 import { menuTemplate } from './appmenu.js';
 import { createMcpSources } from './mcp-sources.js';
 import { registerCoreIpc } from './ipc/core.js';
+import { registerProfileIpc } from './ipc/profiles.js';
 import { registerTabIpc } from './ipc/tabs.js';
 import { createHealth } from './health.js';
 import { createPrefs } from './prefs.js';
@@ -446,13 +447,6 @@ async function createWindow() {
     store, terminals, activity, workChanged, send, logError,
     gitFiles: (dir) => gitStatus(dir).then((st) => (st.repo ? st.files : null), () => null),
   });
-  /** The active profile and the Core's list, for the 🧭 menu and Settings. The list is just the active one when the Core is down. */
-  const profileInfo = async () => {
-    const id = activeProfile();
-    const list = process.platform === 'win32' ? await core.call('profile.list', {}, 3000).catch(() => null) : null;
-    const all = /** @type {{ id: string, displayName: string, preset?: string | null }[]} */ (list ?? [{ id, displayName: id }]).map((p) => ({ id: p.id, displayName: p.displayName, preset: p.preset ?? null }));
-    return { active: id, name: all.find((p) => p.id === id)?.displayName ?? id, list: all };
-  };
   /** The acc://settings/ page: every control, its value now, its scope and where it's changed. */
   const settingsData = async () => {
     const settings = store.settings();
@@ -477,13 +471,6 @@ async function createWindow() {
     persist: !process.env.ACC_SMOKE_DIR,
   });
   const current = () => workspaces.current();
-  handle('workspace:info', () => workspaces.info());
-  handle('profile:info', () => profileInfo());
-  // New profile in the 🧭 menu (HOU-UX-001): the id comes from the name, so the dialog never asks for one.
-  handle('profile:create', async (input) => {
-    const known = await core.call('profile.list');
-    return core.call('profile.create', newProfileSpec(input ?? {}, known.map((/** @type {any} */ p) => p.id)));
-  });
   /**
    * A box with Cancel first; true for `yes`. A smoke run records the message and answers yes, instead of drawing a box nothing could click.
    * @param {{ message: string, detail?: string, type?: 'question' | 'warning' }} warn @param {string} yes
@@ -495,27 +482,13 @@ async function createWindow() {
     const r = await dialog.showOpenDialog(/** @type {any} */ (win), { title, defaultPath, properties: ['openDirectory'] });
     return r.canceled ? null : r.filePaths[0] ?? null;
   };
-  // Switching relaunches: every file, the browser partition and every Core query start over in the new profile.
-  handle('profile:switch', async (id) => {
-    const want = String(id);
-    if (want === activeProfile()) return false;
-    const known = await core.call('profile.list').catch(() => []);
-    const target = known.find((/** @type {any} */ p) => p.id === want);
-    if (!target) throw new Error(`The Core has no profile ${want}. Make one with New profile in the 🧭 menu.`);
-    // What would close is said first, Cancel the default (HOU-UX-012). A smoke run records it and goes on.
-    const warn = switchWarning({ name: target.displayName ?? want, terminals: terminals.sessions.size, devServers: [...devs.servers.values()].filter((d) => d.child).length });
-    if (warn && !(await confirmBox({ type: 'question', ...warn }, 'Switch and restart'))) return false;
-    setNextProfile(want);
-    app.relaunch();
-    app.quit();
-    return true;
+  // Profiles and workspaces (ipc/profiles.js); profileInfo feeds Settings too.
+  const { profileInfo } = registerProfileIpc({
+    handle, core, workspaces, activeProfile, pickFolder, confirm: confirmBox,
+    startFolder: async () => (await sidebarFolders())[0]?.dir,
+    open: () => ({ terminals: terminals.sessions.size, devServers: [...devs.servers.values()].filter((d) => d.child).length }),
+    relaunchInto: (id) => { setNextProfile(id); app.relaunch(); app.quit(); },
   });
-  handle('workspace:switch', (id) => workspaces.switchTo(String(id)));
-  handle('workspace:add', (input) => workspaces.add(input));
-  // Add a workspace (Home, the 🧭 menu): Windows' own folder dialog, opened in the sidebar's first
-  // folder. Only the folder the user picks comes back; workspace:add checks it again.
-  handle('workspace:pick', async () => pickFolder('Open a folder as a workspace', (await sidebarFolders())[0]?.dir));
-  handle('workspace:remove', (id) => workspaces.remove(String(id)));
 
   /** @param {string} id @param {'code' | 'reveal' | 'default'} how @param {string} label */
   const openInHub = async (id, how, label) => {
