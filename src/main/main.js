@@ -43,6 +43,7 @@ import { createMcpSources } from './mcp-sources.js';
 import { registerCoreIpc } from './ipc/core.js';
 import { registerProfileIpc } from './ipc/profiles.js';
 import { registerContentIpc } from './ipc/content.js';
+import { registerToolIpc } from './ipc/tools.js';
 import { registerTabIpc } from './ipc/tabs.js';
 import { createHealth } from './health.js';
 import { createPrefs } from './prefs.js';
@@ -507,31 +508,8 @@ async function createWindow() {
   handle('chat:rename', (id, name) => chats.rename(id, name));
   handle('chat:delete', (id) => chats.remove(id));
 
-  // Cronsole: its task list through its own MCP server, its UI in a pinned tab.
-  handle('cronsole:info', () => cron.info());
-  handle('cronsole:tasks', () => cron.tasks());
-  handle('cronsole:history', (taskId) => cron.history(taskId));
-  // The identity and standing grant a task runs under (H4): its command's --grant, then the Core's record of it.
-  handle('cronsole:grant', async (taskId) => {
-    const id = await cron.grant(taskId);
-    if (!id) return null;
-    try {
-      return { id, standing: await core.call('standing.get', { id }) };
-    } catch (e) {
-      const code = /** @type {any} */ (e).code;
-      return { id, error: code === 'not_found' ? 'the Core has no standing grant by that name' : code === 'ENOENT' ? 'the Houston Core is not running' : code === 'unknown_method' ? 'the Core runs older code: restart it' : /** @type {Error} */ (e).message };
-    }
-  });
-
-  // The Git tab: the active workspace's repo, read-only (src/main/git.js).
-  handle('git:status', () => gitStatus(current().folder));
-
-  // The Dev tab: servers started from the active workspace's package.json scripts
-  // (src/main/devservers.js). The folder is always the workspace's; the renderer names a script.
-  handle('dev:info', () => ({ folder: current().folder, ...devs.scripts(current().folder), servers: devs.list() }));
-  handle('dev:start', (script) => devs.start(current().folder, String(script)));
-  handle('dev:stop', (id) => devs.stop(Number(id)));
-  handle('dev:restart', (id) => devs.restart(Number(id)));
+  // Cronsole, Git and Dev (ipc/tools.js): always the active workspace's folder.
+  registerToolIpc({ handle, cron, core, gitStatus, devs, folder: () => current().folder });
 
   // The Connections view, the Health page and the diagnostics bundle (health.js).
   const health = createHealth({
