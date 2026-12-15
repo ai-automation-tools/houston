@@ -66,7 +66,8 @@ export function toolsDiff(pinned, now) {
 export const TOOL_LIMITS = Object.freeze({ tools: 200, description: 8192, listBytes: 512 * 1024 });
 const LONG_DESCRIPTION = 2000;
 // Characters a reader can't see: controls, zero-width and bidi marks, Unicode tags.
-const HIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E007F}]/u;
+/** Characters a reader can't see; skills.js flags them in a skill too. */
+export const HIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E007F}]/u;
 // Text aimed at the model rather than describing the tool. A flag for the operator, not proof.
 const INSTRUCTION = /ignore (all |any )?(the )?(previous|prior|above|earlier)|system prompt|<\/?(important|system|instructions?)>|do not (tell|mention|inform|show)|(before|after) (using|calling) (this|any|other) tools?|exfiltrat|\b(send|upload|post) (it |them |the \w+ )?to https?:/i;
 

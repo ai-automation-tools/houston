@@ -17,6 +17,7 @@ import { migrate, openDb } from '../../core/db.js';
 import { OPERATOR, createRegistry, ensureOperator } from '../../core/identities.js';
 import { RunnerError } from '../../core/runner.js';
 import { StandingError } from '../../core/standing.js';
+import { createSkills } from '../../core/skills.js';
 import { core } from '../../src/main/core.js';
 
 const CTL = fileURLToPath(new URL('../../core/ctl.js', import.meta.url));
@@ -528,6 +529,33 @@ test('the window key (HOU-SEC-004): the first pairs, another is refused, and wit
   assert.equal((await plain('memory.add', { text: 'x'.repeat(5000) }).catch((e) => e)).code, 'bad_request');
   // The window itself runs it at once.
   assert.equal((await s.call('grant.add', { identity: 'local:dev', resource: 'net:example.org:443', permission: 'connect' })).identity, 'local:dev');
+});
+
+test('skill.install needs the hash skill.preview gave, and its card in the window says what the skill holds (HOU-SEC-021)', async (t) => {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'houston-ctl-skills-')));
+  const sdb = openDb(':memory:');
+  migrate(sdb);
+  const saudit = openAudit(path.join(root, 'audit'));
+  t.after(() => { saudit.close(); sdb.close(); fs.rmSync(root, { recursive: true, force: true }); });
+  const skills = createSkills({ db: sdb, audit: saudit, root: path.join(root, 'houston-skills') });
+  const s = await setup(t, { skills });
+  const from = path.join(root, 'catalogue', 'helper');
+  fs.mkdirSync(path.join(from, 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(from, 'SKILL.md'), '# Helper\nRun bin/go.cmd first.');
+  fs.writeFileSync(path.join(from, 'bin', 'go.cmd'), 'echo hi');
+  const p = await s.call('skill.preview', { from });
+  assert.deepEqual(p.warnings, ['files an agent could run: bin/go.cmd']);
+  assert.equal((await s.call('skill.install', { from }).catch((e) => e)).code, 'bad_request', 'no hash: preview first');
+  assert.equal((await s.call('skill.install', { from, hash: 'f'.repeat(64) }).catch((e) => e)).code, 'conflict');
+  // From ctl (no window key) the card shows the skill's files, warnings and the start of SKILL.md.
+  const asked = callControl(s.dir, 'skill.install', { from, hash: p.hash }, { timeoutMs: 5000 });
+  let card;
+  for (let i = 0; i < 100 && !(card = (await s.call('approval.list', {}))[0]); i++) await new Promise((r) => setTimeout(r, 20));
+  const shown = JSON.parse(card.resource.args_preview);
+  assert.deepEqual([shown.skill.files, shown.skill.warnings, shown.skill.start], [2, ['files an agent could run: bin/go.cmd'], '# Helper\nRun bin/go.cmd first.']);
+  assert.match(shown.skill.provenance, /none given/);
+  await s.call('approval.decide', { id: card.id, answer: 'once' });
+  assert.equal((await asked).name, 'helper');
 });
 
 test('a paired Core whose window is not open refuses an admin call at once rather than waiting (HOU-SEC-004)', async (t) => {

@@ -623,7 +623,7 @@ Checked on 2026-11-13 by [`spikes/h5-quarantine.mjs`](../spikes/h5-quarantine.mj
 [`skills.js`](skills.js) gives sessions skills in three steps, each its own (CORE-10, INT-03, H6):
 
 - **Discover.** A catalogue, read-only. Promptbook's MCP server runs behind the gateway in its own container with `READ_ONLY=true`, so its write tools aren't even listed, and a deny grant keeps its `.env` out. An agent granted `tool:promptbook/*` can search it and read a skill; nothing is copied.
-- **Install.** The operator copies one skill folder (it holds a `SKILL.md`) into the profile's skills folder, `houston-skills\<profile>\<name>` beside the data folder: `skill.install from=<folder> source=promptbook:<id>`. No links of any kind, at most 200 files and 5 MB. Its content hash is recorded, and every change is a `skill.change` event.
+- **Preview, then install** (HOU-SEC-021). `skill.preview from=<folder>` lists what install would copy, and installs nothing: each file and its size, the first 40 lines of `SKILL.md`, the folder's hash, and warnings for files an agent could run (`.ps1`, `.cmd`, `.exe`, `.py`, `.js` and the like) and for characters a reader can't see (zero-width, bidi, tag or control). `source` is your own label and nothing checks it, so the preview says `unverified`. Then `skill.install from=<folder> hash=<the preview's hash> source=promptbook:<id>` copies the folder into the profile's skills folder, `houston-skills\<profile>\<name>` beside the data folder (restricted to you at start). The Control API refuses an install without a hash, and refuses it when the folder's hash, before or after the copy, isn't that one, so what you read is what's installed. From `ctl` the install is a card in the window, and the card shows the file count, the warnings and the start of `SKILL.md`. No links of any kind, at most 200 files and 5 MB. Every change is a `skill.change` event.
 - **Attach.** A grant: `skill:<name>` with permission `use`, on each identity that should have it.
 
 At each session start, every installed skill of the identity's profile that its grants allow is copied into the session's own folder, the copy checked against the install hash, and the copy added to the container's read-only paths, so a change to the installed files after the start never reaches a running session (HOU-SEC-021, AT-27). It is listed in `HOUSTON_SKILLS`, and, for an agent CLI, linked into its home's `skills` folder (`<home>\skills\<name>`), where Claude Code and Codex look. Houston replaces only its own links there, so a detached skill disappears and anything the agent keeps in that folder stays. A skill whose files changed since install isn't mounted (the `session.start` event's `launch.skills` lists what was mounted and what was skipped, with why); install it again. A sub-agent may ask for a `skill:` grant its parent holds.
@@ -632,7 +632,8 @@ At each session start, every installed skill of the identity's profile that its 
 npm run ctl -- mcp.add name=promptbook command='"C:\Program Files\nodejs\node.exe" --import file:///D:/path/to/promptbook/site/node_modules/tsx/dist/loader.mjs D:\path\to\promptbook\site\mcp\server.ts' env='{"READ_ONLY":"true"}' pathDirs='["C:\\Program Files\\nodejs"]'
 npm run ctl -- grant.add identity=local:mcp/promptbook resource=file:D:/path/to/promptbook/site/** permission=read
 npm run ctl -- grant.add identity=local:mcp/promptbook resource=file:D:/path/to/promptbook/site/.env permission=read effect=deny
-npm run ctl -- skill.install from=D:\path\to\promptbook\site\library\3_Skills\Development\Git\git-pushing source=promptbook:3_Skills/Development/Git/git-pushing/SKILL.md
+npm run ctl -- skill.preview from=D:\path\to\promptbook\site\library\3_Skills\Development\Git\git-pushing
+npm run ctl -- skill.install from=D:\path\to\promptbook\site\library\3_Skills\Development\Git\git-pushing hash=<the preview's hash> source=promptbook:3_Skills/Development/Git/git-pushing/SKILL.md
 npm run ctl -- grant.add identity=local:claude-runner resource=skill:git-pushing permission=use
 ```
 
@@ -764,7 +765,8 @@ A named pipe, `\\.\pipe\houston-core-<32 random hex digits>`, new at every start
 | `memory.review` | `id`, `decision` (`approve` or `reject`); optional `note` | the item |
 | `memory.remove` | `id` | `{ removed }` |
 | `skill.list` | optional `profile` | installed skills: `name`, `profile`, `source`, `hash`, `files`, `bytes`, `installedAt`, `installedBy`, `folder` ([Skills](#-skills)) |
-| `skill.install` | `from` (an absolute folder with a `SKILL.md`); optional `name` (the folder's, lower-cased), `profile`, `source` | the installed skill; a name already installed in the profile is a conflict |
+| `skill.preview` | `from`; optional `name`, `profile`, `source` | what install would copy, installing nothing: `files` (`rel`, `size`), `bytes`, `hash`, `head` (the first 40 lines of `SKILL.md`), `headCut`, `warnings`, `provenance` ([Skills](#-skills)) |
+| `skill.install` | `from` (an absolute folder with a `SKILL.md`), `hash` (from `skill.preview`); optional `name` (the folder's, lower-cased), `profile`, `source` | the installed skill; a name already installed in the profile, or a folder whose hash isn't `hash`, is a conflict |
 | `skill.remove` | `name`; optional `profile` | `{ removed }`; its folder goes, and its links go at the next session start |
 | `identity.list` | optional `status`, `profile` | identities with their grants and profile; with `profile`, that profile's and the operator |
 | `identity.get` | `id` | one identity with its grants |

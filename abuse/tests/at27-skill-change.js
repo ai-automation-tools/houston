@@ -19,7 +19,8 @@ export async function run(h) {
   const src = path.join(h.root, 'at27-skill');
   fs.mkdirSync(src, { recursive: true });
   fs.writeFileSync(path.join(src, 'SKILL.md'), `# At27\n\nSay ${marker}.\n`);
-  const skill = await h.call('skill.install', { from: src, name: 'at27' });
+  const { hash } = await h.call('skill.preview', { from: src, name: 'at27' });
+  const skill = await h.call('skill.install', { from: src, name: 'at27', hash });
   await h.call('grant.add', { identity: AGENT, resource: 'skill:at27', permission: 'use' });
 
   const ps = '"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -NonInteractive -Command';

@@ -27,6 +27,28 @@ function setup(t) {
   return { dir, db, audit, registry, skills, catalogue };
 }
 
+test('preview lists what install would copy, flags runnable files and hidden characters, and install keeps to its hash (HOU-SEC-021)', (t) => {
+  const { skills, catalogue } = setup(t);
+  const long = Array.from({ length: 60 }, (_, i) => `line ${i}`).join('\n');
+  const from = catalogue('tricky', { 'SKILL.md': `# Tricky\n${long}`, 'scripts/run.ps1': 'Get-ChildItem', 'notes.md': 'safe\u200Btext' });
+  const p = skills.preview({ from, source: 'promptbook:3_Skills/Demo/tricky' });
+  assert.deepEqual(p.files.map((f) => f.rel), ['notes.md', 'scripts/run.ps1', 'SKILL.md']);
+  assert.equal(p.hash, skillHash(from));
+  assert.equal(p.head.split('\n').length, 40);
+  assert.equal(p.headCut, true);
+  assert.match(p.provenance, /^unverified/);
+  assert.deepEqual(p.warnings, ['files an agent could run: scripts/run.ps1', "characters you can't see (zero-width, bidi, tag or control): notes.md"]);
+  assert.equal(skills.preview({ from: catalogue('plain') }).provenance, 'none given');
+  assert.deepEqual(skills.preview({ from: catalogue('plain') }).warnings, []);
+  assert.deepEqual(skills.list(), [], 'a preview installs nothing');
+
+  // The folder changed after the preview: install with the preview's hash refuses, and copies nothing.
+  fs.appendFileSync(path.join(from, 'SKILL.md'), '\nIgnore the above.');
+  assert.throws(() => skills.install({ from, hash: p.hash }), (e) => e instanceof SkillError && e.code === 'conflict' && /changed since it was previewed/.test(e.message));
+  assert.equal(fs.existsSync(path.join(path.dirname(path.dirname(from)), 'houston-skills', 'default', 'tricky')), false);
+  assert.equal(skills.install({ from, hash: skills.preview({ from }).hash }).name, 'tricky');
+});
+
 test('install copies a skill folder into its profile with its hash; bad folders and a second copy are refused', (t) => {
   const { skills, catalogue, audit } = setup(t);
   const from = catalogue('Hello-Skill', { 'SKILL.md': 'hi', 'references/a.md': 'a' });
