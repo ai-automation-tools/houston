@@ -36,18 +36,17 @@ import { conptyInfo } from '../shared/shells.js';
 import { docPage, escapeHtml } from '../shared/docs.js';
 import { Activity, activityRows } from '../shared/activity.js';
 import { menuItems } from '../shared/menu.js';
-import { rootFolders } from '../shared/tree.js';
 import { visitItem } from '../shared/recent.js';
 import { bookmarkOp, bookmarks } from './bookmarks.js';
 import { menuTemplate } from './appmenu.js';
 import { createMcpSources } from './mcp-sources.js';
 import { registerCoreIpc } from './ipc/core.js';
 import { registerProfileIpc } from './ipc/profiles.js';
+import { registerContentIpc } from './ipc/content.js';
 import { registerTabIpc } from './ipc/tabs.js';
 import { createHealth } from './health.js';
 import { createPrefs } from './prefs.js';
 import { isPermissionAllowed } from '../shared/permissions.js';
-import { mergeNews, parseNews } from '../shared/news.js';
 import { core } from './core.js';
 import { windowKeyLoader } from './window-key.js';
 import { coreSettings, createAgents, identitiesPage, integrations, sessionPage, transcriptPage } from './agents.js';
@@ -309,37 +308,6 @@ function on(channel, fn) {
   ipcMain.on(channel, (e, ...args) => { if (fromShell(e)) fn(...args); });
 }
 
-const NEWS_TIMEOUT_MS = 15_000;
-const NEWS_MAX_BYTES = 2_000_000;
-
-/**
- * One News source's text: an http(s) address fetched with a deadline and a size cap, or
- * a local `.md` path from settings.json read from disk. Node's fetch, so no browse-session cookies go with it.
- * @param {string} url
- */
-async function readNewsSource(url) {
-  if (!/^https?:/i.test(url)) {
-    const stat = await fs.promises.stat(url);
-    if (stat.size > NEWS_MAX_BYTES) throw new Error('The file is over 2 MB');
-    return fs.promises.readFile(url, 'utf8');
-  }
-  const res = await fetch(url, { signal: AbortSignal.timeout(NEWS_TIMEOUT_MS), headers: { accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, text/markdown, text/plain;q=0.9, */*;q=0.5' } })
-    .catch((err) => { throw new Error(err?.name === 'TimeoutError' ? `No answer within ${NEWS_TIMEOUT_MS / 1000} s` : "Couldn't reach it"); });
-  if (!res.ok) throw new Error(`It returned ${res.status}`);
-  if (Number(res.headers.get('content-length')) > NEWS_MAX_BYTES) throw new Error('The answer is over 2 MB');
-  // Read with a running count: a body with no Content-Length stops at the cap instead of
-  // being buffered whole. Throwing inside the loop cancels the stream.
-  /** @type {Uint8Array[]} */
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of res.body ?? []) {
-    size += chunk.byteLength;
-    if (size > NEWS_MAX_BYTES) throw new Error('The answer is over 2 MB');
-    chunks.push(chunk);
-  }
-  return new TextDecoder().decode(Buffer.concat(chunks));
-}
-
 /** @param {Electron.MenuItemConstructorOptions[]} [extensions] the Extensions submenu, once they're set up */
 function buildMenu(extensions) {
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate({
@@ -590,50 +558,8 @@ async function createWindow() {
   // Pane sizes and open panes only: a preference goes through prefs:set and its checks (HOU-SEC-009).
   handle('layout:save', (patch) => store.saveLayout(layoutPatch(patch)));
 
-  handle('hub:health', () => hub.health());
-  // The Files tree's top-level folders, from the sidebar's last scan, for where a terminal
-  // starts. Before the first scan comes back, Hub gets two seconds; then it's the home folder.
-  /** @type {{ name: string, dir: string }[]} */
-  let sidebarRoots = [];
-  const sidebarFolders = async () => {
-    if (!sidebarRoots.length) {
-      const s = await Promise.race([hub.scan(false), new Promise((resolve) => setTimeout(resolve, 2000, null))]).catch(() => null);
-      if (s) sidebarRoots = rootFolders(s);
-    }
-    return sidebarRoots;
-  };
-  handle('hub:scan', async (fresh) => {
-    const s = await hub.scan(Boolean(fresh));
-    mark('hubScan');
-    sidebarRoots = rootFolders(s);
-    return s;
-  });
-  handle('hub:webmarks', (source) => hub.webmarks(typeof source === 'string' ? source : undefined));
-  // Houston's own bookmarks: the window names an operation and ids; applyOp() checks it.
-  handle('bookmarks:get', () => bookmarks());
-  handle('bookmarks:do', (op) => bookmarkOp(op));
-  handle('hub:open', (id, how, label) => openInHub(String(id), how === 'reveal' ? 'reveal' : how === 'default' ? 'default' : 'code', String(label || id)));
-
-  // The News tab: each source settings.json lists, fetched or read here, never named by the renderer.
-  handle('feed:list', () => feed.list());
-  // Home: overnight runs, advisories and highlights; read-only, like the Feed tab.
-  handle('home:info', () => homeInfo());
-  handle('feed:bookmark', (id) => feed.bookmark(id));
-  handle('feed:discover', (id) => feed.discover(id));
-  handle('news:list', async () => {
-    const sources = store.settings().newsSources;
-    const results = await Promise.all(sources.map(async (s) => {
-      try {
-        return { label: s.label, items: parseNews(await readNewsSource(s.url), s.label) };
-      } catch (err) {
-        return { label: s.label, items: [], error: err instanceof Error ? err.message : String(err) };
-      }
-    }));
-    return {
-      sources: results.map(({ label, items, error }) => ({ label, count: items.length, error })),
-      items: mergeNews(results.map((r) => r.items)),
-    };
-  });
+  // The Files tree, bookmarks, News, Feed, Home, Recent and downloads (ipc/content.js).
+  const { sidebarFolders } = registerContentIpc({ handle, hub, store, feed, homeInfo, bookmarks, bookmarkOp, openInHub, showDownload, send, mark });
 
   // The tabs and terminals (ipc/tabs.js).
   registerTabIpc({
@@ -660,12 +586,6 @@ async function createWindow() {
     // click a moment to win; a picked item always resolves first if it fires at all.
     showMenu(template, () => setTimeout(() => resolve(null), 100));
   }));
-
-  handle('recent:list', () => store.recent());
-  // A download enters Recent only from downloads.js, since Show in folder trusts that entry.
-  handle('recent:add', (item) => { if (item?.type === 'download') throw new Error('Only a download adds a download.'); return store.addRecent(item); });
-  handle('recent:clear', () => { const list = store.clearRecent(); send('recent:changed', list); return list; });
-  handle('downloads:show', (file) => showDownload(file));
 
   handle('ext:list', () => listExtensions(browseSession));
 
