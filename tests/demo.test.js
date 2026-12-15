@@ -27,7 +27,7 @@ test('demoHtml adds the source bar and loads the mock before app.js', () => {
 });
 
 test('renderer imports are relative', () => {
-  for (const f of ['app.js', 'sidebar.js', 'terminal.js', 'chat.js']) {
+  for (const f of ['app.js', 'sidebar.js', 'sidebar-ui.js', 'sidebar-cron.js', 'terminal.js', 'chat.js']) {
     assert.doesNotMatch(read(`../src/renderer/${f}`), /from '\//, f);
   }
 });
@@ -195,4 +195,19 @@ test('nothing the window or the demo loads imports a Node module (the browser ca
   walk(new URL('renderer/app.js', root));
   walk(new URL('demo/install.js', root));
   assert.ok(seen.size > 20);
+});
+
+test('the sidebar split (HOU-ARCH-001): each panel module is under 500 lines, and no panel method is also written in Sidebar', () => {
+  const panels = fs.readdirSync(new URL('../src/renderer/', import.meta.url)).filter((f) => /^sidebar-.+\.js$/.test(f));
+  assert.ok(panels.includes('sidebar-cron.js') && panels.includes('sidebar-ui.js'));
+  const methods = (/** @type {string} */ src) => new Set([...src.matchAll(/^  (?:async )?([a-zA-Z]\w*)\(.*\) \{$/gm)].map((m) => m[1]));
+  const own = methods(read('../src/renderer/sidebar.js'));
+  for (const f of panels) {
+    const src = read(`../src/renderer/${f}`);
+    assert.ok(src.split('\n').length <= 500, `${f} is over 500 lines`);
+    for (const m of methods(src)) assert.ok(!own.has(m), `${f}'s ${m} is also in sidebar.js; mixin would refuse it at load`);
+  }
+  // sidebar.js adds each panel class it imports.
+  const sidebar = read('../src/renderer/sidebar.js');
+  for (const [, cls] of sidebar.matchAll(/^import \{ (\w+Panel) \} from '\.\/sidebar-\w+\.js';$/gm)) assert.ok(/^mixin\(Sidebar, .+\);$/m.exec(sidebar)?.[0].includes(cls), `${cls} isn't in sidebar.js's mixin call`);
 });
