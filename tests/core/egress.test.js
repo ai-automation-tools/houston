@@ -61,6 +61,13 @@ test('isPublicAddress: only public unicast addresses pass', () => {
     'ff02::1', 'localhost', '', 'not an ip']) assert.ok(!isPublicAddress(a), a);
 });
 
+test('isPublicAddress: transition ranges that wrap an IPv4 address, site-local and Azure\'s host endpoint are refused (HOU-SEC-024)', () => {
+  for (const a of ['::192.168.1.1', '::8.8.8.8', '2002:c0a8:0101::1', '2002:0808:0808::1', '2001:0:4136:e378:8000:63bf:3fff:fdd2', 'fec0::1', '192.88.99.1', '168.63.129.16']) {
+    assert.ok(!isPublicAddress(a), a);
+  }
+  for (const a of ['168.63.129.17', '2001:4860:4860::8888', '2003::1']) assert.ok(isPublicAddress(a), a);
+});
+
 test('parseAuthority: host:port and [v6]:port, nothing else', () => {
   assert.deepEqual(parseAuthority('API.OpenAI.com.:443'), { host: 'api.openai.com', port: 443 });
   assert.deepEqual(parseAuthority('[2606:4700::1111]:443'), { host: '2606:4700::1111', port: 443 });
@@ -259,4 +266,42 @@ test('the proxy listens on 127.0.0.1 only, and closing it ends open tunnels', as
   const closed = new Promise((r) => socket.on('close', r));
   await p.close();
   await closed;
+});
+
+test('caps (HOU-SEC-024): tunnels open at once, a tunnel left idle, and the session\'s traffic', async (t) => {
+  const echo = await echoServer(t);
+  const target = `api.example.com:${echo.port}`;
+
+  // Two tunnels at once at most: the third is a 429 and dials nothing; one closing makes room.
+  const two = await proxy(t, [target], { maxTunnels: 2 });
+  const a = await connect(two.port, target);
+  const b = await connect(two.port, target);
+  assert.deepEqual([a.status, b.status], [200, 200]);
+  const c = await connect(two.port, target);
+  assert.equal(c.status, 429);
+  assert.equal(echo.count(), 2);
+  assert.match(two.events.at(-1).reason, /2 tunnels are open/);
+  a.socket.destroy();
+  await new Promise((r) => setTimeout(r, 50));
+  const d = await connect(two.port, target);
+  assert.equal(d.status, 200);
+  b.socket.destroy(); d.socket.destroy();
+
+  // A tunnel with no data either way for idleMs is closed.
+  const idle = await proxy(t, [target], { idleMs: 100 });
+  const quiet = await connect(idle.port, target);
+  assert.equal(quiet.status, 200);
+  await new Promise((r) => quiet.socket.once('close', r));
+
+  // Past the session's byte cap every tunnel closes, once, and new ones are refused.
+  const small = await proxy(t, [target], { maxSessionBytes: 1000 });
+  const big = await connect(small.port, target);
+  const other = await connect(small.port, target);
+  const closed = new Promise((r) => other.socket.once('close', r));
+  big.socket.write('x'.repeat(600));
+  await closed;
+  assert.equal(small.events.filter((e) => /reached its cap of 1000 bytes/.test(e.reason)).length, 1);
+  const after = await connect(small.port, target);
+  assert.equal(after.status, 429);
+  assert.match(small.events.at(-1).reason, /past its cap/);
 });
