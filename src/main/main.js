@@ -58,20 +58,14 @@ import { renamedWarnings } from './env.js';
 import { watchApprovals } from './approvals.js';
 import { createStopAll } from './stopall.js';
 import { createWindowControls } from './windowctl.js';
+import { fromShell, guardedIpc, shellFile, shellRoutes } from './shellguard.js';
 import { CONTROL_SESSION, describeAsk } from '../shared/approvals.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
 
-// acc://shell/... serves the shell UI. Mapped prefixes only, and every resolved path is
-// checked to stay under its folder, so a crafted URL can't read anything else on disk.
-const SERVE = [
-  ['/vendor/xterm/', path.join(ROOT, 'node_modules', '@xterm', 'xterm')],
-  ['/vendor/addon-fit/', path.join(ROOT, 'node_modules', '@xterm', 'addon-fit')],
-  ['/vendor/addon-search/', path.join(ROOT, 'node_modules', '@xterm', 'addon-search')],
-  ['/shared/', path.join(ROOT, 'src', 'shared')],
-  ['/', path.join(ROOT, 'src', 'renderer')],
-];
+// acc://shell/... serves the shell UI from these folders only (shellguard.js).
+const SERVE = shellRoutes(ROOT);
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'acc', privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -162,45 +156,13 @@ function send(channel, ...args) {
 
 function serveShell() {
   protocol.handle('acc', (req) => {
-    const url = new URL(req.url);
-    if (url.host !== 'shell') return new Response('not found', { status: 404 });
-    const pathname = decodeURIComponent(url.pathname);
-    for (const [prefix, dir] of SERVE) {
-      if (!pathname.startsWith(prefix)) continue;
-      const file = path.resolve(dir, pathname.slice(prefix.length) || 'index.html');
-      if (!file.startsWith(dir + path.sep) || !fs.existsSync(file)) return new Response('not found', { status: 404 });
-      return net.fetch(pathToFileURL(file).toString());
-    }
-    return new Response('not found', { status: 404 });
+    const file = shellFile(req.url, SERVE);
+    return file ? net.fetch(pathToFileURL(file).toString()) : new Response('not found', { status: 404 });
   });
 }
 
-/**
- * Accept IPC only from the shell UI. Browser tabs run untrusted pages; they have no
- * preload that exposes these channels, and this check refuses them even if they did.
- * @param {Electron.IpcMainInvokeEvent | Electron.IpcMainEvent} e
- */
-function fromShell(e) {
-  // The shell's main frame on acc://shell, not just its webContents: a subframe can't speak for it.
-  return shellView !== null && e.sender === shellView.webContents
-    && e.senderFrame === shellView.webContents.mainFrame && Boolean(e.senderFrame?.url.startsWith('acc://shell/'));
-}
-
-/**
- * @param {string} channel
- * @param {(...args: any[]) => unknown} fn
- */
-function handle(channel, fn) {
-  ipcMain.handle(channel, (e, ...args) => {
-    if (!fromShell(e)) throw new Error('refused');
-    return fn(...args);
-  });
-}
-
-/** @param {string} channel @param {(...args: any[]) => void} fn */
-function on(channel, fn) {
-  ipcMain.on(channel, (e, ...args) => { if (fromShell(e)) fn(...args); });
-}
+// IPC from the shell's own main frame only (shellguard.js): anyone else's invoke is refused, their send dropped.
+const { handle, on } = guardedIpc(ipcMain, (e) => fromShell(e, shellView));
 
 /** @param {Electron.MenuItemConstructorOptions[]} [extensions] the Extensions submenu, once they're set up */
 function buildMenu(extensions) {
