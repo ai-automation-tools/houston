@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Houston · unlock</title>
+  <link rel="stylesheet" href="remote.css">
+  <script type="module" src="unlock.js"></script>
+</head>
+<body class="unlock-page">
+  <main class="unlock">
+    <h1>🧭 Houston</h1>
+    <p id="unlock-status" role="status" aria-live="polite">Checking this device…</p>
+
+    <form id="pair-form" hidden>
+      <p>Pair this device. On the PC, open <b>Settings › Remote</b> and press <b>Pair a device</b>, then type the code it shows.</p>
+      <label for="pair-code">Code from the PC</label>
+      <input id="pair-code" name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" inputmode="text" maxlength="9" required>
+      <label for="pair-name">Name for this device</label>
+      <input id="pair-name" name="name" autocomplete="off" maxlength="40" required placeholder="Phone">
+      <button type="submit" class="primary">Pair with a passkey</button>
+    </form>
+
+    <div id="unlock-box" hidden>
+      <p id="unlock-who"></p>
+      <button id="unlock-btn" type="button" class="primary">Unlock with your passkey</button>
+    </div>
+
+    <p id="unlock-error" class="error" role="alert"></p>
+  </main>
+</body>
+</html>

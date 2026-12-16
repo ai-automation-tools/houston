@@ -86,6 +86,8 @@ contextBridge.exposeInMainWorld('acc', {
   term: {
     create: invoke('term:create'),
     kill: invoke('term:kill'),
+    /** The running terminals with their recent output, for the remote window to attach. */
+    list: invoke('term:list'),
     /** Share a terminal with MCP clients, or stop; resolves to whether it's shared. @param {number} id @param {boolean} on */
     share: invoke('term:share'),
     /** @param {number} id @param {string} data */
@@ -207,6 +209,18 @@ contextBridge.exposeInMainWorld('acc', {
     list: invoke('approvals:list'),
     decide: invoke('approvals:decide'),
     onChanged: listen('approvals:changed'),
+  },
+
+  /** The remote window (ADR-007): its settings, pairing a device, the devices. Answered for the PC's window only. */
+  remote: {
+    info: invoke('remote:info'),
+    configure: invoke('remote:configure'),
+    pair: invoke('remote:pair'),
+    revoke: invoke('remote:revoke'),
+    signOutAll: invoke('remote:signOutAll'),
+    devices: invoke('remote:devices'),
+    turnOff: invoke('remote:turnOff'),
+    onChanged: listen('remote:changed'),
   },
 
   connections: { check: invoke('connections:check') },

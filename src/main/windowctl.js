@@ -19,14 +19,16 @@ const NUDGE_MAX = 200;
  *   win: () => Win | null,
  *   store: { layout: () => { closeToTray: boolean }, saveLayout: (patch: { closeToTray: boolean }) => void },
  *   stopAll: () => unknown,
+ *   remoteOff?: () => unknown,
  *   quit: () => void,
  *   buildMenu: (template: Electron.MenuItemConstructorOptions[]) => unknown,
  *   appMenuItem: (id: string) => { checked: boolean } | null | undefined,
  *   notification: (opts: { title: string, body: string }) => { on: (event: string, fn: () => void) => void, show: () => void } | null,
  *   tray: () => Promise<{ setToolTip: (t: string) => void, setContextMenu: (m: unknown) => void, on: (event: string, fn: () => void) => void, destroy: () => void }>,
- * }} deps `notification`: returns null where Windows can't show one; `tray`: makes the tray icon
+ * }} deps `notification`: returns null where Windows can't show one; `tray`: makes the tray icon;
+ *   `remoteOff`: turns the remote window off (ADR-007), at once and without a confirm
  */
-export function createWindowControls({ win, store, stopAll, quit, buildMenu, appMenuItem, notification, tray: makeTray }) {
+export function createWindowControls({ win, store, stopAll, quit, buildMenu, appMenuItem, notification, tray: makeTray, remoteOff }) {
   /** @type {Awaited<ReturnType<typeof makeTray>> | null} */
   let tray = null;
   // Set on a real quit (File → Quit, the tray's Quit, a smoke run's app.quit()), so the
@@ -63,6 +65,7 @@ export function createWindowControls({ win, store, stopAll, quit, buildMenu, app
   const trayMenu = () => buildMenu([
     { label: 'Show Houston', click: showWindow },
     { label: 'Stop all agent sessions', click: () => stopAll() },
+    ...(remoteOff ? [{ label: 'Turn off remote window', click: () => remoteOff() }] : []),
     { label: 'Close to tray', type: 'checkbox', checked: store.layout().closeToTray, click: (mi) => setCloseToTray(mi.checked) },
     { type: 'separator' },
     { label: 'Quit Houston', click: () => quit() },

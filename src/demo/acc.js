@@ -518,6 +518,8 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
     },
 
     term: {
+      // Only the remote window asks; the demo is never one.
+      list: async () => [],
       create: async (/** @type {{ cwd?: string, shell?: string }} */ opts = {}) => {
         const id = nextTerm++;
         const shell = SHELLS.find((s) => s.id === opts.shell) ?? SHELLS[0];
@@ -695,6 +697,18 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
     },
 
     // Made-up states: what a machine with Project Hub scanning, Git Bash missing and no chat key would show.
+    // The remote window (ADR-007) is off in the demo, with nothing paired.
+    remote: {
+      info: async () => ({ config: { enabled: false, port: 47821, host: '', login: '' }, serve: 'tailscale serve --bg --https=443 http://127.0.0.1:47821', listening: false, error: null, pairing: null, devices: [] }),
+      configure: async () => { throw new Error('The remote window works in the desktop app only.'); },
+      pair: async () => { throw new Error('The remote window works in the desktop app only.'); },
+      revoke: async () => { throw new Error('No such device.'); },
+      signOutAll: async () => ({ devices: [] }),
+      devices: async () => [],
+      turnOff: async () => true,
+      onChanged: listen('remote'),
+    },
+
     connections: {
       check: async (/** @type {string | undefined} */ id) => [
         coreRow(harness.status()),

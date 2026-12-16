@@ -101,7 +101,9 @@ export async function startChat(api) {
   };
   const intro = async () => {
     log.replaceChildren();
-    const info = await api.chat.info();
+    // Refused in the remote window until R2 (ADR-007): say why instead of failing silently.
+    const info = await api.chat.info().catch((/** @type {unknown} */ err) => { line('note', err instanceof Error ? err.message : String(err)); return null; });
+    if (!info) return;
     $('chat-model').textContent = info.model;
     model = info.model;
     // Switching conversation or workspace empties the main process's tray too.

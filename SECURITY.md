@@ -35,7 +35,7 @@ key of the window paired with the Core, sealed by Windows in the window's own pr
 
 The full model, with file references, is on the
 [security model](https://houston.ai-automation-tools.dev/docs/security-model.html) page and in
-`AGENTS.md`'s security invariants, which every change has to keep. The harness's own threat
+the [security invariants](docs/security-invariants.md), which every change has to keep. The harness's own threat
 model is [harness-requirements.md](docs/product/harness-requirements.md). In short:
 
 - **Web pages are untrusted.** Browser tabs run sandboxed with context isolation. The only

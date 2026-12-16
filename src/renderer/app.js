@@ -26,6 +26,8 @@ import { layoutPreset, splitterKey } from './shared/splitter.js';
 
 /** @type {any} */
 const api = /** @type {any} */ (window).acc;
+/** In a paired device's browser (src/remote/, ADR-007) rather than the window on the PC. */
+const REMOTE = document.documentElement.classList.contains('remote');
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
 // The boot calls together, not one after another (HOU-PERF-001).
@@ -226,7 +228,13 @@ async function answerAsk(run) {
   const ask = asks.shift();
   if (!ask) return;
   $('confirm-bar').hidden = true;
-  await api.mcp.answer(ask.id, run ? true : null);
+  try {
+    await api.mcp.answer(ask.id, run ? true : null);
+  } catch (err) {
+    // Not answered (a cancelled or failed passkey check in the remote window): the ask stays up.
+    asks.unshift(ask);
+    toast(`Couldn't answer: ${err instanceof Error ? err.message : err}`, null, { error: true });
+  }
   showAsk();
 }
 
@@ -282,6 +290,9 @@ async function answerApproval(answer) {
   try {
     await api.approvals.decide(card.id, answer);
   } catch (err) {
+    // Not answered (a cancelled passkey check in the remote window, say): the card stays up.
+    if (!approvalCards.some((c) => c.id === card.id)) approvalCards = [card, ...approvalCards];
+    showApproval();
     toast(`Couldn't answer: ${err instanceof Error ? err.message : err}`, null, { error: true });
   }
 }
@@ -304,6 +315,18 @@ api.agents.onStopped((/** @type {import('./shared/stopall.js').StopAllResult} */
   $('agents-stopped').hidden = false;
 });
 $('agents-stopped-close').addEventListener('click', () => { $('agents-stopped').hidden = true; });
+
+// The remote window (ADR-007): beside Stop All, where nothing hides it, which devices have it unlocked.
+const remoteBadge = $('remote-badge');
+/** @param {{ devices?: { name: string, unlocked: boolean }[] } | undefined} r */
+const showRemote = (r) => {
+  const names = (r?.devices ?? []).filter((d) => d.unlocked).map((d) => d.name);
+  remoteBadge.hidden = names.length === 0;
+  remoteBadge.textContent = `📱 Remote: ${names.join(', ')}`;
+};
+remoteBadge.addEventListener('click', () => prefsPane.open('remote'));
+api.remote.onChanged(showRemote);
+api.remote.info().then(showRemote, () => {});
 
 // A run's terminal, opened by main on Run: shown and brought forward.
 api.term.onOpened((/** @type {any} */ t) => {
@@ -839,7 +862,8 @@ async function showSpace(w) {
   sidebar.setRoot(cur?.hubId || '', cur?.folder || '');
   terminals.showWorkspace(w.active);
   home.workspaceChanged();
-  if (w.live || !layout.terminalOpen) return;
+  // The remote window attaches the PC's terminals instead of starting new ones there (ADR-007).
+  if (w.live || !layout.terminalOpen || REMOTE) return;
   for (const dir of w.terminals.length ? w.terminals : [w.folder]) await openTerminal(dir || undefined);
 }
 api.workspace.onChanged((/** @type {SpaceInfo} */ w) => showSpace(w));
@@ -1285,7 +1309,16 @@ api.onShortcut(runAction);
 
 reportBounds();
 // No tabs brought back (none saved, or Settings says start with Home): Home.
-api.tabs.restore().then((/** @type {number} */ n) => { if (!n && !tabEls.size) showHome(); });
+// The remote window (ADR-007): the PC's running terminals, each with its recent output.
+if (REMOTE) {
+  import('./phone.js').then((m) => m.mountPhone({ appEl, mainEl, terminals }), () => {});
+  api.term.list().then((/** @type {any[]} */ list) => {
+    for (const t of list) terminals.attach(t, t.backlog);
+    if (list.length) setTerminalOpen(true);
+  }, () => {});
+}
+// The remote window can't restore the PC's tabs (ADR-007), so it opens on Home.
+api.tabs.restore().then((/** @type {number} */ n) => { if (!n && !tabEls.size) showHome(); }, () => { if (!tabEls.size) showHome(); });
 showSpace(space);
 marks.load().catch(() => {});
 sidebar.load();

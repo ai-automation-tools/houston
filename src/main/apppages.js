@@ -13,9 +13,10 @@ import { settingsBody } from '../shared/scopes.js';
  *   chat: () => unknown, cronsole: () => unknown, mcpUrl: () => string,
  *   workspace: () => { count: number, name: string, folder: string, tabs: number, terminals: number },
  *   coreSettings: () => Promise<unknown>, profileInfo: () => Promise<unknown>,
- * }} deps `workspace`: the active one, with how many workspaces there are
+ *   remote?: () => { enabled: boolean, host: string, devices: number } | undefined,
+ * }} deps `workspace`: the active one, with how many workspaces there are; `remote`: the remote window's state (ADR-007)
  */
-export function createSettings({ store, chat, cronsole, mcpUrl, workspace, coreSettings, profileInfo }) {
+export function createSettings({ store, chat, cronsole, mcpUrl, workspace, coreSettings, profileInfo, remote = () => undefined }) {
   const data = async () => {
     const settings = store.settings();
     const layout = store.layout();
@@ -28,6 +29,7 @@ export function createSettings({ store, chat, cronsole, mcpUrl, workspace, coreS
       workspace: ws,
       core: await coreSettings(),
       profile: await profileInfo(),
+      remote: remote(),
     };
   };
   const page = async () => docPage({ title: 'Settings', trail: 'Houston › Settings', body: settingsBody(await data(), escapeHtml) });

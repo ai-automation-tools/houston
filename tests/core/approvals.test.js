@@ -120,3 +120,17 @@ test('past the cap an ask is denied at once, and those denials are one event wit
   assert.equal(s.approvals.list().length, 2);
   s.approvals.endSession('s2'); s.approvals.endSession('s3');
 });
+
+test('an answer from a paired remote device names it on approval.decided; one from the PC names none (ADR-007)', async (t) => {
+  const s = setup(t);
+  const first = s.approvals.ask(ask());
+  s.approvals.decide(s.approvals.list()[0].id, 'once', 'Phone');
+  await first;
+  const second = s.approvals.ask(ask({ session_id: 's2' }));
+  s.approvals.decide(s.approvals.list()[0].id, 'deny');
+  await second;
+  const decided = s.events().filter((e) => e.type === 'approval.decided').map((e) => e.approval);
+  assert.equal(decided[0].via, 'Phone');
+  assert.equal(decided[0].by, 'local:operator');
+  assert.equal('via' in decided[1], false);
+});
