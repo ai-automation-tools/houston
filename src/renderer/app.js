@@ -231,7 +231,7 @@ async function answerAsk(run) {
   try {
     await api.mcp.answer(ask.id, run ? true : null);
   } catch (err) {
-    // Refused (the remote window answers no asks before R4): the ask stays for the PC to answer.
+    // Not answered (a cancelled or failed passkey check in the remote window): the ask stays up.
     asks.unshift(ask);
     toast(`Couldn't answer: ${err instanceof Error ? err.message : err}`, null, { error: true });
   }
@@ -290,6 +290,9 @@ async function answerApproval(answer) {
   try {
     await api.approvals.decide(card.id, answer);
   } catch (err) {
+    // Not answered (a cancelled passkey check in the remote window, say): the card stays up.
+    if (!approvalCards.some((c) => c.id === card.id)) approvalCards = [card, ...approvalCards];
+    showApproval();
     toast(`Couldn't answer: ${err instanceof Error ? err.message : err}`, null, { error: true });
   }
 }

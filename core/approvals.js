@@ -64,20 +64,20 @@ export function createApprovals({ audit, now = () => new Date(), timeoutMs = TIM
   // A tool call's key carries its arguments' hash, so "allow for this session" never covers different arguments.
   const key = (/** @type {Ask} */ a) => `${a.action} ${a.resource.type}:${a.resource.id}${a.resource.args_hash ? ` ${a.resource.args_hash}` : ''}`;
 
-  /** @param {Ask & { id: string }} a @param {Outcome} o @param {string} answer */
-  const record = (a, o, answer) => audit.append({
+  /** @param {Ask & { id: string }} a @param {Outcome} o @param {string} answer @param {string} [via] the paired remote device that answered */
+  const record = (a, o, answer, via) => audit.append({
     type: 'approval.decided', action: a.action, identity: { subject: a.identity, containment: a.containment ?? 'container' }, session_id: a.session_id,
     resource: a.resource, decision: { result: o.result, policy_version: a.policy_version, policy_ids: a.policy_ids ?? [], reasons: [o.reason] },
-    approval: { id: a.id, answer, by: answer === 'timeout' || answer === 'session ended' ? 'local:core' : OPERATOR },
+    approval: { id: a.id, answer, by: answer === 'timeout' || answer === 'session ended' ? 'local:core' : OPERATOR, ...(via ? { via } : {}) },
   });
 
-  /** @param {string} id @param {string} answer @param {Outcome} o */
-  function settle(id, answer, o) {
+  /** @param {string} id @param {string} answer @param {Outcome} o @param {string} [via] */
+  function settle(id, answer, o, via) {
     const a = pending.get(id);
     if (!a) return false;
     pending.delete(id);
     clearTimeout(a.timer);
-    record(a, o, answer);
+    record(a, o, answer, via);
     a.settle(o);
     onChange();
     return true;
@@ -123,9 +123,10 @@ export function createApprovals({ audit, now = () => new Date(), timeoutMs = TIM
     /**
      * The operator's answer.
      * @param {string} id @param {unknown} answer once, session or deny
+     * @param {string} [via] the paired remote device it came from (ADR-007), for the audit; the window at the PC sends none
      * @throws {ApprovalError} bad_request for another answer, not_found when it was answered or timed out already
      */
-    decide(id, answer) {
+    decide(id, answer, via) {
       if (typeof answer !== 'string' || !ANSWERS.includes(answer)) throw new ApprovalError('bad_request', `answer is one of ${ANSWERS.join(', ')}`);
       const a = pending.get(id);
       if (!a) throw new ApprovalError('not_found', 'no waiting approval has that id (answered, timed out, or its session ended)');
@@ -135,7 +136,7 @@ export function createApprovals({ audit, now = () => new Date(), timeoutMs = TIM
       }
       const o = answer === 'deny' ? { result: /** @type {const} */ ('deny'), reason: 'denied by the operator' }
         : { result: /** @type {const} */ ('allow'), reason: answer === 'session' && a.session_id !== CONTROL_SESSION ? 'allowed for this session by the operator' : 'allowed once by the operator' };
-      settle(id, answer, o);
+      settle(id, answer, o, via);
       return { result: o.result };
     },
 

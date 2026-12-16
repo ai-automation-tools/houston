@@ -88,6 +88,16 @@ const str = (v, name) => {
   if (typeof v !== 'string' || !v) throw new ControlError('bad_request', `${name} is a non-empty string`);
   return v;
 };
+/**
+ * The paired remote device an answer came from (ADR-007), for the audit: a short name with no control
+ * characters, or undefined. Only the paired window may send it: the dispatcher refuses it from any other caller.
+ * @param {unknown} v
+ */
+const viaName = (v) => {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'string' || !v || v.length > 64 || /\p{Cc}/u.test(v)) throw new ControlError('bad_request', 'via is a device name of at most 64 characters');
+  return v;
+};
 /** @param {unknown} v @param {string} name @returns {string} the date and time as ISO */
 const when = (v, name) => {
   const t = Date.parse(str(v, name));
@@ -298,7 +308,7 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
     },
     'approval.decide': (p) => {
       if (!approvals) throw new ControlError('not_found', 'this Core has no approval inbox');
-      return approvals.decide(str(p.id, 'id'), p.answer);
+      return approvals.decide(str(p.id, 'id'), p.answer, viaName(p.via));
     },
     'session.stop': async (p) => {
       const s = runner.get(str(p.id, 'id'));
@@ -516,6 +526,8 @@ export async function startControl({ dir, runner, registry, audit, schema = 0, a
     if (!fn) return send(sock, { id, error: { code: 'unknown_method', message: `methods: ${METHODS.join(', ')}` } });
     const params = req.params ?? {};
     if (typeof params !== 'object' || Array.isArray(params)) return send(sock, { id, error: { code: 'bad_request', message: 'params is an object' } });
+    // Only the window names a remote device (ADR-007): from anyone else `via` would forge the audit.
+    if (caller !== 'window' && Object.hasOwn(params, 'via')) return send(sock, { id, error: { code: 'bad_request', message: 'via comes only from the paired window' } });
     try {
       if (caller !== 'window' && ADMIN_METHODS.includes(req.method)) await confirmInWindow(req.method, params);
       send(sock, { id, result: await fn(params) });

@@ -36,10 +36,11 @@ test('every event the window listens for has a class', () => {
   assert.deepEqual(events.filter((e) => !Object.hasOwn(EVENT_CLASS, e)), []);
 });
 
-test('R2 serves look and act: elevated, PC-only and unknown channels are refused with a reason', () => {
+test('R4 serves look, act and elevated (the server asks a step-up of elevated): PC-only and unknown channels are refused with a reason', () => {
   assert.deepEqual(channelAccess('hub:scan'), { ok: true, cls: 'look' });
   for (const ch of ['term:write', 'term:create', 'term:list', 'chat:send', 'agents:stopAll', 'mcp:log', 'remote:revoke', 'remote:turnOff']) assert.deepEqual(channelAccess(ch), { ok: true, cls: 'act' }, ch);
-  for (const [ch, cls, why] of [['mcp:answer', 'elevated', /R4/], ['approvals:decide', 'elevated', /R4/], ['remote:pair', 'pc', /Only at the PC/], ['tabs:restore', 'pc', /Only at the PC/], ['layout:save', 'pc', /Only at the PC/], ['nope:x', 'unknown', /knows/], [undefined, 'unknown', /knows/]]) {
+  for (const ch of ['mcp:answer', 'approvals:decide', 'integrations:install', 'prefs:set']) assert.deepEqual(channelAccess(ch), { ok: true, cls: 'elevated' }, ch);
+  for (const [ch, cls, why] of [['remote:pair', 'pc', /Only at the PC/], ['tabs:restore', 'pc', /Only at the PC/], ['layout:save', 'pc', /Only at the PC/], ['nope:x', 'unknown', /knows/], [undefined, 'unknown', /knows/]]) {
     const a = channelAccess(ch);
     assert.equal(a.ok, false, String(ch));
     assert.equal(a.cls, cls);
@@ -240,4 +241,28 @@ test('remoteApi: the menu and folder dialogs are answered on the device and neve
 
 test('the remote page lets the phone keyboard resize the layout, so the terminal stays above it', () => {
   assert.match(remoteHtml('<title>Houston</title><script type="module" src="app.js"></script>'), /interactive-widget=resizes-content/);
+});
+
+test('remoteApi: an elevated call asks for a step-up, signs it and sends it with the call; a cancelled passkey prompt sends nothing', async () => {
+  /** @type {any[]} */
+  const posts = [];
+  const fake = async (/** @type {string} */ url, /** @type {any} */ init) => {
+    posts.push([url, JSON.parse(init.body)]);
+    const body = url === '/api/stepup/options' ? { challenge: 'c-1', allowCredentials: [] } : { result: { result: 'allow' } };
+    return { status: 200, ok: true, json: async () => body };
+  };
+  let cancel = false;
+  const api = remoteApi({ fetch: /** @type {any} */ (fake), go: () => {}, EventSource: /** @type {any} */ (class {}), assert: async (o) => { if (cancel) throw new Error('NotAllowedError'); return { signed: o.challenge }; } });
+  assert.deepEqual(await api.approvals.decide('ap-1', 'once'), { result: 'allow' });
+  assert.deepEqual(posts, [
+    ['/api/stepup/options', { channel: 'approvals:decide', args: ['ap-1', 'once'] }],
+    ['/api/call', { channel: 'approvals:decide', args: ['ap-1', 'once'], assertion: { challenge: 'c-1', response: { signed: 'c-1' } } }],
+  ]);
+  posts.length = 0;
+  await api.logs.query({});
+  assert.equal(posts.length, 1, 'a look call takes no step-up');
+  posts.length = 0;
+  cancel = true;
+  await assert.rejects(api.mcp.answer(3, true), /cancelled, so nothing was done/);
+  assert.deepEqual(posts.map((p) => p[0]), ['/api/stepup/options']);
 });

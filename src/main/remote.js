@@ -12,11 +12,19 @@ import path from 'node:path';
 import * as passkeys from '@simplewebauthn/server';
 import { shellFile } from './shellguard.js';
 import { remoteHtml } from '../remote/page.js';
+import { remoteCaller } from './remote-caller.js';
 import {
   BODY_MAX, CALL_BURST, CALLS_PER_SECOND, CHALLENGE_TTL_MS, CODE_TRIES, CODE_TTL_MS, DEVICE_TTL_MS, LOCKOUT_FAILURES,
-  channelAccess, codeMatches, cookieToken, deviceLive, deviceName, eventServed, pairCode, remoteConfig,
+  STEP_UP_TTL_MS, STEP_UPS_PER_DEVICE, channelAccess, elevatedWhat, codeMatches, cookieToken, deviceLive, deviceName, eventServed, pairCode, remoteConfig,
   REFUSALS_LOGGED_PER_MINUTE, remoteLogLine, requestRefusal, serveCommand, setCookie, unlocked,
 } from '../shared/remote.js';
+
+/**
+ * What an elevated call's step-up is bound to: the channel and its exact arguments as JSON. The
+ * step-up's challenge carries this hash, so an assertion made for one call is no good for another.
+ * @param {unknown} channel @param {unknown[]} args
+ */
+export const callHash = (channel, args) => createHash('sha256').update(`${String(channel)}\0${JSON.stringify(args)}`).digest('hex');
 
 /** How often open event streams get a keep-alive and a check that their unlock still holds. */
 const SWEEP_MS = 25_000;
@@ -67,6 +75,8 @@ export function createRemote({ file, routes, rendererIndex, handlers, log, notif
   const challenges = new Map();
   /** @type {Map<string, { challenge: string, name: string, expires: number }>} */
   const pending = new Map();
+  /** Step-ups waiting for their call, by challenge. @type {Map<string, { device: string, channel: string, hash: string, expires: number }>} */
+  const stepUps = new Map();
   /** @type {{ code: string, expires: number, tries: number } | null} */
   let pairing = null;
   /** @type {Map<string, Set<http.ServerResponse>>} */
@@ -128,6 +138,7 @@ export function createRemote({ file, routes, rendererIndex, handlers, log, notif
     state.devices = state.devices.filter((d) => d.id !== id);
     unlocks.delete(id);
     challenges.delete(id);
+    dropStepUps(id);
     closeStreams(id);
     save();
   }
@@ -248,31 +259,58 @@ export function createRemote({ file, routes, rendererIndex, handlers, log, notif
     return options;
   }
 
+  /**
+   * A passkey assertion from the device's own credential, for this challenge, with user verification.
+   * A good one moves the credential's counter on.
+   * @param {Device} d @param {any} response @param {string} expectedChallenge
+   */
+  async function verifyAssertion(d, response, expectedChallenge) {
+    if (response?.id !== d.credential.id) return false;
+    try {
+      const v = await webauthn.verifyAuthenticationResponse({
+        response, expectedChallenge, expectedOrigin: origin(), expectedRPID: state.config.host, requireUserVerification: true,
+        credential: { id: d.credential.id, publicKey: new Uint8Array(Buffer.from(d.credential.publicKey, 'base64url')), counter: d.credential.counter, transports: /** @type {any} */ (d.credential.transports) },
+      });
+      if (!v.verified) return false;
+      // Never backwards: two step-ups can finish out of order. ponytail: a counting authenticator can
+      // still refuse the later-arriving lower count; platform passkeys keep 0, so it doesn't arise.
+      d.credential.counter = Math.max(d.credential.counter, v.authenticationInfo.newCounter);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * A failed unlock or step-up: five in a row lock the device until it's paired again at the PC.
+   * @param {Device} d @param {'unlock' | 'step-up'} what
+   */
+  function failed(d, what) {
+    d.failures += 1;
+    if (d.failures >= LOCKOUT_FAILURES) {
+      d.locked = true;
+      closeStreams(d.id);
+      unlocks.delete(d.id);
+      dropStepUps(d.id);
+      notify('Houston: a device was locked out', `${d.name} failed ${LOCKOUT_FAILURES} passkey checks in a row. Pair it again on the PC to use it.`);
+    }
+    save();
+    record({ device: d, outcome: d.locked ? `${what}: refused, locked out` : `${what}: refused` });
+    changed();
+  }
+
+  /** @param {string} id */
+  function dropStepUps(id) {
+    for (const [k, v] of stepUps) if (v.device === id) stepUps.delete(k);
+  }
+
   /** @param {Device} d @param {any} body */
   async function unlockVerify(d, body) {
     const ch = challenges.get(d.id);
     challenges.delete(d.id);
-    let ok = false;
-    if (ch && ch.expires > now() && body?.response?.id === d.credential.id) {
-      try {
-        const v = await webauthn.verifyAuthenticationResponse({
-          response: body.response, expectedChallenge: ch.challenge, expectedOrigin: origin(), expectedRPID: state.config.host, requireUserVerification: true,
-          credential: { id: d.credential.id, publicKey: new Uint8Array(Buffer.from(d.credential.publicKey, 'base64url')), counter: d.credential.counter, transports: /** @type {any} */ (d.credential.transports) },
-        });
-        if (v.verified) { ok = true; d.credential.counter = v.authenticationInfo.newCounter; }
-      } catch { ok = false; }
-    }
+    const ok = Boolean(ch && ch.expires > now()) && await verifyAssertion(d, body?.response, /** @type {{ challenge: string }} */ (ch).challenge);
     if (!ok) {
-      d.failures += 1;
-      if (d.failures >= LOCKOUT_FAILURES) {
-        d.locked = true;
-        closeStreams(d.id);
-        unlocks.delete(d.id);
-        notify('Houston: a device was locked out', `${d.name} failed to unlock ${LOCKOUT_FAILURES} times. Pair it again on the PC to use it.`);
-      }
-      save();
-      record({ device: d, outcome: d.locked ? 'unlock: refused, locked out' : 'unlock: refused' });
-      changed();
+      failed(d, 'unlock');
       return false;
     }
     d.failures = 0;
@@ -284,6 +322,48 @@ export function createRemote({ file, routes, rendererIndex, handlers, log, notif
     notify('Houston: the remote window was unlocked', `From ${d.name}.`);
     changed();
     return true;
+  }
+
+  /**
+   * A passkey challenge for one elevated call: a fresh nonce and the hash of the channel and its
+   * arguments, good for that call once, for STEP_UP_TTL_MS.
+   * @param {Device} d @param {any} body
+   */
+  async function stepUpOptions(d, body) {
+    const channel = body?.channel;
+    const access = channelAccess(channel);
+    if (!access.ok || access.cls !== 'elevated') return { status: 400, body: { error: 'That call needs no passkey check.' } };
+    if (!takeToken(d.id)) return { status: 429, body: { error: 'Too many calls: slow down.' } };
+    const args = Array.isArray(body?.args) ? body.args : [];
+    const t = now();
+    const mine = [...stepUps].filter(([, v]) => v.device === d.id);
+    for (const [k, v] of mine) if (v.expires <= t) stepUps.delete(k);
+    const live = mine.filter(([, v]) => v.expires > t);
+    if (live.length >= STEP_UPS_PER_DEVICE) stepUps.delete(live[0][0]);
+    const challenge = Buffer.concat([randomBytes(32), Buffer.from(callHash(channel, args), 'hex')]);
+    const options = await webauthn.generateAuthenticationOptions({
+      rpID: state.config.host, userVerification: 'required', timeout: STEP_UP_TTL_MS, challenge: new Uint8Array(challenge),
+      allowCredentials: [{ id: d.credential.id, transports: /** @type {any} */ (d.credential.transports) }],
+    });
+    stepUps.set(options.challenge, { device: d.id, channel, hash: callHash(channel, args), expires: t + STEP_UP_TTL_MS });
+    return { status: 200, body: options };
+  }
+
+  /**
+   * The step-up an elevated call carries: made for this device, this channel and these exact arguments,
+   * not yet used and not expired, and signed by the device's passkey with user verification. Used up
+   * whether it passes or not. 'stale' (used, run out or pushed out by newer ones, as a slow or busy
+   * phone can do) isn't held against the device; 'bad' (another call's, or a bad signature) is.
+   * @param {Device} d @param {string} channel @param {unknown[]} args @param {any} assertion
+   * @returns {Promise<'ok' | 'stale' | 'bad'>}
+   */
+  async function stepUpCheck(d, channel, args, assertion) {
+    const key = typeof assertion?.challenge === 'string' ? assertion.challenge : '';
+    const s = stepUps.get(key);
+    stepUps.delete(key);
+    if (!s || s.device !== d.id || s.expires <= now()) return 'stale';
+    if (s.channel !== channel || s.hash !== callHash(channel, args)) return 'bad';
+    return (await verifyAssertion(d, assertion.response, key)) ? 'ok' : 'bad';
   }
 
   /** @param {Device} d */
@@ -329,9 +409,25 @@ export function createRemote({ file, routes, rendererIndex, handlers, log, notif
     const args = Array.isArray(body?.args) ? body.args : [];
     // A device sees the last scan; only the PC forces a full rescan of the disk.
     if (channel === 'hub:scan') args.length = 0;
+    if (access.cls === 'elevated') {
+      if (!body?.assertion) return { status: 403, body: { error: 'This needs a passkey check on the device.' } };
+      const check = await stepUpCheck(d, /** @type {string} */ (channel), args, body.assertion);
+      if (check === 'stale') {
+        record({ device: d, channel, cls: access.cls, outcome: 'step-up: ran out' });
+        return { status: 403, body: { error: 'The passkey check ran out or was used already: try again.' } };
+      }
+      if (check === 'bad') {
+        failed(d, 'step-up');
+        return { status: 403, body: { error: d.locked ? 'The passkey check failed too often: pair this device again at the PC.' : 'The passkey check failed.' } };
+      }
+      d.failures = 0;
+      save();
+      notify('Houston: a remote device acted', `${d.name} ${elevatedWhat(/** @type {string} */ (channel))}.`);
+    }
     try {
-      const result = await fn(...args);
-      record({ device: d, channel, cls: access.cls, outcome: 'ok' });
+      // The name and the start of the id: two devices can share a name.
+      const result = await remoteCaller.run(`${d.name} (${d.id.slice(0, 8)})`, () => fn(...args));
+      record({ device: d, channel, cls: access.cls, outcome: access.cls === 'elevated' ? 'ok, with a passkey' : 'ok' });
       return { status: 200, body: { result } };
     } catch (err) {
       record({ device: d, channel, cls: access.cls, outcome: 'error' });
@@ -397,6 +493,7 @@ export function createRemote({ file, routes, rendererIndex, handlers, log, notif
         return json(res, 200, { ok: true });
       }
       if (!open) return json(res, 401, { error: 'Locked.' });
+      if (pathname === '/api/stepup/options') { const r = await stepUpOptions(device, body); return json(res, r.status, r.body); }
       if (pathname === '/api/call') { const r = await call(device, body); return json(res, r.status, r.body); }
     } catch (err) {
       return json(res, 400, { error: err instanceof Error ? err.message : String(err) });
