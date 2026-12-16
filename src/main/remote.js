@@ -403,7 +403,7 @@ export function createRemote({ file, routes, rendererIndex, handlers, log, notif
       return { status: 403, body: { error: access.why } };
     }
     const fn = handlers.get(/** @type {string} */ (channel));
-    if (!fn) return { status: 404, body: { error: 'Not available.' } };
+    if (typeof fn !== 'function') return { status: 404, body: { error: 'Not available.' } };
     if (!takeToken(d.id)) return { status: 429, body: { error: 'Too many calls: slow down.' } };
     touch(d);
     const args = Array.isArray(body?.args) ? body.args : [];
