@@ -426,7 +426,7 @@ export function createRemote({ file, routes, rendererIndex, handlers, log, notif
     }
     try {
       // The name and the start of the id: two devices can share a name.
-      const result = await remoteCaller.run(`${d.name} (${d.id.slice(0, 8)})`, () => fn(...args));
+      const result = await remoteCaller.run(`${d.name} (${d.id.slice(0, 8)})`, fn, ...args);
       record({ device: d, channel, cls: access.cls, outcome: access.cls === 'elevated' ? 'ok, with a passkey' : 'ok' });
       return { status: 200, body: { result } };
     } catch (err) {
