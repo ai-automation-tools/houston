@@ -19,11 +19,12 @@ export const TYPING_BATCH_MS = 16;
 const LOCAL = new Set(['layout:save', 'term:resize']);
 
 /**
- * @param {{ fetch?: typeof fetch, EventSource?: typeof EventSource, go?: (url: string) => void, spec?: Record<string, any>, wait?: (fn: () => void, ms: number) => void, local?: Record<string, (...args: any[]) => unknown> }} [deps]
+ * @param {{ fetch?: typeof fetch, EventSource?: typeof EventSource, go?: (url: string) => void, spec?: Record<string, any>, wait?: (fn: () => void, ms: number) => void, local?: Record<string, (...args: any[]) => unknown>, assert?: (options: any) => Promise<unknown> }} [deps]
  *   local: invokes the device answers itself, never sent: the native menu and folder dialogs open on
  *   the PC's screen, so the remote window has its own (remote/menu.js, remote/picker.js).
+ *   assert: the passkey prompt for an elevated call's step-up; resolves the assertion as JSON.
  */
-export function remoteApi({ fetch: doFetch = (...a) => fetch(...a), EventSource: ES = globalThis.EventSource, go = (u) => location.assign(u), spec = ACC_SPEC, wait = (fn, ms) => setTimeout(fn, ms), local = {} } = {}) {
+export function remoteApi({ fetch: doFetch = (...a) => fetch(...a), EventSource: ES = globalThis.EventSource, go = (u) => location.assign(u), spec = ACC_SPEC, wait = (fn, ms) => setTimeout(fn, ms), local = {}, assert = passkeyAssertion } = {}) {
   /** @type {Map<string, Set<(...args: any[]) => void>>} */
   const listeners = new Map();
   /** @type {EventSource | null} */
@@ -40,16 +41,40 @@ export function remoteApi({ fetch: doFetch = (...a) => fetch(...a), EventSource:
     source.addEventListener('locked', () => go(UNLOCK_PAGE));
   }
 
+  /** @param {string} url @param {unknown} payload */
+  async function post(url, payload) {
+    const r = await doFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    if (r.status === 401) { go(UNLOCK_PAGE); throw new Error('The remote window is locked.'); }
+    const body = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+    if (!r.ok) throw new Error(body?.error ?? `HTTP ${r.status}`);
+    return body;
+  }
+
+  /**
+   * An elevated call's step-up: a challenge made for this channel and these arguments, signed by the
+   * device's passkey (Face ID, a fingerprint or the PIN), good for this one call.
+   * @param {string} channel @param {unknown[]} args
+   */
+  async function stepUp(channel, args) {
+    const options = await post('/api/stepup/options', { channel, args });
+    let response;
+    try {
+      response = await assert(options);
+    } catch {
+      throw new Error('The passkey check was cancelled, so nothing was done.');
+    }
+    return { challenge: options.challenge, response };
+  }
+
   /** @param {string} channel @param {unknown[]} args */
   async function call(channel, args) {
     // JSON has no undefined: drop trailing ones, as an IPC call would leave them unset.
     const sent = [...args];
     while (sent.length && sent.at(-1) === undefined) sent.pop();
-    const r = await doFetch('/api/call', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ channel, args: sent }) });
-    if (r.status === 401) { go(UNLOCK_PAGE); throw new Error('The remote window is locked.'); }
-    const body = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
-    if (!r.ok) throw new Error(body?.error ?? `HTTP ${r.status}`);
-    return body.result;
+    const payload = channelAccess(channel).cls === 'elevated'
+      ? { channel, args: sent, assertion: await stepUp(channel, sent) }
+      : { channel, args: sent };
+    return (await post('/api/call', payload)).result;
   }
 
   /** @type {Map<unknown, string>} */
@@ -92,4 +117,13 @@ export function remoteApi({ fetch: doFetch = (...a) => fetch(...a), EventSource:
   }));
 
   return build(spec);
+}
+
+/**
+ * The browser's passkey prompt for a step-up's options, the assertion as JSON for the server.
+ * @param {any} options
+ */
+async function passkeyAssertion(options) {
+  const credential = /** @type {PublicKeyCredential} */ (await navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options) }));
+  return credential.toJSON();
 }

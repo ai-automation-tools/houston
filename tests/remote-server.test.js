@@ -9,6 +9,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { createRemote } from '../src/main/remote.js';
+import { remoteVia } from '../src/main/remote-caller.js';
 import { shellRoutes } from '../src/main/shellguard.js';
 import { BODY_MAX, CALL_BURST, DEVICE_TTL_MS, IDLE_MS, REFUSALS_LOGGED_PER_MINUTE } from '../src/shared/remote.js';
 import { softAuthenticator } from './helpers/authenticator.js';
@@ -60,6 +61,7 @@ async function setup() {
     ['term:write', (...a) => { calls.push(['term:write', ...a]); }],
     ['mcp:answer', (...a) => { calls.push(['mcp:answer', ...a]); }],
     ['remote:pair', () => { calls.push(['remote:pair']); }],
+    ['approvals:decide', (...a) => { calls.push(['approvals:decide', ...a, remoteVia()]); return { result: 'allow' }; }],
   ]));
   const remote = createRemote({
     file: path.join(dir, 'remote.json'),
@@ -91,8 +93,18 @@ async function unlock(s, auth, cookie) {
   return Object.assign(await request(s.port, { method: 'POST', path: '/api/unlock/verify', headers: { cookie }, body: { response } }), { response });
 }
 
-/** @param {Awaited<ReturnType<typeof setup>>} s @param {string} cookie @param {string} channel @param {unknown[]} [args] */
-const call = (s, cookie, channel, args = []) => request(s.port, { method: 'POST', path: '/api/call', headers: { cookie }, body: { channel, args } });
+/** @param {Awaited<ReturnType<typeof setup>>} s @param {string} cookie @param {string} channel @param {unknown[]} [args] @param {unknown} [assertion] */
+const call = (s, cookie, channel, args = [], assertion = undefined) => request(s.port, { method: 'POST', path: '/api/call', headers: { cookie }, body: assertion ? { channel, args, assertion } : { channel, args } });
+
+/**
+ * A step-up for one elevated call, signed by `auth`.
+ * @param {Awaited<ReturnType<typeof setup>>} s @param {ReturnType<typeof softAuthenticator>} auth @param {string} cookie @param {string} channel @param {unknown[]} args
+ */
+async function stepUp(s, auth, cookie, channel, args) {
+  const o = await request(s.port, { method: 'POST', path: '/api/stepup/options', headers: { cookie }, body: { channel, args } });
+  assert.equal(o.status, 200, o.text);
+  return { challenge: o.body.challenge, response: auth.assert({ challenge: o.body.challenge, origin: ORIGIN, rpId: HOST }) };
+}
 
 test('every request is refused without the right Host, the allowed login, and the Origin on a POST', async () => {
   const s = await setup();
@@ -170,7 +182,7 @@ test('a passkey made for another site, or without user verification, pairs nothi
   } finally { s.done(); }
 });
 
-test('an unlocked device runs look and act calls with their arguments; elevated, PC-only and unknown calls never reach a handler', async () => {
+test('an unlocked device runs look and act calls with their arguments; elevated calls with no passkey check, PC-only and unknown calls never reach a handler', async () => {
   const s = await setup();
   try {
     const { cookie } = await pairDevice(s, softAuthenticator());
@@ -180,7 +192,7 @@ test('an unlocked device runs look and act calls with their arguments; elevated,
     const e = await call(s, cookie, 'git:status');
     assert.deepEqual([e.status, e.body.error], [400, 'not a repo']);
     assert.equal((await call(s, cookie, 'term:write', [1, 'ls\r'])).status, 200);
-    for (const [ch, why] of [['mcp:answer', /R4/], ['remote:pair', /Only at the PC/], ['__proto__', /knows/]]) {
+    for (const [ch, why] of [['mcp:answer', /passkey check/], ['remote:pair', /Only at the PC/], ['__proto__', /knows/]]) {
       const x = await call(s, cookie, ch, ['ls\r']);
       assert.equal(x.status, 403, ch);
       assert.match(x.body.error, why);
@@ -367,5 +379,58 @@ test('a device can revoke a device and turn the remote window off, but not pair,
       const r = await call(s, cookie, ch, [{ login: 'thief@github' }]);
       assert.equal(r.status, 403, ch);
     }
+  } finally { s.done(); }
+});
+
+test('an elevated call runs once per passkey step-up made for it: never replayed, late, for other arguments or another call, or from another key; only the last three count toward lockout', async () => {
+  const s = await setup();
+  try {
+    const auth = softAuthenticator();
+    const { cookie } = await pairDevice(s, auth);
+    const ok = await stepUp(s, auth, cookie, 'mcp:answer', [7, true]);
+    const r = await call(s, cookie, 'mcp:answer', [7, true], ok);
+    assert.equal(r.status, 200, r.text);
+    assert.ok(s.notes.some((n) => /Phone answered an agent's command/.test(n)), 'the PC is told');
+    assert.ok(s.logs.some((l) => l.includes('"mcp:answer"') && l.includes('ok, with a passkey')));
+    // The Core hears which device answered (approval.decided's via).
+    const d = await call(s, cookie, 'approvals:decide', ['ap-1', 'once'], await stepUp(s, auth, cookie, 'approvals:decide', ['ap-1', 'once']));
+    assert.equal(d.status, 200, d.text);
+
+    // Used, or run out: refused, but not held against the device (a slow phone does this).
+    const late = await stepUp(s, auth, cookie, 'mcp:answer', [9, true]);
+    s.clock.t += 61_000;
+    for (const [why, a, args] of [['replayed', ok, [7, true]], ['late', late, [9, true]]]) {
+      const x = await call(s, cookie, 'mcp:answer', /** @type {unknown[]} */ (args), a);
+      assert.equal(x.status, 403, String(why));
+      assert.match(x.body.error, /ran out or was used already/, String(why));
+    }
+    // Made for other arguments or another call, or signed by another key: refused and counted.
+    const thief = softAuthenticator();
+    const forged = async () => {
+      const o = await request(s.port, { method: 'POST', path: '/api/stepup/options', headers: { cookie }, body: { channel: 'mcp:answer', args: [1, true] } });
+      return { challenge: o.body.challenge, response: thief.assert({ challenge: o.body.challenge, origin: ORIGIN, rpId: HOST }) };
+    };
+    const counted = [
+      ['other arguments', () => stepUp(s, auth, cookie, 'mcp:answer', [7, true]), 'mcp:answer', [8, true]],
+      ['another call', () => stepUp(s, auth, cookie, 'mcp:answer', ['ap-1', 'once']), 'approvals:decide', ['ap-1', 'once']],
+      ['another key', forged, 'mcp:answer', [1, true]],
+      ['another key', forged, 'mcp:answer', [1, true]],
+    ];
+    for (const [why, make, ch, args] of counted) {
+      const x = await call(s, cookie, /** @type {string} */ (ch), /** @type {unknown[]} */ (args), await /** @type {() => any} */ (make)());
+      assert.equal(x.status, 403, String(why));
+      assert.match(x.body.error, /passkey check failed\.$/, String(why));
+    }
+    assert.deepEqual(s.calls, [['mcp:answer', 7, true], ['approvals:decide', 'ap-1', 'once', s.calls[1][3]]]);
+    assert.match(String(s.calls[1][3]), /^Phone \([0-9a-f-]{8}\)$/, 'the Core hears the device\'s name and the start of its id');
+    assert.equal((await request(s.port, { method: 'POST', path: '/api/stepup/options', headers: { cookie }, body: { channel: 'term:write', args: [] } })).status, 400, 'only elevated calls take a step-up');
+
+    // The fifth counted failure in a row locks the device out.
+    const x = await call(s, cookie, 'mcp:answer', [1, true], await forged());
+    assert.equal(x.status, 403);
+    assert.match(x.body.error, /pair this device again/);
+    assert.ok(s.notes.some((n) => /locked out/.test(n)));
+    assert.equal((await call(s, cookie, 'logs:query')).status, 401, 'a locked-out device gets nothing');
+    assert.equal(s.calls.length, 2);
   } finally { s.done(); }
 });

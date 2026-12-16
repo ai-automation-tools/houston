@@ -55,14 +55,13 @@ export const EVENT_CLASS = Object.freeze({
   'a11y:changed': 'pc', 'remote:changed': 'pc', 'shortcut': 'pc',
 });
 
-/** What this build serves: `act` since R2; R4 adds `elevated` (ROADMAP Milestone R). */
+/** What this build serves: all three classes since R4 (ROADMAP Milestone R); *elevated* only with a passkey step-up per call. */
 // *look* holds no tool-call arguments, asked commands or chat text (they can carry secrets) and starts
 // no probe: those are *act*.
-export const SERVED = Object.freeze(new Set(['look', 'act']));
+export const SERVED = Object.freeze(new Set(['look', 'act', 'elevated']));
 
 /** Why a class isn't served, for the refusal the remote window shows. */
 export const REFUSED_WHY = Object.freeze({
-  elevated: 'Not in the remote window yet (Milestone R4). Use the window on the PC.',
   pc: 'Only at the PC.',
   unknown: 'Not a call the remote window knows.',
 });
@@ -87,6 +86,9 @@ export const DEVICE_TTL_MS = 30 * 24 * 60 * 60_000;
 export const CODE_TTL_MS = 2 * 60_000;
 export const CHALLENGE_TTL_MS = 2 * 60_000;
 export const LOCKOUT_FAILURES = 5;
+/** A step-up is good for its one call for this long (ADR-007); a device may have this many waiting. */
+export const STEP_UP_TTL_MS = 60_000;
+export const STEP_UPS_PER_DEVICE = 4;
 export const CODE_TRIES = 5;
 export const BODY_MAX = 1024 * 1024;
 /** Calls a device may make, as a burst and per second after it. */
@@ -200,3 +202,13 @@ export const serveCommand = (port) => `tailscale serve --bg --https=443 http://1
  * @param {{ time: string, device?: string, channel?: string, cls?: string, outcome: string }} e
  */
 export const remoteLogLine = (e) => `${JSON.stringify({ time: e.time, device: e.device ?? null, channel: e.channel ?? null, class: e.cls ?? null, outcome: e.outcome })}\n`;
+
+/** What the PC's notification says a device did, for the elevated calls an operator would recognise. */
+const ELEVATED_WHAT = /** @type {Record<string, string>} */ ({
+  'mcp:answer': "answered an agent's command", 'approvals:decide': 'answered an approval card', 'agents:create': 'created an agent',
+  'agents:lifecycle': 'changed an agent', 'integrations:install': 'installed an MCP server', 'integrations:remove': 'removed an MCP server',
+  'integrations:deleteSecret': 'deleted a secret', 'prefs:set': 'changed a setting', 'prefs:restart': 'restarted Houston',
+  'profile:switch': 'switched profile', 'profile:create': 'created a profile',
+});
+/** @param {string} channel */
+export const elevatedWhat = (channel) => ELEVATED_WHAT[channel] ?? `ran ${channel}`;

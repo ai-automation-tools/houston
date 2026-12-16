@@ -227,7 +227,8 @@ test('approval.list and approval.decide: the inbox over the pipe', async (t) => 
   assert.deepEqual([card.identity, card.resource.id], ['local:dev', 'example.com:443']);
   await assert.rejects(s.call('approval.decide', { id: card.id, answer: 'sure' }), (e) => e.code === 'bad_request');
   await assert.rejects(s.call('approval.decide', { answer: 'once' }), (e) => e.code === 'bad_request');
-  assert.deepEqual(await s.call('approval.decide', { id: card.id, answer: 'session' }), { result: 'allow' });
+  for (const via of ['', 'x'.repeat(65), 'Phone\nforged line', 7]) await assert.rejects(s.call('approval.decide', { id: card.id, answer: 'once', via }), (e) => e.code === 'bad_request', JSON.stringify(via));
+  assert.deepEqual(await s.call('approval.decide', { id: card.id, answer: 'session', via: 'Phone' }), { result: 'allow' });
   assert.equal((await waiting).result, 'allow');
   await assert.rejects(s.call('approval.decide', { id: card.id, answer: 'deny' }), (e) => e.code === 'not_found');
   s.approvals.endSession('s1');
@@ -505,6 +506,9 @@ test('the window key (HOU-SEC-004): the first pairs, another is refused, and wit
   assert.match(other.message, /--unpair/);
   assert.ok([...s.audit.events()].some((e) => e.type === 'control.denied' && e.decision.reasons[0] === 'another window is paired with this Core'));
   assert.equal((await plain('session.list', {}, { windowKey: 'short' }).catch((e) => e)).code, 'not_paired');
+  // Only the window names a remote device on an answer (ADR-007): from anyone else `via` is refused at once.
+  const forged = await plain('approval.decide', { id: 'x', answer: 'once', via: 'Phone' }).catch((e) => e);
+  assert.deepEqual([forged.code, forged.message], ['bad_request', 'via comes only from the paired window']);
   // The window open: ctl's admin call becomes a card, and Deny refuses it.
   const asked = plain('grant.add', { identity: 'local:dev', resource: 'net:example.com:443', permission: 'connect' });
   let card;
