@@ -19,9 +19,11 @@ export const TYPING_BATCH_MS = 16;
 const LOCAL = new Set(['layout:save', 'term:resize']);
 
 /**
- * @param {{ fetch?: typeof fetch, EventSource?: typeof EventSource, go?: (url: string) => void, spec?: Record<string, any> }} [deps]
+ * @param {{ fetch?: typeof fetch, EventSource?: typeof EventSource, go?: (url: string) => void, spec?: Record<string, any>, wait?: (fn: () => void, ms: number) => void, local?: Record<string, (...args: any[]) => unknown> }} [deps]
+ *   local: invokes the device answers itself, never sent: the native menu and folder dialogs open on
+ *   the PC's screen, so the remote window has its own (remote/menu.js, remote/picker.js).
  */
-export function remoteApi({ fetch: doFetch = (...a) => fetch(...a), EventSource: ES = globalThis.EventSource, go = (u) => location.assign(u), spec = ACC_SPEC, wait = (fn, ms) => setTimeout(fn, ms) } = {}) {
+export function remoteApi({ fetch: doFetch = (...a) => fetch(...a), EventSource: ES = globalThis.EventSource, go = (u) => location.assign(u), spec = ACC_SPEC, wait = (fn, ms) => setTimeout(fn, ms), local = {} } = {}) {
   /** @type {Map<string, Set<(...args: any[]) => void>>} */
   const listeners = new Map();
   /** @type {EventSource | null} */
@@ -76,6 +78,8 @@ export function remoteApi({ fetch: doFetch = (...a) => fetch(...a), EventSource:
   const build = (node) => Object.fromEntries(Object.entries(node).map(([key, leaf]) => {
     if (typeof leaf !== 'string') return [key, build(leaf)];
     const [kind, channel] = leaf.split(' ');
+    const own = Object.hasOwn(local, channel) ? local[channel] : null;
+    if (kind === 'invoke' && own) return [key, (/** @type {unknown[]} */ ...args) => Promise.resolve().then(() => own(...args))];
     if (kind === 'invoke') return [key, (/** @type {unknown[]} */ ...args) => (LOCAL.has(channel) ? Promise.resolve(undefined) : call(channel, args))];
     if (kind === 'send') return [key, (/** @type {unknown[]} */ ...args) => send(channel, args)];
     return [key, (/** @type {(...args: any[]) => void} */ fn) => {

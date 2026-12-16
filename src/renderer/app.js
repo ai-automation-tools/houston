@@ -1308,6 +1308,7 @@ reportBounds();
 // No tabs brought back (none saved, or Settings says start with Home): Home.
 // The remote window (ADR-007): the PC's running terminals, each with its recent output.
 if (REMOTE) {
+  import('./phone.js').then((m) => m.mountPhone({ appEl, mainEl, terminals }), () => {});
   api.term.list().then((/** @type {any[]} */ list) => {
     for (const t of list) terminals.attach(t, t.backlog);
     if (list.length) setTerminalOpen(true);

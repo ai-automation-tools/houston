@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { absPath, defaultAction, faviconEntry, faviconUrls, fileMenu, flatten, flattenBookmarks, isContainer, nodeAt, rootFolders, search, terminalDir } from '../src/shared/tree.js';
+import { absPath, defaultAction, faviconEntry, faviconUrls, fileMenu, flatten, folderChoices, flattenBookmarks, isContainer, nodeAt, rootFolders, search, terminalDir } from '../src/shared/tree.js';
 
 const scan = { base: 'D:/work', home: 'C:/Users/dev' };
 
@@ -138,4 +138,12 @@ test('nodeAt finds the Files folder at a picked path, whatever its slashes and c
   assert.equal(nodeAt('C:\\Users\\dev', { ...scan, tree })?.id, '~');
   assert.equal(nodeAt('D:\\work\\Projects\\app\\README.md', { ...scan, tree }), null);
   assert.equal(nodeAt('E:\\elsewhere', { ...scan, tree }), null);
+});
+
+test('folderChoices offers the tree\'s folders with a path on disk: the top two levels, or what matches the filter', () => {
+  const s = { ...scan, tree };
+  assert.deepEqual(folderChoices(s, '').map((f) => f.dir), ['D:/work/Projects/Lab', 'C:/Users/dev']);
+  assert.deepEqual(folderChoices(s, 'emp'), [{ name: 'empty', trail: 'Projects / Lab', dir: 'D:/work/Projects/Lab/empty' }]);
+  assert.deepEqual(folderChoices(s, 'readme'), [], 'files are never offered');
+  assert.deepEqual(folderChoices({ ...scan }, ''), []);
 });

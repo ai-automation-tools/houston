@@ -10,6 +10,7 @@ import { ACC_SPEC } from '../src/remote/spec.js';
 import { remoteApi } from '../src/remote/acc.js';
 import { remoteHtml } from '../src/remote/page.js';
 import { preloadSpec } from './helpers/preload-spec.js';
+import { KEY_ROW, keySequence, withCtrl } from '../src/shared/keys.js';
 
 const root = path.join(import.meta.dirname, '..');
 const read = (/** @type {string} */ p) => fs.readFileSync(path.join(root, p), 'utf8');
@@ -209,4 +210,34 @@ test('the remote page and its scripts call nothing but their own origin and writ
     assert.doesNotMatch(text, /https?:\/\//, f);
     assert.doesNotMatch(text, /innerHTML|outerHTML|insertAdjacentHTML|eval\(/, f);
   }
+});
+
+test('the key row: Esc, Tab and arrows in either cursor-key mode; a latched Ctrl changes one typed character', () => {
+  assert.deepEqual(KEY_ROW.map((k) => k.id), ['esc', 'tab', 'ctrl', 'left', 'up', 'down', 'right']);
+  assert.equal(keySequence('esc'), '\x1b');
+  assert.equal(keySequence('tab'), '\t');
+  assert.equal(keySequence('up'), '\x1b[A');
+  assert.equal(keySequence('left', true), '\x1bOD', 'application cursor mode, as vim sets it');
+  assert.equal(keySequence('ctrl'), '');
+  assert.equal(withCtrl('c'), '\x03');
+  assert.equal(withCtrl('C'), '\x03');
+  assert.equal(withCtrl('['), '\x1b');
+  assert.equal(withCtrl(' '), '\x00');
+  assert.equal(withCtrl('1'), '1');
+  assert.equal(withCtrl('ls'), 'ls', 'a soft keyboard\'s word goes through');
+});
+
+test('remoteApi: the menu and folder dialogs are answered on the device and never sent to the PC', async () => {
+  /** @type {string[]} */
+  const sent = [];
+  const fake = async (/** @type {string} */ _u, /** @type {any} */ init) => { sent.push(JSON.parse(init.body).channel); return { status: 200, ok: true, json: async () => ({ result: 'pc' }) }; };
+  const api = remoteApi({ fetch: /** @type {any} */ (fake), go: () => {}, EventSource: /** @type {any} */ (class {}), local: { 'menu:popup': (items) => `local:${items.length}`, 'workspace:pick': () => 'D:/work' } });
+  assert.equal(await api.menu([{ id: 'a', label: 'A' }]), 'local:1');
+  assert.equal(await api.workspace.pick(), 'D:/work');
+  assert.equal(await api.agents.pickFolder(), 'pc', 'a channel with no local answer still goes to the PC');
+  assert.deepEqual(sent, ['agents:pickFolder']);
+});
+
+test('the remote page lets the phone keyboard resize the layout, so the terminal stays above it', () => {
+  assert.match(remoteHtml('<title>Houston</title><script type="module" src="app.js"></script>'), /interactive-widget=resizes-content/);
 });

@@ -9,7 +9,7 @@
 export function remoteHtml(html) {
   /** @type {[string, string][]} */
   const edits = [
-    ['<title>Houston</title>', '<title>Houston · remote</title>\n  <meta name="viewport" content="width=device-width, initial-scale=1">'],
+    ['<title>Houston</title>', '<title>Houston · remote</title>\n  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">'],
     ['<script type="module" src="app.js"></script>',
       '<link rel="stylesheet" href="remote/remote.css">\n  <script type="module" src="remote/install.js"></script>\n  <script type="module" src="app.js"></script>'],
   ];
