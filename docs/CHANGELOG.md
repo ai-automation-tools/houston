@@ -15,6 +15,7 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
+- **The remote window works from a real phone.** Paired and unlocked over the tailnet with a real fingerprint passkey, not only the virtual one the tests use; Milestone R is done. *Milestone R.*
 - **A pasted run of line breaks can't freeze the terminal.** `pasteLines()` and `pasteLabel()` trimmed trailing line breaks with a regex that backtracked exponentially on CRLFs that don't end the text (24 took a second, 40 would take days); they now trim in one pass. *Security sweep 2026-12-15, CodeQL #15–16.*
 - **The security invariants have their own page.** The 41 module rules moved verbatim from `AGENTS.md` to [security-invariants.md](security-invariants.md), grouped by module; `AGENTS.md` keeps the 12 cross-cutting ones and a pointer, and drops the history, the stack table and the long reading list.
 - **Answers and admin from a paired device, each with a passkey (R4).** A paired device can now answer an agent's command and approval cards, install or remove MCP servers, change settings and switch profiles. Each one asks for Face ID, a fingerprint or the PIN first, and that check is good for that one action, once, within a minute. The PC gets a notification for each, and the audit's `approval.decided` names the device that answered. A cancelled check does nothing and leaves the card or ask up. *Milestone R, R4.*

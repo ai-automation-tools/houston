@@ -24,6 +24,7 @@ export const DOC_TOPICS = /** @type {const} */ ({
   health: ['health.html', 'Health'],
   connections: ['connections.html', 'Connections'],
   projects: ['projects.html', 'Projects'],
+  remote: ['remote.html', 'Remote window'],
   files: ['files.html', 'Files'],
   bookmarks: ['bookmarks.html', 'Bookmarks'],
   recent: ['recent.html', 'Recent'],

@@ -100,6 +100,7 @@ npm start
 | Connect Claude Code | [Connect Claude Code](https://houston.ai-automation-tools.dev/docs/claude-code.html) |
 | Turn on the Chat tab | [Chat tab](https://houston.ai-automation-tools.dev/docs/chat.html) |
 | Show Cronsole's tasks | [Cron tab](https://houston.ai-automation-tools.dev/docs/cronsole.html) |
+| Open Houston on your phone or laptop over Tailscale | [Remote window](https://houston.ai-automation-tools.dev/docs/remote.html) |
 | Put two agents in a debate, a podcast or a collaboration | [Roundtable](https://github.com/ai-automation-tools/roundtable): its web page in a browser tab, each agent's CLI in a terminal tab |
 
 ## ⌨️ Shortcuts
