@@ -342,7 +342,7 @@ Added 2026-12-03 (Mike's call, [ADR-005](decisions/adr-005-project-hub-built-in.
 - [x] E5: Hub's project pages (repos with their state, skills, CLI runtimes, roadmaps, READMEs) as a Houston page. *Done 2026-12-09, roadmap run: **View › Projects** (or the palette) opens `acc://projects/`, drawn from the built-in engine's last scan (`hub.overview()`): totals, each repo with its group, branch, state, last commit, roadmap progress (linked to its `docs/ROADMAP.md`) and README, each CLI runtime with its skill, command, sub-agent, hook, MCP server and plugin counts, the READMEs, live sites and drafts. `projectsData()` and `projectsBody()` in `src/shared/projects.js` (`tests/projects.test.js`); the page runs no scripts, opens from the app only, links only to ids in the scan and http(s) sites, and an `acc://doc/` page may open from it (`isAllowedNavigation()`). `npm run smoke` opens it and follows a README link; the browser demo draws it from made-up data. Site: Projects page (`houston-site`, same branch)*
 - [ ] E6: Retire the standalone Hub on Mike's machine: back up, then stop its watchdog task and server, and archive the project-hub repo (Mike's call at the time).
 
-### 📱 Milestone R: the remote window
+### 📱 Milestone R: the remote window (done 2026-12-16)
 
 Added 2026-12-15 (Mike's call, [ADR-007](decisions/adr-007-remote-window.md)). Houston's own window in a phone or laptop browser over the tailnet: a listener on `127.0.0.1` behind `tailscale serve`, a paired device with a passkey, and every window call in a class (look, act, elevated, PC only).
 
@@ -351,6 +351,7 @@ Added 2026-12-15 (Mike's call, [ADR-007](decisions/adr-007-remote-window.md)). H
 - [x] R2: the *act* class: terminals, chat, dev servers, agent sessions, tabs on the PC, Stop All, turning it off and revoking from the device — 2026-12-15 (plus the MCP activity, the chat transcript and Connections the R1 review held back; a device attaches the PC's running terminals with their recent output and never resizes them; tested live on the tailnet with a virtual passkey)
 - [x] R3: the phone pass, a terminal key row, an HTML menu and a folder picker over the sidebar's tree — 2026-12-15 (tested live on the tailnet at 390×844 with touch: drawers, 16px fields and 36px targets, ↑ and a latched Ctrl+C from the key row, the shell menu as a bottom sheet, the picker returning a path; no swipe to close a drawer yet)
 - [x] R4: the *elevated* class, each call with a passkey step-up bound to its channel and arguments; the Core's `via` field on an answer's audit event; HOU-SEC-004 rewritten — 2026-12-15 (tested live on the tailnet with a virtual passkey: a setting changed and an MCP answer each took their own passkey check, no user verification and a cancelled prompt changed nothing; the approval card's path to the Core and its `via` are covered by unit tests, not live)
+- [x] Tried on a real phone: an Android phone on the tailnet paired with the one-time code and a real fingerprint passkey, opened Home, the sidebar and the terminals, and was refused the two *pc* channels it asked for (`remote:info`, `tabs:restore`) — 2026-12-16. Setup steps for users are on [Remote window](https://houston.ai-automation-tools.dev/docs/remote.html)
 
 ### 🧹 Modern web platform (modern-web-guidance scan 2026-11-16)
 
