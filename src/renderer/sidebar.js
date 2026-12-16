@@ -214,8 +214,9 @@ export class Sidebar {
     window.setInterval(() => { this.checkHub(); this.checkCron(); }, 60_000);
     this.recent = await this.api.recent.list();
     this.renderRecent();
-    this.calls = await this.api.mcp.log();
-    this.work = await this.api.activity.list();
+    // The remote window refuses these (ADR-007: they hold what agents were asked); the rest still loads.
+    this.calls = await this.api.mcp.log().catch(() => []);
+    this.work = await this.api.activity.list().catch(() => []);
     await this.loadRuns();
     await Promise.all([this.loadFiles(), this.loadBookmarks()]);
     // Hub rescans on its own; reload the tree when it says so, no Retry needed.

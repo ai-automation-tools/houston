@@ -1297,7 +1297,8 @@ api.onShortcut(runAction);
 
 reportBounds();
 // No tabs brought back (none saved, or Settings says start with Home): Home.
-api.tabs.restore().then((/** @type {number} */ n) => { if (!n && !tabEls.size) showHome(); });
+// The remote window can't restore the PC's tabs (ADR-007), so it opens on Home.
+api.tabs.restore().then((/** @type {number} */ n) => { if (!n && !tabEls.size) showHome(); }, () => { if (!tabEls.size) showHome(); });
 showSpace(space);
 marks.load().catch(() => {});
 sidebar.load();
