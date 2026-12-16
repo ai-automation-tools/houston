@@ -4,13 +4,24 @@
 // EventSource on /api/events. A 401 means the unlock ran out: back to the unlock page.
 
 import { ACC_SPEC } from './spec.js';
+import { channelAccess } from '../shared/remote.js';
 
 const UNLOCK_PAGE = '/remote/unlock.html';
+/** Keystrokes to one terminal, sent together after this long: one request per burst, not per key. */
+export const TYPING_BATCH_MS = 16;
+
+/**
+ * What a device keeps to itself: its panel sizes don't overwrite the PC's, and it never resizes the PC's
+ * terminals (output keeps the PC's width).
+ * ponytail: a shared terminal has one size, the PC's; a device-sized view needs a second PTY or a
+ * renderer-side reflow.
+ */
+const LOCAL = new Set(['layout:save', 'term:resize']);
 
 /**
  * @param {{ fetch?: typeof fetch, EventSource?: typeof EventSource, go?: (url: string) => void, spec?: Record<string, any> }} [deps]
  */
-export function remoteApi({ fetch: doFetch = (...a) => fetch(...a), EventSource: ES = globalThis.EventSource, go = (u) => location.assign(u), spec = ACC_SPEC } = {}) {
+export function remoteApi({ fetch: doFetch = (...a) => fetch(...a), EventSource: ES = globalThis.EventSource, go = (u) => location.assign(u), spec = ACC_SPEC, wait = (fn, ms) => setTimeout(fn, ms) } = {}) {
   /** @type {Map<string, Set<(...args: any[]) => void>>} */
   const listeners = new Map();
   /** @type {EventSource | null} */
@@ -39,12 +50,34 @@ export function remoteApi({ fetch: doFetch = (...a) => fetch(...a), EventSource:
     return body.result;
   }
 
+  /** @type {Map<unknown, string>} */
+  const typed = new Map();
+  /** @param {unknown} id @param {unknown} data */
+  function type(id, data) {
+    const first = !typed.has(id);
+    typed.set(id, (typed.get(id) ?? '') + String(data));
+    if (!first) return;
+    wait(() => {
+      const text = typed.get(id) ?? '';
+      typed.delete(id);
+      call('term:write', [id, text]).catch(() => {});
+    }, TYPING_BATCH_MS);
+  }
+
+  /** @param {string} channel @param {unknown[]} args */
+  function send(channel, args) {
+    if (channel === 'term:write') { type(args[0], args[1]); return; }
+    // A PC-only send (the PC's tab views) would only be refused and logged.
+    if (LOCAL.has(channel) || !channelAccess(channel).ok) return;
+    call(channel, args).catch(() => {});
+  }
+
   /** @param {Record<string, any>} node @returns {any} */
   const build = (node) => Object.fromEntries(Object.entries(node).map(([key, leaf]) => {
     if (typeof leaf !== 'string') return [key, build(leaf)];
     const [kind, channel] = leaf.split(' ');
-    if (kind === 'invoke') return [key, (/** @type {unknown[]} */ ...args) => call(channel, args)];
-    if (kind === 'send') return [key, (/** @type {unknown[]} */ ...args) => { call(channel, args).catch(() => {}); }];
+    if (kind === 'invoke') return [key, (/** @type {unknown[]} */ ...args) => (LOCAL.has(channel) ? Promise.resolve(undefined) : call(channel, args))];
+    if (kind === 'send') return [key, (/** @type {unknown[]} */ ...args) => send(channel, args)];
     return [key, (/** @type {(...args: any[]) => void} */ fn) => {
       const set = listeners.get(channel) ?? new Set();
       set.add(fn);

@@ -126,7 +126,7 @@ The shell UI from `renderer/`, served by `main/remote.js` to a paired device's b
 |:---|:---|
 | [**page.js**](remote/page.js) | `remoteHtml()`: the app's `index.html` with a viewport tag, `remote.css` and `install.js` before `app.js`; fails if an anchor moved. |
 | [**install.js**](remote/install.js) | Sets `window.acc` to `remoteApi()` and marks the page `remote`. |
-| [**acc.js**](remote/acc.js) | `remoteApi()`: every call in `spec.js` as a `POST /api/call`, every listener on one `EventSource`; a locked device goes to the unlock page. |
+| [**acc.js**](remote/acc.js) | `remoteApi()`: every call in `spec.js` as a `POST /api/call`, every listener on one `EventSource`; a locked device goes to the unlock page. Keystrokes to a terminal go in one call every 16 ms; panel sizes, terminal sizes and PC-only sends stay on the device. |
 | [**spec.js**](remote/spec.js) | Each `window.acc` call's kind and IPC channel, as `preload/shell.cjs` has them; `tests/remote.test.js` fails when they drift. |
 | [**unlock.html**](remote/unlock.html), [**unlock.js**](remote/unlock.js), [**remote.css**](remote/remote.css) | Pairing (the code from the PC and a device name, then a new passkey) and unlocking with the passkey, with the browser's own WebAuthn and no library. |
 

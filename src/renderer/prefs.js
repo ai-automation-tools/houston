@@ -298,6 +298,7 @@ export function createPrefs({ api, onOpen, onClose, openUrl, openHome, onSaved, 
    * @param {HTMLElement} box
    */
   async function remoteSettings(box) {
+    if (document.documentElement.classList.contains('remote')) { remoteDeviceView(box); return; }
     /** @type {any} */
     let r;
     try {
@@ -338,6 +339,38 @@ export function createPrefs({ api, onOpen, onClose, openUrl, openHome, onSaved, 
       remoteLive,
     );
     remoteLiveRender(r);
+  }
+
+  /**
+   * The same section on a paired device: the devices, each with Revoke, and Turn off. A device can take
+   * access away but never give it: pairing and the settings stay at the PC.
+   * @param {HTMLElement} box
+   */
+  async function remoteDeviceView(box) {
+    /** @type {any[]} */
+    let devices;
+    try {
+      devices = await api.remote.devices();
+    } catch (err) {
+      box.replaceChildren(el('p', { class: 'pref-hint', text: message(err) }));
+      return;
+    }
+    const rows = devices.map((d) => {
+      const revoke = el('button', { type: 'button', class: 'icon-btn', title: `Revoke ${d.name}: it must pair again at the PC`, 'aria-label': `Revoke ${d.name}`, text: '✕' });
+      revoke.addEventListener('click', async () => {
+        try { await api.remote.revoke(d.id); remoteDeviceView(box); } catch (e) { say(message(e), true); }
+      });
+      const status = d.unlocked ? 'unlocked now' : `last seen ${new Date(d.lastSeen).toLocaleString()}`;
+      return el('div', { class: 'pref-folder' }, [el('b', { text: d.name }), el('span', { class: 'pref-path', text: status }), revoke]);
+    });
+    const off = el('button', { type: 'button', text: 'Turn off remote window' });
+    off.addEventListener('click', async () => {
+      try { await api.remote.turnOff(); say('Turned off: turn it on again at the PC'); } catch (e) { say(message(e), true); }
+    });
+    box.replaceChildren(
+      el('p', { class: 'pref-hint', text: "You're in the remote window. Pairing a device and these settings are only at the PC; from here you can revoke a device, this one included, or turn the remote window off." }),
+      el('div', { class: 'pref' }, [el('span', { class: 'pref-label', text: 'Devices' }), el('div', { class: 'pref-list' }, rows), el('div', { class: 'pref-row' }, [off])]),
+    );
   }
 
   /** The listener's state, the serve line, pairing and the devices. @param {any} [known] */

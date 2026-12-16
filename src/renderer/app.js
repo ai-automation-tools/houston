@@ -26,6 +26,8 @@ import { layoutPreset, splitterKey } from './shared/splitter.js';
 
 /** @type {any} */
 const api = /** @type {any} */ (window).acc;
+/** In a paired device's browser (src/remote/, ADR-007) rather than the window on the PC. */
+const REMOTE = document.documentElement.classList.contains('remote');
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
 // The boot calls together, not one after another (HOU-PERF-001).
@@ -226,7 +228,13 @@ async function answerAsk(run) {
   const ask = asks.shift();
   if (!ask) return;
   $('confirm-bar').hidden = true;
-  await api.mcp.answer(ask.id, run ? true : null);
+  try {
+    await api.mcp.answer(ask.id, run ? true : null);
+  } catch (err) {
+    // Refused (the remote window answers no asks before R4): the ask stays for the PC to answer.
+    asks.unshift(ask);
+    toast(`Couldn't answer: ${err instanceof Error ? err.message : err}`, null, { error: true });
+  }
   showAsk();
 }
 
@@ -851,7 +859,8 @@ async function showSpace(w) {
   sidebar.setRoot(cur?.hubId || '', cur?.folder || '');
   terminals.showWorkspace(w.active);
   home.workspaceChanged();
-  if (w.live || !layout.terminalOpen) return;
+  // The remote window attaches the PC's terminals instead of starting new ones there (ADR-007).
+  if (w.live || !layout.terminalOpen || REMOTE) return;
   for (const dir of w.terminals.length ? w.terminals : [w.folder]) await openTerminal(dir || undefined);
 }
 api.workspace.onChanged((/** @type {SpaceInfo} */ w) => showSpace(w));
@@ -1297,6 +1306,13 @@ api.onShortcut(runAction);
 
 reportBounds();
 // No tabs brought back (none saved, or Settings says start with Home): Home.
+// The remote window (ADR-007): the PC's running terminals, each with its recent output.
+if (REMOTE) {
+  api.term.list().then((/** @type {any[]} */ list) => {
+    for (const t of list) terminals.attach(t, t.backlog);
+    if (list.length) setTerminalOpen(true);
+  }, () => {});
+}
 // The remote window can't restore the PC's tabs (ADR-007), so it opens on Home.
 api.tabs.restore().then((/** @type {number} */ n) => { if (!n && !tabEls.size) showHome(); }, () => { if (!tabEls.size) showHome(); });
 showSpace(space);

@@ -14,15 +14,18 @@ export const CHANNEL_CLASS = Object.freeze({
   'cronsole:grant': 'look', 'cronsole:history': 'look', 'cronsole:info': 'look', 'cronsole:tasks': 'look', 'dev:info': 'look',
   'feed:list': 'look', 'git:status': 'look', 'home:info': 'look', 'hub:health': 'look', 'hub:scan': 'look', 'hub:webmarks': 'look',
   'integrations:info': 'look', 'logs:explain': 'look', 'logs:query': 'look', 'mcp:log': 'act', 'news:list': 'look',
-  'prefs:get': 'look', 'prefs:hub': 'look', 'profile:info': 'look', 'recent:list': 'look', 'runs:list': 'look', 'workspace:info': 'look',
+  'prefs:get': 'look', 'prefs:hub': 'look', 'profile:info': 'look', 'recent:list': 'look', 'remote:devices': 'look', 'runs:list': 'look',
+  'workspace:info': 'look',
 
   'agents:open': 'act', 'agents:start': 'act', 'agents:stop': 'act', 'agents:stopAll': 'act', 'bookmarks:do': 'act',
   'chat:attach': 'act', 'chat:delete': 'act', 'chat:new': 'act', 'chat:open': 'act', 'chat:rename': 'act', 'chat:send': 'act', 'chat:stop': 'act',
-  'dev:restart': 'act', 'dev:start': 'act', 'dev:stop': 'act', 'feed:bookmark': 'act', 'hub:open': 'act', 'layout:save': 'act',
+  'dev:restart': 'act', 'dev:start': 'act', 'dev:stop': 'act', 'feed:bookmark': 'act', 'hub:open': 'act',
   'recent:add': 'act', 'recent:clear': 'act',
+  // A device may take its own access away, or everyone's, but never give any.
+  'remote:revoke': 'act', 'remote:turnOff': 'act',
   'tabs:activate': 'act', 'tabs:close': 'act', 'tabs:command': 'act', 'tabs:create': 'act', 'tabs:find': 'act', 'tabs:navigate': 'act',
-  'tabs:openExternal': 'act', 'tabs:restore': 'act', 'tabs:stopFind': 'act',
-  'term:active': 'act', 'term:create': 'act', 'term:kill': 'act', 'term:resize': 'act', 'term:share': 'act', 'term:write': 'act',
+  'tabs:openExternal': 'act', 'tabs:stopFind': 'act',
+  'term:active': 'act', 'term:create': 'act', 'term:kill': 'act', 'term:list': 'act', 'term:resize': 'act', 'term:share': 'act', 'term:write': 'act',
   'workspace:add': 'act', 'workspace:remove': 'act', 'workspace:switch': 'act',
 
   'agents:create': 'elevated', 'agents:lifecycle': 'elevated', 'approvals:decide': 'elevated', 'feed:discover': 'elevated',
@@ -35,7 +38,10 @@ export const CHANNEL_CLASS = Object.freeze({
   // window's own settings decide who gets in, so a stolen device can't change them.
   'agents:pickFolder': 'pc', 'downloads:show': 'pc', 'ext:list': 'pc', 'menu:popup': 'pc', 'prefs:hub-import': 'pc',
   'tabs:bounds': 'pc', 'tabs:hidden': 'pc', 'workspace:pick': 'pc',
-  'remote:info': 'pc', 'remote:configure': 'pc', 'remote:pair': 'pc', 'remote:revoke': 'pc', 'remote:signOutAll': 'pc',
+  // The PC's window state: a device opening the window must not restore the PC's tabs or save its own
+  // panel sizes over the PC's.
+  'layout:save': 'pc', 'tabs:restore': 'pc',
+  'remote:info': 'pc', 'remote:configure': 'pc', 'remote:pair': 'pc', 'remote:signOutAll': 'pc',
 });
 
 /** The events main sends the window, by the class that may see them. Unlisted events aren't sent. */
@@ -49,14 +55,13 @@ export const EVENT_CLASS = Object.freeze({
   'a11y:changed': 'pc', 'remote:changed': 'pc', 'shortcut': 'pc',
 });
 
-/** What this build serves. R2 adds `act`, R4 `elevated` (ROADMAP Milestone R). */
+/** What this build serves: `act` since R2; R4 adds `elevated` (ROADMAP Milestone R). */
 // *look* holds no tool-call arguments, asked commands or chat text (they can carry secrets) and starts
-// no probe: those are *act*, served from R2.
-export const SERVED = Object.freeze(new Set(['look']));
+// no probe: those are *act*.
+export const SERVED = Object.freeze(new Set(['look', 'act']));
 
 /** Why a class isn't served, for the refusal the remote window shows. */
 export const REFUSED_WHY = Object.freeze({
-  act: 'Not in the remote window yet (Milestone R2). Use the window on the PC.',
   elevated: 'Not in the remote window yet (Milestone R4). Use the window on the PC.',
   pc: 'Only at the PC.',
   unknown: 'Not a call the remote window knows.',
@@ -85,8 +90,10 @@ export const LOCKOUT_FAILURES = 5;
 export const CODE_TRIES = 5;
 export const BODY_MAX = 1024 * 1024;
 /** Calls a device may make, as a burst and per second after it. */
-export const CALL_BURST = 40;
-export const CALLS_PER_SECOND = 20;
+// Typing goes through it (batched every 16 ms by the remote window), so it allows a fast typist plus
+// the window's own calls.
+export const CALL_BURST = 120;
+export const CALLS_PER_SECOND = 60;
 /** Refusals logged a minute, so forged requests can't flood remote.log. */
 export const REFUSALS_LOGGED_PER_MINUTE = 30;
 export const DEFAULT_PORT = 47821;

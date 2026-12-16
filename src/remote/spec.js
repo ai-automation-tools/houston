@@ -59,6 +59,7 @@ export const ACC_SPEC = {
   term: {
     create: 'invoke term:create',
     kill: 'invoke term:kill',
+    list: 'invoke term:list',
     share: 'invoke term:share',
     write: 'send term:write',
     setActive: 'send term:active',
@@ -163,6 +164,8 @@ export const ACC_SPEC = {
     pair: 'invoke remote:pair',
     revoke: 'invoke remote:revoke',
     signOutAll: 'invoke remote:signOutAll',
+    devices: 'invoke remote:devices',
+    turnOff: 'invoke remote:turnOff',
     onChanged: 'listen remote:changed'
   },
   connections: {

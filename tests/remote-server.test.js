@@ -69,7 +69,7 @@ async function setup() {
   });
   await remote.configure({ enabled: true, host: HOST, login: LOGIN, port });
   const done = () => { remote.stop(); fs.rmSync(dir, { recursive: true, force: true }); };
-  return { dir, port, remote, logs, notes, calls, clock, done };
+  return { dir, port, remote, logs, notes, calls, clock, done, handlers };
 }
 
 /** @param {Awaited<ReturnType<typeof setup>>} s @param {ReturnType<typeof softAuthenticator>} auth */
@@ -170,7 +170,7 @@ test('a passkey made for another site, or without user verification, pairs nothi
   } finally { s.done(); }
 });
 
-test('an unlocked device runs look calls with their arguments; act, elevated, PC-only and unknown calls never reach a handler', async () => {
+test('an unlocked device runs look and act calls with their arguments; elevated, PC-only and unknown calls never reach a handler', async () => {
   const s = await setup();
   try {
     const { cookie } = await pairDevice(s, softAuthenticator());
@@ -179,12 +179,13 @@ test('an unlocked device runs look calls with their arguments; act, elevated, PC
     assert.deepEqual(r.body.result, { rows: ['secret-arg', 2] });
     const e = await call(s, cookie, 'git:status');
     assert.deepEqual([e.status, e.body.error], [400, 'not a repo']);
-    for (const [ch, why] of [['term:write', /R2/], ['mcp:answer', /R4/], ['remote:pair', /Only at the PC/], ['__proto__', /knows/]]) {
+    assert.equal((await call(s, cookie, 'term:write', [1, 'ls\r'])).status, 200);
+    for (const [ch, why] of [['mcp:answer', /R4/], ['remote:pair', /Only at the PC/], ['__proto__', /knows/]]) {
       const x = await call(s, cookie, ch, ['ls\r']);
       assert.equal(x.status, 403, ch);
       assert.match(x.body.error, why);
     }
-    assert.deepEqual(s.calls, [['logs:query', 'secret-arg', 2]]);
+    assert.deepEqual(s.calls, [['logs:query', 'secret-arg', 2], ['term:write', 1, 'ls\r']]);
     // The log names the channel and the outcome, never an argument.
     assert.ok(s.logs.some((l) => l.includes('"logs:query"') && l.includes('"ok"')));
     assert.ok(!s.logs.some((l) => l.includes('secret-arg') || l.includes('ls\\r')));
@@ -236,7 +237,7 @@ test('five failed unlocks lock the device out until it is paired again', async (
   } finally { s.done(); }
 });
 
-test('the event stream carries look events only, and revoking the device ends it at once', async () => {
+test('the event stream carries served events but never the pairing code, and revoking the device ends it at once', async () => {
   const s = await setup();
   try {
     const { cookie } = await pairDevice(s, softAuthenticator());
@@ -257,7 +258,8 @@ test('the event stream carries look events only, and revoking the device ends it
     s.remote.broadcast('remote:changed', [{ pairing: { code: 'ABCD-EFGH' } }]);
     await new Promise((r) => setTimeout(r, 20));
     assert.match(text, /"channel":"hub:changed","args":\[1\]/);
-    assert.doesNotMatch(text, /hunter2|ABCD-EFGH/);
+    assert.match(text, /hunter2/, 'terminal output is act, served from R2');
+    assert.doesNotMatch(text, /ABCD-EFGH/);
     s.remote.revoke(s.remote.info().devices[0].id);
     await new Promise((r) => setTimeout(r, 20));
     assert.match(text, /event: locked/);
@@ -346,5 +348,24 @@ test('refusals are logged up to a cap a minute', async () => {
   try {
     for (let i = 0; i < REFUSALS_LOGGED_PER_MINUTE + 10; i++) await request(s.port, { path: '/x', headers: { host: 'evil.ts.net' } });
     assert.equal(s.logs.filter((l) => l.includes('wrong Host')).length, REFUSALS_LOGGED_PER_MINUTE);
+  } finally { s.done(); }
+});
+
+test('a device can revoke a device and turn the remote window off, but not pair, sign out all or change settings', async () => {
+  const s = await setup();
+  try {
+    const revoked = [];
+    let off = 0;
+    s.handlers.set('remote:revoke', (id) => { revoked.push(id); return true; });
+    s.handlers.set('remote:turnOff', () => { off += 1; return true; });
+    for (const ch of ['remote:pair', 'remote:signOutAll', 'remote:configure', 'remote:info']) s.handlers.set(ch, () => { throw new Error(`${ch} ran`); });
+    const { cookie } = await pairDevice(s, softAuthenticator());
+    assert.equal((await call(s, cookie, 'remote:revoke', ['dev-1'])).status, 200);
+    assert.equal((await call(s, cookie, 'remote:turnOff')).status, 200);
+    assert.deepEqual([revoked, off], [['dev-1'], 1]);
+    for (const ch of ['remote:pair', 'remote:signOutAll', 'remote:configure', 'remote:info']) {
+      const r = await call(s, cookie, ch, [{ login: 'thief@github' }]);
+      assert.equal(r.status, 403, ch);
+    }
   } finally { s.done(); }
 });
