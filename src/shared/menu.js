@@ -48,12 +48,24 @@ export function menuItems(value) {
 }
 
 /**
+ * The text with its trailing line breaks cut, in one pass. `/(\r\n|\r|\n)+$/` backtracks
+ * exponentially on a run of CRLFs that doesn't end the text, and the clipboard is anyone's.
+ * @param {string} text
+ */
+function trimBreaks(text) {
+  const s = String(text || '');
+  let end = s.length;
+  while (end && (s[end - 1] === '\n' || s[end - 1] === '\r')) end--;
+  return s.slice(0, end);
+}
+
+/**
  * How many lines a paste would type, a trailing line break left out: each but the last is a
  * command the shell runs on its own, which is why Settings › Terminal can ask first.
  * @param {string} text
  */
 export function pasteLines(text) {
-  return String(text || '').replace(/(\r\n|\r|\n)+$/, '').split(/\r\n|\r|\n/).length;
+  return trimBreaks(text).split(/\r\n|\r|\n/).length;
 }
 
 /**
@@ -62,7 +74,7 @@ export function pasteLines(text) {
  * @param {string} text
  */
 export function pasteLabel(text) {
-  const lines = String(text || '').replace(/(\r\n|\r|\n)+$/, '').split(/\r\n|\r|\n/);
+  const lines = trimBreaks(text).split(/\r\n|\r|\n/);
   if (!lines.join('').trim()) return '';
   // Control and invisible characters would hide what the line really is.
   const first = lines[0].replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '').trim();
