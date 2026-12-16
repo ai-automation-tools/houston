@@ -11,7 +11,7 @@ const HOUR = 3_600_000;
 
 test('Claude Code\'s folder name for a working folder: every character but a letter or digit becomes -', () => {
   // As found under a real identity home (2026-12-14).
-  assert.equal(claudeProjectDir('D:\\AI_Agents\\_maintenance\\tmp\\houston-h1\\houston-h4claude-ws'), 'D--AI-Agents--maintenance-tmp-houston-h1-houston-h4claude-ws');
+  assert.equal(claudeProjectDir('D:\\Dev_Work\\_scratch\\tmp\\houston-h1\\houston-h4claude-ws'), 'D--Dev-Work--scratch-tmp-houston-h1-houston-h4claude-ws');
 });
 
 test('a Claude Code session\'s log is the one in its folder\'s project still written once it started', () => {

@@ -7,6 +7,6 @@ Thanks for helping. The full guide is on the docs site: [Contributing](https://h
 - **Checks.** `npm run lint` and `npm test` must pass. Run `npm run smoke` when you change `src/main/`, `src/preload/` or `src/renderer/` and have a Windows desktop session.
 - **Docs move with code.** A change a user can see updates its page in [houston-site](https://github.com/ai-automation-tools/houston-site); the pull request says `Docs site:` with that PR's link, or `no change` and why.
 - **Security reports** don't go in issues: see [SECURITY.md](SECURITY.md).
-- **Agents** working in this repo read [AGENTS.md](AGENTS.md), which holds the security invariants a change must keep.
+- **Agents** working in this repo read [AGENTS.md](AGENTS.md); the security invariants a change must keep are in [docs/security-invariants.md](docs/security-invariants.md).
 
 Commit subjects are plain imperative sentences, with no Conventional Commit prefix.

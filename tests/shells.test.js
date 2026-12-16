@@ -97,6 +97,14 @@ test('pasteLines counts the commands a paste would type, a trailing line break l
   assert.equal(pasteLines(''), 1);
 });
 
+test('a clipboard of many line breaks that do not end it is counted in linear time', { timeout: 5000 }, () => {
+  // The old trailing-break regex backtracked exponentially here: 24 CRLFs took a second, 40 would take days.
+  const crlf = String.fromCharCode(13, 10);
+  assert.equal(pasteLines(`${crlf.repeat(40)}x`), 41);
+  assert.equal(pasteLabel(`${crlf.repeat(40)}x${crlf.repeat(40)}`), 'Paste 41 lines: ');
+  assert.equal(pasteLines(`${String.fromCharCode(10).repeat(200000)}x`), 200001);
+});
+
 test('conptyInfo gives xterm the Windows build, and nothing off Windows', () => {
   assert.deepEqual(conptyInfo('win32', '10.0.26100'), { backend: 'conpty', buildNumber: 26100 });
   assert.deepEqual(conptyInfo('win32', 'odd'), { backend: 'conpty', buildNumber: 0 });
