@@ -46,6 +46,8 @@ export class TerminalPanel {
     this.ws = '';
     /** Gets the active terminal's match count while the find bar searches it. @type {((r: { resultIndex: number, resultCount: number }) => void) | null} */
     this.onFindResults = null;
+    /** Changes what's typed before it reaches the shell: the remote key row's latched Ctrl. @type {((data: string) => string) | null} */
+    this.inputFilter = null;
 
     api.term.onData((/** @type {number} */ id, /** @type {string} */ data) => this.sessions.get(id)?.term.write(data));
     api.term.onExit((/** @type {number} */ id, /** @type {number} */ code, /** @type {string | undefined} */ reason) => {
@@ -182,7 +184,7 @@ export class TerminalPanel {
     });
     this.tabsEl.append(tab);
 
-    term.onData((data) => this.api.term.write(id, data));
+    term.onData((data) => this.api.term.write(id, this.inputFilter ? this.inputFilter(data) : data));
     term.onResize(({ cols, rows }) => this.api.term.resize(id, cols, rows));
     // A run keeps its "run" label and an agent its identity; PowerShell or the CLI would retitle them.
     if (!info.run && !info.agent) {
@@ -342,6 +344,17 @@ export class TerminalPanel {
   /** Whether keyboard focus is in a terminal, so Ctrl+F searches it rather than the page. */
   hasFocus() {
     return this.activeId !== null && this.host.contains(document.activeElement);
+  }
+
+  /**
+   * Type a key from the remote key row into the active terminal, in its cursor-key mode.
+   * @param {(appCursor: boolean) => string} bytes
+   */
+  sendKey(bytes) {
+    const s = this.activeId !== null ? this.sessions.get(this.activeId) : null;
+    if (!s) return;
+    const data = bytes(Boolean(s.term.modes?.applicationCursorKeysMode));
+    if (data) this.api.term.write(this.activeId, data);
   }
 
   focus() {

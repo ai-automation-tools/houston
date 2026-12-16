@@ -189,6 +189,28 @@ export function search(entries, query, limit = 50) {
 }
 
 /**
+ * The folders a folder picker offers over the Files tree (the remote window's, ADR-007): with no
+ * query the tree's top two levels, else the folders that match it, best first. Only folders with a
+ * path on disk; each once. `trail` is the folder's parents in the tree, '' at the top.
+ * @param {{ base: string, home: string, tree?: HubNode[] }} scan
+ * @param {string} query
+ * @param {number} [limit]
+ * @returns {{ name: string, trail: string, dir: string }[]}
+ */
+export function folderChoices(scan, query, limit = 100) {
+  const folders = flatten(scan.tree || []).filter(({ node }) => isContainer(node) && absPath(node.id, scan) !== null);
+  const picked = query.trim() ? search(folders, query, limit) : folders.filter((e) => e.path.split(' / ').length <= 2).slice(0, limit);
+  /** @type {Set<string>} */
+  const seen = new Set();
+  return picked.flatMap(({ node, path }) => {
+    const dir = /** @type {string} */ (absPath(node.id, scan));
+    if (seen.has(dir)) return [];
+    seen.add(dir);
+    return [{ name: node.name, trail: path.slice(0, -node.name.length).replace(/ \/ $/, ''), dir }];
+  });
+}
+
+/**
  * Flatten a browser bookmark tree (Hub's /api/webmarks or /api/favorites shape:
  * folders are `{ name, children }`, links are `{ name, url }`) into search entries.
  * @param {{ name: string, url?: string, children?: any[] }[]} roots
