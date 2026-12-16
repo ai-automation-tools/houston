@@ -63,6 +63,8 @@ export function registerTabIpc({ handle, on, tabs, terminals, tracker, store, wo
     return t;
   });
   on('term:write', (id, data) => terminals.write(Number(id), data));
+  // The terminals running now, each with its recent output: the remote window attaches them (ADR-007).
+  handle('term:list', () => terminals.listSessions().filter((s) => !s.exited).map((s) => ({ ...s, backlog: terminals.read(s.id)?.raw ?? '' })));
   // The terminal tab's 'Let agents read this terminal' (HOU-SEC-002): an id and yes or no, nothing else.
   handle('term:share', (id, on) => terminals.setShared(Number(id), on === true));
   on('term:active', (id) => { terminals.activeId = Number.isInteger(id) ? id : null; });

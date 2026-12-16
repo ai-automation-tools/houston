@@ -95,6 +95,8 @@ Passkeys take one dependency in the main process, `@simplewebauthn/server` (MIT)
 
 *Changed in R1, 2026-12-15, after its security review:* the MCP activity, the chat's transcript and Connections moved from *look* to *act*; a device makes at most 20 calls a second after a burst of 40 (429 past that); a device's `hub:scan` never forces a full rescan; and changing the host name or login in Settings signs every device out.
 
+*Changed in R2, 2026-12-15:* `tabs:restore` and `layout:save` are *pc* (a device opening the window would restore the PC's tabs and save its panel sizes over the PC's); `remote:revoke` and a new `remote:turnOff` are *act*, since they only take access away, and `remote:devices` (the list without the pairing code) is *look*. A new `term:list` (*act*) gives a device the PC's running terminals with their recent output. The remote window never resizes the PC's terminals: their output keeps the PC's width *(ponytail: one PTY, one size; a device-sized view needs a renderer-side reflow)*. Keystrokes are batched every 16 ms per terminal, so the rate limit is 60 calls a second after a burst of 120.
+
 ### Events
 
 `send()` in `src/main/main.js` goes to the shell view and to each open remote stream, filtered by the same list. A revoked device's stream is closed, not just left unfed.

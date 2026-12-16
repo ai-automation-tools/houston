@@ -518,6 +518,8 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
     },
 
     term: {
+      // Only the remote window asks; the demo is never one.
+      list: async () => [],
       create: async (/** @type {{ cwd?: string, shell?: string }} */ opts = {}) => {
         const id = nextTerm++;
         const shell = SHELLS.find((s) => s.id === opts.shell) ?? SHELLS[0];
@@ -702,6 +704,8 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
       pair: async () => { throw new Error('The remote window works in the desktop app only.'); },
       revoke: async () => { throw new Error('No such device.'); },
       signOutAll: async () => ({ devices: [] }),
+      devices: async () => [],
+      turnOff: async () => true,
       onChanged: listen('remote'),
     },
 

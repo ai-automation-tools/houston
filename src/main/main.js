@@ -368,6 +368,10 @@ async function createWindow() {
   handle('remote:pair', () => r.pair());
   handle('remote:revoke', (id) => r.revoke(id));
   handle('remote:signOutAll', () => r.signOutAll());
+  // A device may see the devices (never the pairing code or settings) and turn the window off.
+  handle('remote:devices', () => r.info().devices);
+  // After the answer, so a device that turns it off hears that it worked before its connection closes.
+  handle('remote:turnOff', () => { setImmediate(() => { r.turnOff().catch((err) => logError('remote', err)); }); return true; });
   r.start().catch((err) => logError('remote', err));
 
   // Loaded only for a smoke run, so the 1,500-line harness isn't parsed on every launch (HOU-ARCH-002).

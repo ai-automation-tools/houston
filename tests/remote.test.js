@@ -35,21 +35,22 @@ test('every event the window listens for has a class', () => {
   assert.deepEqual(events.filter((e) => !Object.hasOwn(EVENT_CLASS, e)), []);
 });
 
-test('R1 serves look only: act, elevated, PC-only and unknown channels are refused with a reason', () => {
+test('R2 serves look and act: elevated, PC-only and unknown channels are refused with a reason', () => {
   assert.deepEqual(channelAccess('hub:scan'), { ok: true, cls: 'look' });
-  for (const [ch, cls, why] of [['term:write', 'act', /R2/], ['mcp:answer', 'elevated', /R4/], ['approvals:decide', 'elevated', /R4/], ['remote:pair', 'pc', /Only at the PC/], ['nope:x', 'unknown', /knows/], [undefined, 'unknown', /knows/]]) {
+  for (const ch of ['term:write', 'term:create', 'term:list', 'chat:send', 'agents:stopAll', 'mcp:log', 'remote:revoke', 'remote:turnOff']) assert.deepEqual(channelAccess(ch), { ok: true, cls: 'act' }, ch);
+  for (const [ch, cls, why] of [['mcp:answer', 'elevated', /R4/], ['approvals:decide', 'elevated', /R4/], ['remote:pair', 'pc', /Only at the PC/], ['tabs:restore', 'pc', /Only at the PC/], ['layout:save', 'pc', /Only at the PC/], ['nope:x', 'unknown', /knows/], [undefined, 'unknown', /knows/]]) {
     const a = channelAccess(ch);
     assert.equal(a.ok, false, String(ch));
     assert.equal(a.cls, cls);
     assert.match(String(a.why), /** @type {RegExp} */ (why));
   }
-  // What decides who gets in, and the pairing code, never reach a device.
-  for (const ch of ['remote:info', 'remote:configure', 'remote:pair', 'remote:revoke', 'remote:signOutAll', 'tabs:bounds', 'workspace:pick']) assert.equal(CHANNEL_CLASS[ch], 'pc', ch);
+  // What decides who gets in, and the pairing code, never reach a device; a device may only take access away.
+  for (const ch of ['remote:info', 'remote:configure', 'remote:pair', 'remote:signOutAll', 'tabs:bounds', 'workspace:pick']) assert.equal(CHANNEL_CLASS[ch], 'pc', ch);
+  assert.equal(CHANNEL_CLASS['remote:devices'], 'look');
   assert.equal(eventServed('remote:changed'), false);
-  // What an MCP client or the chat was asked can hold secrets; probes and the MCP token handoff aren't looking.
-  for (const ch of ['mcp:log', 'activity:list', 'chat:info', 'chat:list', 'connections:check']) assert.equal(channelAccess(ch).ok, false, ch);
-  for (const ev of ['mcp:logged', 'mcp:confirm', 'activity:changed', 'chat:event']) assert.equal(eventServed(ev), false, ev);
-  assert.equal(eventServed('term:data'), false);
+  // What an MCP client or the chat was asked is *act*: served from R2, never to a *look*-only build.
+  for (const ch of ['mcp:log', 'activity:list', 'chat:info', 'chat:list', 'connections:check']) assert.equal(CHANNEL_CLASS[ch], 'act', ch);
+  for (const ev of ['mcp:logged', 'mcp:confirm', 'activity:changed', 'chat:event', 'term:data']) assert.equal(eventServed(ev), true, ev);
   assert.equal(eventServed('hub:changed'), true);
   assert.equal(eventServed('made:up'), false);
 });
@@ -144,9 +145,34 @@ test('remoteApi: invoke posts the channel and arguments, a refusal rejects with 
   assert.deepEqual(went, ['/remote/unlock.html']);
   // A send isn't answered and never throws.
   status = 403;
-  api.term.write(1, 'ls\r');
+  api.term.setActive(1);
   await new Promise((r) => setTimeout(r, 0));
-  assert.deepEqual(posts.at(-1), ['/api/call', { channel: 'term:write', args: [1, 'ls\r'] }]);
+  assert.deepEqual(posts.at(-1), ['/api/call', { channel: 'term:active', args: [1] }]);
+});
+
+test('remoteApi: keystrokes to a terminal go in one call per batch; layout, terminal sizes and PC-only sends stay on the device', async () => {
+  /** @type {any[]} */
+  const posts = [];
+  /** @type {(() => void)[]} */
+  const timers = [];
+  const fake = async (/** @type {string} */ url, /** @type {any} */ init) => { posts.push(JSON.parse(init.body)); return { status: 200, ok: true, json: async () => ({ result: null }) }; };
+  const api = remoteApi({ fetch: /** @type {any} */ (fake), go: () => {}, EventSource: /** @type {any} */ (class {}), wait: (fn) => { timers.push(fn); } });
+  for (const k of ['l', 's', '\r']) api.term.write(1, k);
+  api.term.write(2, 'x');
+  assert.equal(posts.length, 0);
+  assert.equal(timers.length, 2);
+  timers.forEach((fn) => fn());
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(posts, [{ channel: 'term:write', args: [1, 'ls\r'] }, { channel: 'term:write', args: [2, 'x'] }]);
+  api.term.write(1, 'y');
+  assert.equal(timers.length, 3, 'a new batch after the last was sent');
+  posts.length = 0;
+  api.term.resize(1, 40, 20);
+  api.tabs.setBounds({});
+  api.tabs.setHidden(true);
+  assert.equal(await api.saveLayout({ chatOpen: true }), undefined);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(posts, []);
 });
 
 test('remoteApi: one event stream, events go to their listeners, "locked" goes to the unlock page', () => {

@@ -68,13 +68,18 @@ export class TerminalPanel {
   }
 
   /**
-   * A session main opened itself (a terminal_run run): give it a tab, sized to the panel.
+   * A session main opened itself (a terminal_run run), or one the remote window finds running on the
+   * PC: give it a tab, sized to the panel, with what it printed lately.
    * @param {{ id: number, cwd: string, shell: string, powershell: boolean, ws: string, run?: boolean }} info
+   * @param {string} [backlog]
    */
-  attach(info) {
+  attach(info, backlog) {
     const { term, fit, search, pane } = this.mount();
     this.api.term.resize(info.id, term.cols, term.rows);
-    return this.wire(info, term, fit, search, pane);
+    if (!backlog) return this.wire(info, term, fit, search, pane);
+    // Replayed output holds the shell's old queries (Device Attributes, cursor position), which xterm
+    // answers as typed input: wire the session to the PTY only once the replay is parsed.
+    return new Promise((resolve) => { term.write(backlog, () => resolve(this.wire(info, term, fit, search, pane))); });
   }
 
   mount() {

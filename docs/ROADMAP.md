@@ -348,7 +348,7 @@ Added 2026-12-15 (Mike's call, [ADR-007](decisions/adr-007-remote-window.md)). H
 
 - [x] R0: ADR-007, and *Won't* in harness-requirements.md updated — 2026-12-15
 - [x] R1: the listener (`src/main/remote.js`, off by default), the four checks (Host, `Tailscale-User-Login`, the device cookie, Origin), pairing with a one-time code and a passkey, unlock (15 minutes idle, 8 hours at most), lockout after 5 failures, the device list with Revoke and Sign out all, the navbar's **Remote** badge and the PC's notifications, the *look* class, `src/remote/acc.js`, `logs/remote.log`, the abuse tests; AGENTS.md's listener invariant and a remote-window invariant — 2026-12-15 (the abuse tests are `node:test` suites, `tests/remote.test.js` and `tests/remote-server.test.js`, driving the real server with a software passkey, not AT-nn cases)
-- [ ] R2: the *act* class: terminals, chat, dev servers, agent sessions, tabs on the PC, Stop All, turning it off and revoking from the device
+- [x] R2: the *act* class: terminals, chat, dev servers, agent sessions, tabs on the PC, Stop All, turning it off and revoking from the device — 2026-12-15 (plus the MCP activity, the chat transcript and Connections the R1 review held back; a device attaches the PC's running terminals with their recent output and never resizes them; tested live on the tailnet with a virtual passkey)
 - [ ] R3: the phone pass, a terminal key row, an HTML menu and a folder picker over the sidebar's tree
 - [ ] R4: the *elevated* class, each call with a passkey step-up bound to its channel and arguments; the Core's `via` field on an answer's audit event; HOU-SEC-004 rewritten
 
