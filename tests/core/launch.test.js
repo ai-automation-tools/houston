@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LaunchError, launchFailure, launchRequest } from '../../core/launch.js';
+import { LaunchError, launchFailure, launchRequest, policyFailures, policyRefusals } from '../../core/launch.js';
 import { globalDenies } from '../../core/policy.js';
 
 const HOME = 'C:\\Users\\dev';
@@ -104,4 +104,57 @@ test('launchFailure: an MxcError keeps its code, Windows status and fix; anythin
   assert.equal(launchFailure('plain string'), 'plain string');
   assert.equal(launchFailure(null), 'null');
   assert.equal(launchFailure(undefined), 'undefined');
+});
+
+// The shape MXC 1.2.0's policyFailuresFromError returns for a creation Windows refused by policy.
+const detail = (over) => ({ failureClass: 2, failureReason: 0, requiredAction: 0, resourceKind: 0, valueKind: 0, flags: 0, requestedValue: '0', requiredValue: '0', ...over });
+const REFUSAL = { formatVersion: 1, results: [{ version: 1, minimumReaderVersion: 1, outcome: 1, details: [
+  detail({ failureReason: 2, requiredAction: 2, resourceKind: 1, valueKind: 1, flags: 3, requestedValue: '2', requiredValue: '1', resource: 'D:\\work\\secrets' }),
+  detail({ failureReason: 4, requiredAction: 3, valueKind: 2, flags: 1, requestedValue: '300', requiredValue: '256' }),
+] }] };
+
+test('launchFailure: a refusal by policy names each failure; an error without them reads as before', () => {
+  const mxc = Object.assign(new Error('the process container could not be created'), { code: 'backend_error', nativeCode: '0x800704EC' });
+  assert.equal(launchFailure(mxc, REFUSAL), 'backend_error: the process container could not be created (0x800704EC); Windows refused: '
+    + 'filesystem D:\\work\\secrets: access above the managed ceiling (asked read-write, allowed read-only), Windows suggests: restrict its file access; '
+    + 'filesystem: too many paths (asked 300, allowed 256), Windows suggests: use fewer paths');
+  assert.equal(launchFailure(mxc), 'backend_error: the process container could not be created (0x800704EC)');
+  assert.equal(launchFailure(mxc, { formatVersion: 1, results: [] }), launchFailure(mxc));
+});
+
+test('policyRefusals: network, capability and enforcement failures, unknown codes, and odd input', () => {
+  assert.deepEqual(policyRefusals({ formatVersion: 1, results: [{ details: [
+    detail({ failureClass: 1, failureReason: 1, requiredAction: 1, resourceKind: 2, resource: 'internetClient' }),
+    detail({ failureClass: 3, failureReason: 3 }),
+    detail({ failureClass: 9, failureReason: 7, requiredAction: 5, flags: 4 }),
+    detail({ valueKind: 1, requestedValue: '7', requiredValue: '0', resource: '' }),
+    null, 'x',
+  ] }, { details: 'nope' }, null] }), [
+    'network internetClient: capability not allowed, Windows suggests: remove the capability',
+    'enforcement mode: a deny is required',
+    'class 9 (not given): reason 7, Windows suggests: action 5',
+    'filesystem: reason 0 (asked 7, allowed none)',
+  ]);
+  for (const odd of [undefined, null, 'x', {}, { results: {} }, []]) assert.deepEqual(policyRefusals(odd), []);
+});
+
+test('policyFailures: loads the SDK only for an error that carries failures, and never throws', async () => {
+  let loads = 0;
+  const load = async () => { loads++; return { policyFailuresFromError: () => REFUSAL }; };
+  assert.equal(await policyFailures(new Error('x'), load), undefined);
+  assert.equal(await policyFailures(null, load), undefined);
+  assert.equal(loads, 0);
+  const e = Object.assign(new Error('x'), { details: { policyFailures: {} } });
+  assert.equal(await policyFailures(e, load), REFUSAL);
+  // A malformed report (the SDK throws backend_error) or an SDK that won't load leaves the refusal as it was.
+  assert.equal(await policyFailures(e, async () => ({ policyFailuresFromError: () => { throw new Error('native policy failures are malformed'); } })), undefined);
+  assert.equal(await policyFailures(e, async () => { throw new Error('no SDK'); }), undefined);
+});
+
+test('policyFailures: the real SDK copies the failures out of its MxcError', { skip: process.platform !== 'win32' && 'the SDK runs on Windows' }, async () => {
+  const { MxcError } = await import('@microsoft/mxc-sdk/v1');
+  const e = new MxcError({ code: 'backend_error', message: 'refused', nativeCode: '0x800704EC', details: { policyFailures: REFUSAL } });
+  assert.deepEqual(await policyFailures(e), REFUSAL);
+  // Not the SDK's own error: nothing, even with the field.
+  assert.equal(await policyFailures(Object.assign(new Error('x'), { details: { policyFailures: REFUSAL } })), undefined);
 });

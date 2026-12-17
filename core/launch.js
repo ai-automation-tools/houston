@@ -32,11 +32,13 @@ export class LaunchError extends Error {
  * Why a container didn't start, in one line. MXC 1.1.0 reports a failure as JSON on its
  * executor's stderr, which the SDK throws as an `MxcError`: a code (`unsupported_containment`,
  * `backend_unavailable`…), the Windows status when an API call failed, and a fix when it has one,
- * beside the message. Any other error gives its message.
+ * beside the message. A creation Windows refused by policy (`0x800704EC`) also names what it
+ * refused, from `failures` (`policyFailures(e)`). Any other error gives its message.
  * @param {unknown} e what the SDK threw
+ * @param {unknown} [failures] the SDK's PolicyFailures for it, when there are any
  * @returns {string}
  */
-export function launchFailure(e) {
+export function launchFailure(e, failures) {
   const err = /** @type {Record<string, unknown>} */ (e !== null && typeof e === 'object' ? e : {});
   /** @param {unknown} v */
   const text = (v) => (typeof v === 'string' ? v.trim() : '');
@@ -44,7 +46,52 @@ export function launchFailure(e) {
   const code = text(err.code);
   const status = text(err.nativeCode);
   const fix = text(err.remediation);
-  return `${code && !message.includes(code) ? `${code}: ` : ''}${message}${status ? ` (${status})` : ''}${fix ? `; fix: ${fix}` : ''}`;
+  const refused = policyRefusals(failures);
+  return `${code && !message.includes(code) ? `${code}: ` : ''}${message}${status ? ` (${status})` : ''}${fix ? `; fix: ${fix}` : ''}${refused.length ? `; Windows refused: ${refused.join('; ')}` : ''}`;
+}
+
+/**
+ * The structured failures MXC 1.2.0 copies out of a container creation Windows refused by
+ * policy (`policyFailuresFromError`, an experimental API), or undefined. Never throws: a
+ * malformed report leaves the refusal as it was. The Core only reads them; it never applies the
+ * SDK's prepared request (`preparePolicyJson`): the operator changes the grant.
+ * @param {unknown} e what the SDK threw
+ * @param {() => Promise<{ policyFailuresFromError: (e: unknown) => unknown }>} [load]
+ * @returns {Promise<unknown>}
+ */
+export async function policyFailures(e, load = () => import('@microsoft/mxc-sdk/v1/dev')) {
+  // The SDK copies them only from an error that has them; anything else needn't load it.
+  if (/** @type {any} */ (e)?.details?.policyFailures === undefined) return undefined;
+  try { return (await load()).policyFailuresFromError(e); } catch { return undefined; }
+}
+
+const FAILURE_CLASS = ['', 'network', 'filesystem', 'enforcement mode'];
+const FAILURE_REASON = ['', 'capability not allowed', 'access above the managed ceiling', 'a deny is required', 'too many paths'];
+const FAILURE_ACTION = ['', 'remove the capability', 'restrict its file access', 'use fewer paths'];
+const ACCESS = ['none', 'read-only', 'read-write'];
+const RESOURCE_UNAVAILABLE = 4;
+
+/**
+ * What Windows refused, one line per failure: the class, the path or capability, the reason,
+ * the asked and allowed values, and Windows' suggested action. An unknown code shows as its
+ * number; anything that isn't the SDK's shape gives no lines.
+ * @param {unknown} failures the SDK's PolicyFailures
+ * @returns {string[]}
+ */
+export function policyRefusals(failures) {
+  const results = /** @type {any} */ (failures)?.results;
+  if (!Array.isArray(results)) return [];
+  /** @param {string[]} names @param {unknown} n @param {string} what */
+  const named = (names, n, what) => (typeof n === 'number' && names[n] ? names[n] : `${what} ${String(n)}`);
+  /** @param {any} d @param {unknown} v */
+  const value = (d, v) => (d.valueKind === 1 ? ACCESS[Number(v)] ?? String(v) : String(v));
+  return results.flatMap((r) => (Array.isArray(r?.details) ? r.details : [])).flatMap((/** @type {any} */ d) => {
+    if (d === null || typeof d !== 'object') return [];
+    const resource = typeof d.resource === 'string' && d.resource ? d.resource : d.flags & RESOURCE_UNAVAILABLE ? '(not given)' : '';
+    const asked = d.valueKind === 1 || d.valueKind === 2 ? ` (asked ${value(d, d.requestedValue)}, allowed ${value(d, d.requiredValue)})` : '';
+    const action = d.requiredAction ? `, Windows suggests: ${named(FAILURE_ACTION, d.requiredAction, 'action')}` : '';
+    return [`${named(FAILURE_CLASS, d.failureClass, 'class')}${resource ? ` ${resource}` : ''}: ${named(FAILURE_REASON, d.failureReason, 'reason')}${asked}${action}`];
+  });
 }
 
 /** @param {string} p canonical @returns {string} the Windows spelling the SDK takes */

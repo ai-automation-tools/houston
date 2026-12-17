@@ -15,6 +15,7 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
+- **A container Windows refuses by policy says which grant.** When a policy on the machine (usually IT's) refuses a container (`0x800704EC`), the start error, the end reason and the `session.end` event's `refused` list name each failure MXC 1.2.0 reports: the path or capability, the reason (capability not allowed, access above the managed ceiling, a deny is required, too many paths), the asked and allowed values, and Windows' suggested action. An MCP server's container says the same. Nothing is retried and the SDK's prepared request is never applied: the operator changes the grant. *Upstream changes.*
 - **The remote window works from a real phone.** Paired and unlocked over the tailnet with a real fingerprint passkey, not only the virtual one the tests use; Milestone R is done. *Milestone R.*
 - **A pasted run of line breaks can't freeze the terminal.** `pasteLines()` and `pasteLabel()` trimmed trailing line breaks with a regex that backtracked exponentially on CRLFs that don't end the text (24 took a second, 40 would take days); they now trim in one pass. *Security sweep 2026-12-15, CodeQL #15–16.*
 - **The security invariants have their own page.** The 41 module rules moved verbatim from `AGENTS.md` to [security-invariants.md](security-invariants.md), grouped by module; `AGENTS.md` keeps the 12 cross-cutting ones and a pointer, and drops the history, the stack table and the long reading list.
