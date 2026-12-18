@@ -99,7 +99,7 @@ export function toolListProblem(tools) {
 
 /** The gateway's own tools' server name (delegate.js); no registration may take it. */
 export const BUILTIN = 'harness';
-import { LaunchError, launchFailure, launchRequest, systemEnv } from './launch.js';
+import { LaunchError, launchFailure, launchRequest, policyFailures, systemEnv } from './launch.js';
 import { LEGACY_VERSIONS, META, PROTOCOL_VERSIONS, bearerMatches, checkRequest, isLoopbackHost, isLoopbackOrigin, isObject, rpcError } from './mcp-protocol.js';
 import { PathError, canonicalPath, pathKey } from './paths.js';
 import { decide, decideLive, globalDenies, policyVersion } from './policy.js';
@@ -449,7 +449,7 @@ export function createGateway({
       proc = await mxc.spawn(req);
     } catch (e) {
       await cleanup();
-      const why = e instanceof LaunchError || e instanceof PathError ? e.message : `the container did not start: ${launchFailure(e)}`;
+      const why = e instanceof LaunchError || e instanceof PathError ? e.message : `the container did not start: ${launchFailure(e, await policyFailures(e))}`;
       throw new GatewayError('refused', `${reg.name}: ${why}`);
     }
     const p = proc;

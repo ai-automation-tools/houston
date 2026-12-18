@@ -49,7 +49,7 @@ function fakeSdk({ fail } = {}) {
   return {
     calls,
     spawnWithPty: async (request, options) => {
-      if (fail) throw new Error(fail);
+      if (fail) throw typeof fail === 'string' ? new Error(fail) : fail;
       let settle;
       let waiting = false;
       const waited = new Promise((r) => { settle = r; });
@@ -356,6 +356,21 @@ test('a container that fails to start ends the session and cleans up', { skip: !
   assert.match(s.db.prepare('SELECT end_reason FROM sessions').get().end_reason, /failed to start/);
   assert.deepEqual(s.events().map((e) => e.type), ['session.start', 'session.end']);
   assert.deepEqual(fs.readdirSync(path.join(s.root, 'sessions')), []);
+});
+
+test('a container Windows refuses by policy names each refused grant, in the error and on session.end', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
+  const s = setup(t);
+  const { MxcError } = await import('@microsoft/mxc-sdk/v1');
+  const detail = { failureClass: 2, failureReason: 2, requiredAction: 2, resourceKind: 1, valueKind: 1, flags: 3, requestedValue: '2', requiredValue: '1', resource: 'D:\\work\\secrets' };
+  const refusal = new MxcError({ code: 'backend_error', message: 'the process container could not be created', nativeCode: '0x800704EC',
+    details: { policyFailures: { formatVersion: 1, results: [{ version: 1, minimumReaderVersion: 1, outcome: 1, details: [detail] }] } } });
+  const runner = createRunner({ db: s.db, audit: s.audit, coreDir: path.join(s.root, 'core'), tempRoot: path.join(s.root, 'sessions'), home: 'C:\\Users\\nobody-here', sdk: fakeSdk({ fail: refusal }) });
+  const named = 'filesystem D:\\work\\secrets: access above the managed ceiling (asked read-write, allowed read-only), Windows suggests: restrict its file access';
+  await assert.rejects(runner.start({ identity: 'local:dev', workspace: s.ws, command: 'cmd.exe' }), (e) => e.message.endsWith(`(0x800704EC); Windows refused: ${named}`));
+  assert.deepEqual(s.events().map((e) => e.type), ['session.start', 'session.end']);
+  assert.deepEqual(s.events().at(-1).refused, [named]);
+  assert.match(s.db.prepare('SELECT end_reason FROM sessions').get().end_reason, /Windows refused: filesystem D:\\work\\secrets/);
+  assert.equal(runner.list().length, 0);
 });
 
 test('a net grant starts the egress proxy on the frozen grants, and its decisions are audited', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
