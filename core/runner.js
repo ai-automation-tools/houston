@@ -18,7 +18,7 @@ import { startEgressProxy } from './egress.js';
 import { RELAY, relay } from './runtimes.js';
 import { spawnHostPty } from './hostpty.js';
 import { systemEnv } from './launch.js';
-import { LaunchError, launchFailure, launchRequest } from './launch.js';
+import { LaunchError, launchFailure, launchRequest, policyFailures, policyRefusals } from './launch.js';
 import { PathError, canonicalPath, pathKey, resolvePath } from './paths.js';
 import { decide, decideLive, globalDenies, policyVersion } from './policy.js';
 import { draftGrants } from './learn.js';
@@ -489,10 +489,10 @@ export function createRunner({
       return { ...draft, truncated: meta?.captureDenials?.deniedResourcesTruncated === true, ...(captureError ? { captureError } : {}) };
     };
 
-    /** @param {string} reason @param {number | null} exitCode @param {object} [extra] what a learning run found, in its result */
-    const finish = async (reason, exitCode, extra = {}) => {
+    /** @param {string} reason @param {number | null} exitCode @param {object} [extra] what a learning run found, in its result @param {object} [ended] more for the session.end event */
+    const finish = async (reason, exitCode, extra = {}, ended = {}) => {
       db.prepare('UPDATE sessions SET ended_at = ?, end_reason = ? WHERE id = ? AND ended_at IS NULL').run(now().toISOString(), reason, id);
-      event('session.end', identity, id, { result: 'allow', policy_version: version }, { outcome: { status: exitCode === 0 ? 'ok' : 'error', error_code: exitCode == null ? reason : String(exitCode) } });
+      event('session.end', identity, id, { result: 'allow', policy_version: version }, { outcome: { status: exitCode === 0 ? 'ok' : 'error', error_code: exitCode == null ? reason : String(exitCode) }, ...ended });
       live.delete(id);
       spawned.delete(id);
       approvals?.endSession(id);
@@ -510,8 +510,11 @@ export function createRunner({
         term = await mxc.spawnWithPty(req, size ? { size } : undefined);
       }
     } catch (e) {
-      const why = launchFailure(e);
-      await finish(`failed to start: ${why}`, null);
+      // Windows refused the container by policy: name each grant it refused (MXC 1.2.0). Nothing is retried.
+      const failures = unconfined ? undefined : await policyFailures(e);
+      const refused = policyRefusals(failures);
+      const why = launchFailure(e, failures);
+      await finish(`failed to start: ${why}`, null, {}, refused.length ? { refused } : {});
       throw new RunnerError(`${unconfined ? 'the process' : 'the container'} did not start: ${why}`);
     }
 
