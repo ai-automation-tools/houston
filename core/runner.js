@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BACKENDS, BackendError, checkBackend, gatewayArgs, listBackends, quote, resolveBackend } from './backends.js';
+import { BACKENDS, BackendError, checkBackend, gatewayArgs, listBackends, quote, resolveBackend, sessionProfile } from './backends.js';
 
 /** A backend's way to use a local runtime, if it has one. @param {string} name */
 const BACKEND_LOCAL = (name) => (Object.hasOwn(BACKENDS, name) ? BACKENDS[/** @type {keyof typeof BACKENDS} */ (name)].localModel ?? null : null);
@@ -338,9 +338,12 @@ export function createRunner({
     const refusedHosts = [];
     // The session's view of the MCP gateway, served on its proxy port; its token dies with it.
     const gw = gateway?.forSession({ id, identity, profile: who.profile_id, workspace: ws, attended, policy });
+    /** @type {string | null} the CLI's settings file for this session, in its home (sessionProfile) */
+    let profileFile = null;
     const cleanup = async () => {
       await gw?.close();
       if (proxy) await proxy.close();
+      if (profileFile) fs.rmSync(profileFile, { force: true });
       // Only ever this session's own folder under tempRoot.
       const mine = path.join(win(root), id);
       if (pathKey(mine).startsWith(`${pathKey(root)}/`)) fs.rmSync(mine, { recursive: true, force: true });
@@ -394,15 +397,19 @@ export function createRunner({
         });
       }
       const mcp = gw && proxy ? { HOUSTON_MCP_URL: `http://127.0.0.1:${proxy.port}/mcp`, HOUSTON_MCP_TOKEN: gw.token } : {};
-      if (backend && mcp.HOUSTON_MCP_URL) {
-        const extra = gatewayArgs(/** @type {string} */ (who.backend), mcp.HOUSTON_MCP_URL, win(temp));
+      const runtimeUrl = runtime && proxy ? `http://127.0.0.1:${proxy.port}${RELAY}/v1` : null;
+      if (backend) {
+        const name = /** @type {string} */ (who.backend);
+        // Codex's settings for this session, a file in its home that cleanup removes; none of them a secret.
+        const profile = sessionProfile(name, backend.home, id, { mcpUrl: mcp.HOUSTON_MCP_URL ?? null, runtimeUrl });
+        if (profile) profileFile = profile.file;
+        const extra = [
+          mcp.HOUSTON_MCP_URL ? gatewayArgs(name, mcp.HOUSTON_MCP_URL, win(temp)) : '',
+          profile?.args ?? '',
+          local && runtimeUrl ? local.args(runtimeUrl, /** @type {any} */ (runtime).model).map(quote).join(' ') : '',
+        ].filter(Boolean).join(' ');
         // Before the unattended start's arguments: Codex's prompt follows a `--`.
         if (extra) command = [backend.command, extra, backend.tail].filter(Boolean).join(' ');
-      }
-      const runtimeUrl = runtime && proxy ? `http://127.0.0.1:${proxy.port}${RELAY}/v1` : null;
-      if (local && runtimeUrl && backend) {
-        const more = local.args(runtimeUrl, /** @type {any} */ (runtime).model).map(quote).join(' ');
-        if (more) command = [command.slice(0, command.length - backend.tail.length).trimEnd(), more, backend.tail].filter(Boolean).join(' ');
       }
       const runtimeEnv = runtimeUrl && runtime ? { HOUSTON_RUNTIME_URL: runtimeUrl, HOUSTON_RUNTIME_MODEL: runtime.model, ...(local ? local.env(runtimeUrl, runtime.model, /** @type {any} */ (gw).token) : {}) } : {};
       const sessionEnv = { ...program.env, ...backend?.env, ...mcp, ...runtimeEnv, ...(skillSet.mounted.length ? { HOUSTON_SKILLS: skillSet.mounted.map((s) => s.folder).join(';') } : {}) };

@@ -311,6 +311,19 @@ test('a backend identity runs its manifest: command, its own home, the program, 
   assert.ok(fs.existsSync(home));
 });
 
+test('a Codex session gets a profile file of its own in its home, chosen with -p, and it goes when the session ends', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
+  const codex = 'C:\\Program Files\\Git\\cmd\\codex.exe'; // on the runner's PATH
+  const s = setup(t, { backend: 'codex', isFile: (p) => p === codex });
+  const session = await s.runner.start({ identity: 'local:dev', workspace: s.ws });
+  const home = path.join(s.root, 'agents', 'dev', 'codex');
+  const file = path.join(home, `houston-${session.id}.config.toml`);
+  assert.equal(s.sdk.calls[0].request.command, `"${codex}" --sandbox danger-full-access -p houston-${session.id}`);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'check_for_update_on_startup = false\n\n[analytics]\nenabled = false\n', 'no gateway here, so no server');
+  await session.stop();
+  assert.ok(!fs.existsSync(file), 'removed with the session');
+  assert.ok(fs.existsSync(home), 'the home stays: it holds the sign-in');
+});
+
 test('a backend identity refuses a command, a missing program, and a runner with no agents folder', { skip: !WIN && 'the Core is Windows only' }, async (t) => {
   const s = setup(t, { backend: 'codex', isFile: () => false });
   await assert.rejects(s.runner.start({ identity: 'local:dev', workspace: s.ws, command: 'cmd.exe' }), /manifest sets the command/);
