@@ -204,7 +204,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
       const endMoved = document.activeElement === items.filter((i) => i.offsetParent).at(-1);
       const treeInfo = { label: tree?.getAttribute('aria-label') ?? null, items: items.length, levels: [...new Set(items.map((i) => i.getAttribute('aria-level')))], expanded: items.filter((i) => i.hasAttribute('aria-expanded')).map((i) => i.getAttribute('aria-expanded')), tabStops: items.filter((i) => i.tabIndex === 0).length, downMoved, endMoved };
-      const live = ['toasts', 'sr-status', 'sr-alert'].filter((id) => document.getElementById(id)?.matches('[role=status],[role=alert],[aria-live]'));
+      const live = ['toasts', 'sr-status', 'sr-alert'].filter((id) => document.getElementById(id)?.matches('[role=status],[role=alert],[aria-live]') && document.getElementById(id).checkVisibility());
       const noisy = ['mcp-list', 'panel-dev', 'panel-agents', 'logs-list', 'panel-integrations'].filter((id) => document.getElementById(id)?.hasAttribute('aria-live'));
       const csp = document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content') ?? '';
       return { expandedRows: expanded, searchResults: results, groups, terminals, hubDot: document.getElementById('hub-status').className, live, noisy, tree: treeInfo, csp };
@@ -215,7 +215,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
     check('Hub: the search box finds README files', checks.searchResults > 0, checks);
     check('Files is a tree: treeitems with levels and open state, one Tab stop (HOU-UX-006)', checks.tree.label === 'Files' && checks.tree.items > 1 && checks.tree.levels.includes('2') && checks.tree.expanded.includes('true') && checks.tree.tabStops === 1 && checks.tree.downMoved && checks.tree.endMoved, checks.tree);
     check("the shell's CSP shuts base, forms, objects and frames (HOU-SEC-025)", ["base-uri 'none'", "form-action 'none'", "object-src 'none'", "frame-src 'none'", "script-src 'self'"].every((d) => checks.csp.includes(d)), checks.csp);
-    check('the status and alert regions are there from load, and no list is a live region (HOU-UX-007)', checks.live.length === 3 && !checks.noisy.length, { live: checks.live, noisy: checks.noisy });
+    check('the status and alert regions are rendered from load, and no list is a live region (HOU-UX-007)', checks.live.length === 3 && !checks.noisy.length, { live: checks.live, noisy: checks.noisy });
     fs.mkdirSync(dir, { recursive: true });
     await shot('tab.png', tab.view.webContents);
     console.log(`[smoke] tab url=${tab.view.webContents.getURL()} title=${tab.view.webContents.getTitle()}`);
@@ -592,6 +592,16 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
     check('Settings › Files: Focus on the terminal sizes the terminal panel, Default puts it back to 280 px and saves it (HOU-UX-009)',
       Boolean(hubPrefs.presets && parseInt(hubPrefs.presets.focused, 10) > 280 && hubPrefs.presets.reset === '280px' && store.layout().terminalHeight === 280), hubPrefs.presets);
     check('closing Settings gives focus back to the button that opened it (HOU-UX-016)', hubPrefs.focusBack === 'settings-open', hubPrefs.focusBack);
+    // The bookmark manager does the same, opened as Ctrl+Shift+O opens it.
+    await wc.executeJavaScript(`document.getElementById('settings-open').focus()`);
+    wc.send('shortcut', 'bookmark-manager');
+    const bmgr = await wc.executeJavaScript(`(async () => {
+      for (let i = 0; i < 30 && document.activeElement?.id !== 'bmgr-search'; i++) await new Promise((r) => setTimeout(r, 100));
+      const inside = document.activeElement?.id ?? null;
+      document.getElementById('bmgr-close').click();
+      return { inside, back: document.activeElement?.id ?? null };
+    })()`).catch((/** @type {Error} */ err) => ({ error: err.message }));
+    check('closing the bookmark manager gives focus back to what had it', bmgr.inside === 'bmgr-search' && bmgr.back === 'settings-open', bmgr);
     check("Settings shows Project Hub's folders and scan depth, and refuses a network folder before the scanner hears of it",
       hubPrefs.folders > 0 && hubPrefs.depth >= 1 && hubPrefs.depth <= 32 && /full path to a folder on this machine/.test(hubPrefs.refused), hubPrefs);
     check('Settings › Files › Dot-folders first saves and turns off again', hubPrefs.on === true && hubPrefs.off === true && store.layout().dotsFirst === false, hubPrefs);
@@ -1504,6 +1514,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
             for (let i = 0; i < 50 && !document.querySelector('#feed-list .group-title'); i++) await pause(100);
             const groups = [...document.querySelectorAll('#feed-list .group-title')].map((g) => g.textContent);
             const row = [...document.querySelectorAll('#feed-list .row')].find((r) => r.querySelector('.name')?.textContent === 'Smoke MCP server');
+            const rowKeys = [row?.tabIndex, row?.getAttribute('role'), row?.getAttribute('aria-label')];
             [...(row?.querySelectorAll('.acts button') ?? [])].find((b) => b.textContent === 'Add as discovered')?.click();
             await pause(1500);
             // The Feed tab's Home button: Home's feed card lists the advisory for what's installed.
@@ -1512,7 +1523,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
             document.querySelector('#home .home-tool[aria-label="Refresh Home"]')?.click();
             const feedCard = () => document.querySelector('#home .home-card[aria-label="Feed"]');
             for (let i = 0; i < 80 && !/smoke-stub/.test(feedCard()?.textContent ?? ''); i++) await pause(250);
-            return { groups, home: !document.getElementById('home').hidden, feedCard: feedCard()?.textContent ?? '' };
+            return { groups, rowKeys, home: !document.getElementById('home').hidden, feedCard: feedCard()?.textContent ?? '' };
           })()`);
           agentRun.feed.discovered = await ctl('mcp.get', { name: 'smoke-feed-mcp' }).then((s) => s.state, (e) => e.message);
         }
@@ -1662,7 +1673,8 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       if (fd) {
         check("the Feed tab shows each category, Add as discovered registers the item's MCP server as discovered, and Home shows the advisory for an installed tool only",
           Boolean(fd.groups?.join() === 'Advisories (2),MCP servers (1)' && fd.discovered === 'discovered' && fd.home
-            && fd.feedCard.includes('smoke-stub') && !fd.feedCard.includes('not-installed-tool')), fd);
+            && fd.feedCard.includes('smoke-stub') && !fd.feedCard.includes('not-installed-tool')
+            && fd.rowKeys[0] === 0 && fd.rowKeys[1] === 'button' && fd.rowKeys[2]?.includes('Smoke MCP server')), fd);
       }
       check('the Integrations tab lists a standing grant with who it runs as, and Pause and Resume change it in the Core',
         Boolean(ig?.grantBefore?.sub === 'local:smoke-shell · up to 5 min' && ig.grantBefore.buttons.join() === 'Pause,Revoke' && /^paused/.test(ig.grantPaused)

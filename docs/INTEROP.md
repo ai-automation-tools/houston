@@ -26,7 +26,8 @@ A backend is an agent CLI that the Core starts in a contained terminal or runs u
    `houston-agents\`, set by `homeVar` (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). The operator's own sign-in is never
    reused.
 3. **MCP over Streamable HTTP with a bearer header taken from an environment variable**, given by a config file or
-   flags (`gatewayArgs` in `core/backends.js`). The gateway is the only MCP server it sees: a workspace's own MCP
+   flags (`gatewayArgs` and `sessionProfile` in `core/backends.js`; Codex's is a profile file for the session, chosen
+   with `-p`, since its `-c` is deprecated). The gateway is the only MCP server it sees: a workspace's own MCP
    config must be ignorable (Claude Code's `--strict-mcp-config`).
 4. **A non-interactive mode for one prompt**, which exits when done and never stops to ask (`headless`). Without it,
    a backend can't run on a standing grant.
@@ -66,7 +67,7 @@ One row per manifest in `BACKENDS`. `tests/core/backends.test.js` fails if a man
 | Backend | Config home | Program read as | Hosts | Unattended | Local model API | Contract check (flags its help must list) |
 |:---|:---|:---|:---|:---|:---|:---|
 | `claude-code` | `CLAUDE_CONFIG_DIR` | file | `api.anthropic.com:443`, `platform.claude.com:443` | yes (`-p`) | Messages | `--strict-mcp-config`, `--mcp-config`, `--settings`, `--print`, `--dangerously-skip-permissions` |
-| `codex` | `CODEX_HOME` | folder | `chatgpt.com:443`, `auth.openai.com:443`, `api.openai.com:443` | yes (`exec`) | Responses | `--sandbox`, `--config`, `--model`; `exec`: `--skip-git-repo-check` |
+| `codex` | `CODEX_HOME` | folder | `chatgpt.com:443`, `auth.openai.com:443`, `api.openai.com:443` | yes (`exec`) | Responses | `--sandbox`, `--profile`, `--model`; `exec`: `--skip-git-repo-check` |
 
 ## Not yet
 
