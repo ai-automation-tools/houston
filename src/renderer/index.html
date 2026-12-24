@@ -233,13 +233,14 @@
           <button id="approval-deny">Deny</button>
           <span id="approval-note"></span>
           <span id="approval-live" class="sr-only" aria-live="polite"></span>
-          <span id="sr-status" class="sr-only" role="status" aria-live="polite"></span>
-          <span id="sr-alert" class="sr-only" role="alert"></span>
         </div>
         <div id="term-host"></div>
       </section>
     </main>
     <div id="toasts" role="status" aria-live="polite"></div>
+    <!-- Never inside anything that hides: a screen reader is told nothing by a region that isn't rendered. -->
+    <span id="sr-status" class="sr-only" role="status" aria-live="polite"></span>
+    <span id="sr-alert" class="sr-only" role="alert"></span>
 
     <div id="chat-split" class="splitter vertical" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize chat"></div>
 

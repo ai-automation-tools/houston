@@ -1,6 +1,7 @@
 // The sidebar's small parts, shared by its panels (sidebar.js and sidebar-*.js): a row, a note, a
 // button, the inline confirm, the toast, and mixin, which adds a panel's methods to Sidebar.
 // Split from sidebar.js (audit 2026-12-09, HOU-ARCH-001).
+import { treeIndex } from './shared/tablist.js';
 import { pausableTimer, toastMs } from './shared/toast.js';
 
 /**
@@ -38,6 +39,20 @@ export function line(cls, pad, icon, name, sub, title = '') {
 }
 
 /**
+ * A row that takes focus, outside a tree: a button when a click does something (Enter and Space
+ * press it), a group when it's only there to be read. Named by its icon, name and note, without
+ * the buttons in it; its tooltip is the description. Call it once those are filled in.
+ * @param {HTMLElement} row @param {boolean} [acts]
+ */
+export function keyRow(row, acts = true) {
+  const text = (/** @type {string} */ sel) => row.querySelector(sel)?.textContent?.trim() ?? '';
+  row.tabIndex = 0;
+  row.setAttribute('role', acts ? 'button' : 'group');
+  row.setAttribute('aria-label', [`${text('.icon')} ${text('.name')}`.trim(), text('.sub')].filter(Boolean).join(', '));
+  if (acts) row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
+}
+
+/**
  * A tree of rows with one Tab stop: the row last focused (roving tabindex), the first at render
  * (HOU-UX-006). Arrow keys move between rows (the rows' own handlers).
  * @param {HTMLElement} list @param {string} label
@@ -55,16 +70,16 @@ export function rovingTree(list, label) {
     for (const r of items()) if (r !== row && r.tabIndex === 0) r.tabIndex = -1;
     row.tabIndex = 0;
   });
-  // Up, Down, Home and End over the rows a reader can see, for every tree (Files, Bookmarks).
+  // The arrows, Home and End over the rows a reader can see, for every tree (Files, Bookmarks).
+  // A row that opened or closed itself on Left or Right has said so with preventDefault.
   list.addEventListener('keydown', (e) => {
     const row = /** @type {HTMLElement} */ (e.target);
-    if (row.getAttribute('role') !== 'treeitem' || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    if (e.defaultPrevented || row.getAttribute('role') !== 'treeitem') return;
     const shown = items().filter((r) => r.offsetParent);
-    const i = shown.indexOf(row);
-    const to = { ArrowDown: shown[i + 1], ArrowUp: shown[i - 1], Home: shown[0], End: shown.at(-1) }[/** @type {'ArrowDown'} */ (e.key)];
-    if (!to) return;
+    const to = treeIndex(e.key, shown.indexOf(row), shown.map((r) => ({ level: Number(r.getAttribute('aria-level')), open: r.getAttribute('aria-expanded') === 'true' })));
+    if (to === null) return;
     e.preventDefault();
-    to.focus();
+    shown[to].focus();
   });
 }
 
@@ -84,7 +99,6 @@ export function note(text, bad = false) {
 export function workRow(w) {
   const row = document.createElement('div');
   row.className = `row work ${w.state}`;
-  row.tabIndex = 0;
   row.style.paddingLeft = '10px';
   row.innerHTML = '<span class="icon"></span><span class="name"></span><span class="sub"></span>';
   q(row, '.icon').textContent = w.icon;
@@ -98,6 +112,8 @@ export function workRow(w) {
     w.endedAt && `Ended ${new Date(w.endedAt).toLocaleString()}`,
     w.error,
   ].filter(Boolean).join('\n');
+  // A command's row opens its run; one that never ran is only there to read.
+  keyRow(row, w.run !== null);
   return row;
 }
 
@@ -120,12 +136,15 @@ export function groupTitle(text) {
   return d;
 }
 
-/** @param {string} label @param {string} title @param {() => void} fn */
+/**
+ * Named by its label, with the title as the description; a sign or an emoji is named by the title.
+ * @param {string} label @param {string} title @param {() => void} fn
+ */
 export function button(label, title, fn) {
   const b = document.createElement('button');
   b.textContent = label;
   b.title = title;
-  b.setAttribute('aria-label', title);
+  if (!/\p{L}/u.test(label)) b.setAttribute('aria-label', title);
   b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
   return b;
 }

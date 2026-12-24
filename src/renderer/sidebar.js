@@ -412,7 +412,7 @@ export class Sidebar {
     }
     if (marks.length) {
       res.append(groupTitle(`Bookmarks (${marks.length})`));
-      for (const b of marks) res.append(this.bookmarkRow({ name: b.name, url: b.url }, 0, false));
+      for (const b of marks) res.append(this.bookmarkRow({ name: b.name, url: b.url }, 0, false, { tree: false }));
     }
     if (recent.length) {
       res.append(groupTitle(`Recent (${recent.length})`));

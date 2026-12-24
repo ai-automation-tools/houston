@@ -265,6 +265,8 @@ export function createBookmarkManager({ api, marks, openUrl, browsers, favicon, 
   let at = { collection: '', folder: '' };
   /** @type {Set<string>} */
   const selected = new Set();
+  /** What had focus when it opened, given back when it closes, as Settings does. @type {HTMLElement | null} */
+  let opener = null;
 
   const store = () => /** @type {Store} */ (marks.get());
   const move = (/** @type {any} */ op) => { marks.do(op); };
@@ -291,6 +293,7 @@ export function createBookmarkManager({ api, marks, openUrl, browsers, favicon, 
       b.style.paddingLeft = `${10 + p.depth * 14}px`;
       b.textContent = `${p.depth === 0 ? '🗂' : '📁'} ${p.label}`;
       b.addEventListener('click', () => { at = { collection: p.collection, folder: p.folder }; search.value = ''; selected.clear(); render(); });
+      if (b.classList.contains('current')) b.setAttribute('aria-current', 'true');
       dropArea(b, () => ({ collection: p.collection, folder: p.folder }), move);
       b.addEventListener('dragover', () => b.classList.add('drop-into'));
       b.addEventListener('dragleave', () => b.classList.remove('drop-into'));
@@ -434,6 +437,9 @@ export function createBookmarkManager({ api, marks, openUrl, browsers, favicon, 
     if ('url' in n) acts.append(tool('Edit address', 'Change the address', () => editInPlace(sub, n.url, (v) => marks.do({ op: 'setUrl', id: n.id, url: v }), 'Address')));
     acts.append(tool('Delete', 'Delete (Del)', () => marks.remove([{ id: n.id, ...x.place, node: n }]), 'danger'));
     r.append(box, icon, name, sub, acts);
+    // A group, not a button: it holds a checkbox and buttons of its own. Enter opens it.
+    r.setAttribute('role', 'group');
+    r.setAttribute('aria-label', `${folder ? 'Folder ' : ''}${n.name}, ${sub.textContent}`);
     r.addEventListener('click', () => {
       if (folder) { at = { collection: x.place.collection, folder: n.id }; search.value = ''; selected.clear(); render(); } else openUrl(/** @type {string} */ ('url' in n ? n.url : ''));
     });
@@ -470,6 +476,7 @@ export function createBookmarkManager({ api, marks, openUrl, browsers, favicon, 
 
   /** @param {{ collection: string, folder?: string }} [place] where to open; the last place otherwise */
   async function open(place) {
+    if (pane.hidden) opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (!marks.get()) await marks.load();
     if (place) at = { collection: place.collection, folder: place.folder ?? '' };
     if (pane.hidden) {
@@ -488,6 +495,8 @@ export function createBookmarkManager({ api, marks, openUrl, browsers, favicon, 
   function close() {
     hide();
     onClose();
+    if (opener?.isConnected) opener.focus();
+    opener = null;
   }
   return { open, hide, close, showing: () => !pane.hidden };
 }

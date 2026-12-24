@@ -2,7 +2,7 @@
 // class whose methods mixin (sidebar-ui.js) adds to Sidebar, so `this` is the sidebar.
 // Split from sidebar.js (audit 2026-12-09, HOU-ARCH-001).
 import { filterTasks, failedTasks, grantLine, runSummary, runUrl, taskPlatforms, taskSummary } from './shared/cronsole.js';
-import { errText, note, q } from './sidebar-ui.js';
+import { errText, keyRow, note, q } from './sidebar-ui.js';
 
 /** @typedef {import('./sidebar.js').Sidebar} Sidebar */
 
@@ -44,7 +44,7 @@ export class CronPanel {
     const platform = /** @type {HTMLSelectElement | null} */ (document.getElementById('cron-platform'))?.value || '';
     const tasks = filterTasks(all, { query, docs: pressed('cron-docs'), failed: pressed('cron-failed'), platform });
     const count = document.getElementById('cron-count');
-    if (count) count.textContent = tasks.length === all.length ? `${all.length} task${all.length === 1 ? '' : 's'}` : `${tasks.length} of ${all.length}`;
+    if (count) count.textContent = tasks.length === all.length ? `${all.length} task${all.length === 1 ? '' : 's'}` : `${tasks.length} of ${all.length} tasks`;
     host.replaceChildren();
     if (!all.length) host.append(note('Cronsole has no tasks.'));
     else if (!tasks.length) host.append(note('No task matches the filter.'));
@@ -108,14 +108,13 @@ export class CronPanel {
         const s = runSummary(r, now);
         const line = document.createElement('div');
         line.className = `row run${s.failed ? ' failed' : ''}`;
-        line.tabIndex = 0;
         line.style.paddingLeft = '28px';
         line.innerHTML = '<span class="icon"></span><span class="name"></span><span class="sub">Show output</span>';
         q(line, '.icon').textContent = s.icon;
         q(line, '.name').textContent = s.text;
         line.title = s.title;
         line.addEventListener('click', () => this.openUrl(runUrl(taskId, r.id)));
-        line.addEventListener('keydown', (e) => { if (e.target === line && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); line.click(); } });
+        keyRow(line);
         box.append(line);
       }
     } catch (err) {
