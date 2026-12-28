@@ -312,6 +312,8 @@ export function openAudit(dir, { now = () => new Date().toISOString(), segmentBy
     breaks: found.breaks,
     /** The event the database's anchor names, when the log still holds it as anchored (HOU-SEC-022): a clean stop's `core.stop`. */
     anchored: anchor && found.atHash === anchor.hash ? found.atEvent : null,
+    /** How many events the log held past the database's anchor when it was opened: after a clean stop there are none, unless the database is an older copy. */
+    beyond: anchor && found.head ? Math.max(0, found.head.seq - anchor.seq) : 0,
     /** The breaks first seen at this open. Each now has an `audit.break` event. */
     newBreaks: fresh,
     /**

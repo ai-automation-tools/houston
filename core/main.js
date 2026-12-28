@@ -103,6 +103,24 @@ export function changedOffline(anchored, now) {
 }
 
 /**
+ * The note `Register-HoustonCore.ps1 -RestoreBackup` leaves in the data folder for the next start:
+ * which backup it put back, and when. Read once and removed; null when there is none.
+ * @param {string} dir the data folder
+ * @returns {{ backup: string, at: string } | null}
+ */
+export function takeRestoreNote(dir) {
+  const file = path.join(dir, 'restore.json');
+  if (!fs.existsSync(file)) return null;
+  /** @type {any} */
+  let raw = {};
+  // Windows PowerShell writes a byte-order mark; a note that can't be read still says a restore happened.
+  try { raw = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) ?? {}; } catch { /* named as unreadable below */ }
+  fs.rmSync(file, { force: true });
+  const text = (/** @type {unknown} */ v) => (typeof v === 'string' ? v.slice(0, 200) : '');
+  return { backup: text(raw.backup), at: text(raw.at) };
+}
+
+/**
  * Start the Core in `dir`.
  *
  * @param {string} [dir]
@@ -136,6 +154,22 @@ export function start(dir = dataDir()) {
       audit.system('db.changed_offline', {
         decision: { result: 'deny', policy_version: 'none', reasons: [`${changed.join(', ')} changed while the Core was stopped, after its clean stop at ${audit.anchored.time}: not through the Core, so nothing audited the change`] },
         changed, stopped_at: audit.anchored.time,
+      });
+    }
+    // A database older than the log: after a clean stop the log ends at the anchor, so events past it
+    // mean core.db is a copy from before them. The restore switch says so in a note; without one it's
+    // an alarm. Either way a grant, identity or secret changed since may be back as it was.
+    const note = takeRestoreNote(dir);
+    const behind = audit.anchored?.type === 'core.stop' ? audit.beyond : 0;
+    if (note || behind) {
+      audit.system('db.restored', {
+        decision: {
+          result: note ? 'allow' : 'deny', policy_version: 'none',
+          reasons: [note
+            ? `the operator restored the database from the backup ${note.backup || '(unnamed)'} with Register-HoustonCore.ps1 -RestoreBackup${note.at ? ` at ${note.at}` : ''}; the audit log holds ${audit.beyond} event(s) from after that copy was taken, and what they changed is as it was before them`
+            : `the database is ${behind} event(s) older than the audit log and no restore was recorded: core.db was replaced by an older copy, or the Core stopped during its last start`],
+        },
+        behind: audit.beyond, ...(note ? { backup: note.backup, restored_at: note.at } : {}),
       });
     }
     saveAnchor(db, audit.head());
