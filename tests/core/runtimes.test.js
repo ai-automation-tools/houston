@@ -77,9 +77,10 @@ test('relayAllowed: the model APIs by POST and the model list by GET, by exact p
 test('each backend points at the relay in the API it speaks: Codex a Responses provider keyed by the session token, Claude Code Anthropic variables', () => {
   const url = 'http://127.0.0.1:5555/runtime/v1';
   assert.equal(BACKENDS.codex.localModel?.api, 'responses');
-  const args = BACKENDS.codex.localModel?.args(url, 'tiny:1b') ?? [];
-  assert.ok(args.includes(`model_providers.houston-local.base_url=${url}`) && args.includes('model_providers.houston-local.env_key=HOUSTON_MCP_TOKEN'));
-  assert.deepEqual(args.slice(-2), ['-m', 'tiny:1b']);
+  // The provider is in its session profile (backends.test.js pins the file); only the model is a flag.
+  const toml = BACKENDS.codex.profile?.({ mcpUrl: null, runtimeUrl: url }) ?? '';
+  assert.ok(toml.includes(`base_url = "${url}"`) && toml.includes('env_key = "HOUSTON_MCP_TOKEN"') && toml.includes('model_provider = "houston-local"'), toml);
+  assert.deepEqual(BACKENDS.codex.localModel?.args(url, 'tiny:1b'), ['-m', 'tiny:1b']);
   assert.equal(BACKENDS['claude-code'].localModel?.api, 'messages');
   assert.deepEqual(BACKENDS['claude-code'].localModel?.env(url, 'tiny:1b', 'tok'), {
     ANTHROPIC_BASE_URL: 'http://127.0.0.1:5555/runtime', ANTHROPIC_AUTH_TOKEN: 'tok', ANTHROPIC_MODEL: 'tiny:1b', ANTHROPIC_SMALL_FAST_MODEL: 'tiny:1b',

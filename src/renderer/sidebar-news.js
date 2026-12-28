@@ -3,7 +3,7 @@
 // A panel class whose methods mixin (sidebar-ui.js) adds to Sidebar, so `this` is the sidebar.
 // Split from sidebar.js (audit 2026-12-09, HOU-ARCH-001).
 import { recentIcon } from './shared/recent.js';
-import { ago, button, copy, errText, groupTitle, line, note, q, toast } from './sidebar-ui.js';
+import { ago, button, copy, errText, groupTitle, keyRow, line, note, q, toast } from './sidebar-ui.js';
 
 export class NewsPanel {
   /** The News tab: every source fetched by main, newest headline first; a click opens it as a tab. */
@@ -28,7 +28,6 @@ export class NewsPanel {
       for (const item of items) {
         const row = document.createElement('div');
         row.className = 'row';
-        row.tabIndex = 0;
         row.style.paddingLeft = '10px';
         row.innerHTML = '<span class="icon">📰</span><span class="name"></span><span class="sub"></span>';
         q(row, '.name').textContent = item.title;
@@ -36,7 +35,7 @@ export class NewsPanel {
         row.title = [item.title, item.source, item.url, item.at && new Date(item.at).toLocaleString()].filter(Boolean).join('\n');
         row.addEventListener('click', (e) => this.openUrl(item.url, { background: e.ctrlKey }));
         row.addEventListener('auxclick', (e) => { if (e.button === 1) this.openUrl(item.url, { background: true }); });
-        row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
+        keyRow(row);
         host.append(row);
       }
     } catch (err) {
@@ -61,6 +60,7 @@ export class NewsPanel {
         const row = line('idle', '18px', i.advisory ? '⚠' : '📄', i.title, [i.date ? ago(Date.parse(i.date)) : '', i.advisory ? `advisory for ${i.advisory.tool}` : ''].filter(Boolean).join(' · '),
           [i.title, i.summary, i.url, i.advisory ? `Advisory (${i.advisory.severity}) for ${i.advisory.tool}: ${i.advisory.summary}` : '', i.mcp ? `MCP server ${i.mcp.name}: ${i.mcp.command}` : ''].filter(Boolean).join('\n'));
         row.addEventListener('click', (e) => { if (!(/** @type {HTMLElement} */ (e.target)).closest('button')) this.openUrl(i.url); });
+        keyRow(row);
         q(row, '.acts').append(button(i.bookmarked ? '★' : '☆', i.bookmarked ? 'Remove the bookmark' : 'Bookmark it', () => {
           this.api.feed.bookmark(i.id).then(() => this.loadFeed(), (/** @type {unknown} */ err) => toast(errText(err), null, { error: true }));
         }));
@@ -151,7 +151,6 @@ export class NewsPanel {
   recentRow(r) {
     const row = document.createElement('div');
     row.className = 'row';
-    row.tabIndex = 0;
     row.style.paddingLeft = '10px';
     row.innerHTML = '<span class="icon"></span><span class="name"></span><span class="sub"></span>';
     q(row, '.icon').textContent = recentIcon(r);
@@ -177,7 +176,7 @@ export class NewsPanel {
       if (picked === 'open') row.click();
       if (picked === 'copy') copy(r.target);
     });
-    row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
+    keyRow(row);
     return row;
   }
 }

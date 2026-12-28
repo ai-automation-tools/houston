@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { BACKENDS, BackendError, findProgram, gatewayArgs, listBackends, quote, resolveBackend } from '../../core/backends.js';
+import { BACKENDS, BackendError, findProgram, gatewayArgs, listBackends, quote, resolveBackend, sessionProfile } from '../../core/backends.js';
 
 const where = { home: 'C:\\Users\\op', appData: 'C:\\Users\\op\\AppData\\Roaming', PATH: 'relative\\git;C:\\Program Files\\Git\\cmd;C:\\Windows\\System32' };
 const CLAUDE = 'C:\\Users\\op\\.local\\bin\\claude.exe';
@@ -31,7 +31,7 @@ test('claude-code: its own home, the program file read-only, Git Bash, no MCP se
 test('codex: the native program\'s folder, CODEX_HOME per identity, its own sandbox off', () => {
   const b = resolveBackend('codex', opts(on(CODEX), 'local:team/dev-codex'));
   const home = 'C:\\Users\\op\\AppData\\Local\\houston-agents\\team+dev-codex\\codex';
-  assert.equal(b.command, `${CODEX} --sandbox danger-full-access -c check_for_update_on_startup=false -c analytics.enabled=false`);
+  assert.equal(b.command, `${CODEX} --sandbox danger-full-access`, 'no -c: its settings are the session profile');
   assert.deepEqual(b.readonly, [CODEX.replace(/\\codex\.exe$/, '')]);
   assert.deepEqual(b.env, { CODEX_HOME: home });
   assert.ok(b.hosts.includes('chatgpt.com:443'));
@@ -77,11 +77,50 @@ test('gatewayArgs points each CLI at the session gateway, with the token left in
     assert.ok(run.command.includes('Bearer $HOUSTON_MCP_TOKEN'), 'the token stays in the environment');
     assert.match(run.command, /--fail-with-body .*\|\| \{ .*exit 2; \}$/, 'no answer or an HTTP error refuses the command');
     assert.ok(run.timeout * 1000 > 120_000, 'the hook outlasts an approval card');
-    const codex = gatewayArgs('codex', url, dir);
-    assert.match(codex, /mcp_servers\.houston\.url=http:\/\/127\.0\.0\.1:50123\/mcp/);
-    assert.match(codex, /bearer_token_env_var=HOUSTON_MCP_TOKEN/);
+    assert.equal(gatewayArgs('codex', url, dir), '', 'Codex comes in through its session profile');
     assert.equal(gatewayArgs('other', url, dir), '');
   } finally { fs.rmSync(file, { force: true }); fs.rmSync(settings, { force: true }); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('sessionProfile writes Codex\'s settings for one session to its home, chosen with -p: no -c, no secret', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'houston-profile-'));
+  const id = '0b5e7c1a-1d2e-4f3a-9b8c-7d6e5f4a3b2c';
+  const file = path.win32.join(home, `houston-${id}.config.toml`);
+  try {
+    const both = sessionProfile('codex', home, id, { mcpUrl: 'http://127.0.0.1:50123/mcp', runtimeUrl: 'http://127.0.0.1:50123/runtime/v1' });
+    assert.deepEqual(both, { file, args: `-p houston-${id}` });
+    assert.equal(fs.readFileSync(file, 'utf8'), [
+      'check_for_update_on_startup = false',
+      'model_provider = "houston-local"',
+      '',
+      '[analytics]',
+      'enabled = false',
+      '',
+      '[mcp_servers.houston]',
+      'url = "http://127.0.0.1:50123/mcp"',
+      'bearer_token_env_var = "HOUSTON_MCP_TOKEN"',
+      'tool_timeout_sec = 300',
+      '',
+      '[model_providers.houston-local]',
+      'name = "Houston local runtime"',
+      'base_url = "http://127.0.0.1:50123/runtime/v1"',
+      'env_key = "HOUSTON_MCP_TOKEN"',
+      'wire_api = "responses"',
+      '',
+    ].join('\n'));
+    // No gateway and no runtime: only the update check and analytics, off.
+    sessionProfile('codex', home, id, { mcpUrl: null, runtimeUrl: null });
+    assert.equal(fs.readFileSync(file, 'utf8'), 'check_for_update_on_startup = false\n\n[analytics]\nenabled = false\n');
+    // Its whole command line with a gateway and a local model: dedicated flags, never -c or --config.
+    const b = resolveBackend('codex', { ...opts(on(CODEX)), prompt: 'go' });
+    const line = [b.command, both?.args, BACKENDS.codex.localModel?.args('u', 'tiny:1b').map(quote).join(' '), b.tail].join(' ');
+    assert.equal(line, `${CODEX} --sandbox danger-full-access -p houston-${id} -m tiny:1b exec --skip-git-repo-check -- go`);
+    assert.doesNotMatch(line, / (-c|--config) /);
+    assert.equal(sessionProfile('claude-code', home, id, { mcpUrl: 'http://127.0.0.1:1/mcp', runtimeUrl: null }), null, 'Claude Code has none');
+    assert.equal(sessionProfile('other', home, id, { mcpUrl: null, runtimeUrl: null }), null);
+    // Codex takes a plain name only; a session id is a UUID, and anything else is refused rather than written.
+    for (const bad of ['../x', 'a b', '', 'a\\b']) assert.throws(() => sessionProfile('codex', home, bad, { mcpUrl: null, runtimeUrl: null }), BackendError);
+  } finally { fs.rmSync(file, { force: true }); fs.rmSync(home, { recursive: true, force: true }); }
 });
 
 test('a prompt runs Claude Code and Codex unattended, their prompts off; interactive has no tail', () => {
@@ -89,7 +128,7 @@ test('a prompt runs Claude Code and Codex unattended, their prompts off; interac
   assert.ok(b.command.endsWith(' --strict-mcp-config'), b.command);
   assert.equal(b.tail, '-p "Fix the \\"flaky\\" test in C:\\work\\\\" --dangerously-skip-permissions');
   const c = resolveBackend('codex', { ...opts(on(CODEX)), prompt: '-v is a flag' });
-  assert.match(c.command, / --sandbox danger-full-access .*analytics\.enabled=false$/);
+  assert.match(c.command, / --sandbox danger-full-access$/);
   assert.equal(c.tail, 'exec --skip-git-repo-check -- "-v is a flag"');
   assert.equal(resolveBackend('claude-code', opts(on(CLAUDE, ...GIT))).tail, '', 'interactive without one');
   const saved = BACKENDS.codex.headless;
@@ -126,7 +165,7 @@ test('a backend check reads the version and names a contract flag the help no lo
   const broken = await checkBackend('codex', where, { isFile: () => true, run: async () => { throw new Error('spawn EPERM'); }, stamp: () => 'x' });
   assert.deepEqual([broken.ok, broken.missing], [true, []], 'a check that could not run is not a known break');
   assert.match(broken.error ?? '', /EPERM/);
-  assert.deepEqual(contractMissing(BACKENDS.codex.contract, ['--sandbox <MODE>\n-c, --config <key=value>\n-m, --model <MODEL>', 'no flags here']), ['--skip-git-repo-check']);
+  assert.deepEqual(contractMissing(BACKENDS.codex.contract, ['--sandbox <MODE>\n-p, --profile <CONFIG_PROFILE_V2>\n-m, --model <MODEL>', 'no flags here']), ['--skip-git-repo-check']);
   assert.equal(parseVersion('codex-cli 0.174.0'), '0.174.0');
   assert.equal(parseVersion('nothing'), null);
 });

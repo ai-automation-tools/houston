@@ -5,7 +5,8 @@
 // granted: besides the sign-in they hold the operator's MCP list, with tokens in its env
 // blocks, hooks and history. A fresh home also means the CLI starts with no MCP servers, so
 // the manifest doesn't have to replace the list (S3: Codex's `-c mcp_servers={}` merges, it
-// doesn't replace, checked 2026-11-12 with `codex mcp list`).
+// doesn't replace, checked 2026-11-12 with `codex mcp list`). Codex's session settings go in a
+// profile file of the session's own beside its sign-in (`-p`, sessionProfile), not on its command line.
 //
 // The CLI's own permission prompts stay on as the CLI's UX; the container is the boundary. An
 // unattended run (a standing grant's prompt, `headless`) turns them off, since nobody can answer.
@@ -47,6 +48,9 @@ export class BackendError extends Error {
  * @property {{ api: 'chat' | 'responses' | 'messages', args: (url: string, model: string) => string[], env: (url: string, model: string, token: string) => Record<string, string> }} [localModel]
  *   how it uses a local runtime (runtimes.js, H6): the API it speaks, and the arguments and variables that point it at
  *   the session's relay `url` (ending /v1) with `model`; the session's token is its key
+ * @property {(s: { mcpUrl: string | null, runtimeUrl: string | null }) => string} [profile]  settings for one session,
+ *   as a TOML file in its home that the CLI layers over its own config (sessionProfile): the gateway's `mcpUrl` and the
+ *   relay's `runtimeUrl` when the session has them. Never a secret: the token stays in HOUSTON_MCP_TOKEN
  */
 
 /** The PATH's absolute folders, in order. @param {Where} w */
@@ -89,27 +93,37 @@ export const BACKENDS = {
     read: 'folder',
     homeVar: 'CODEX_HOME',
     // Codex's own Windows sandbox can't be set up inside a container; the container is the sandbox. Approvals stay at its default.
-    // No update check (GitHub) or analytics: the first contained start reached for both and was denied.
-    args: ['--sandbox', 'danger-full-access', '-c', 'check_for_update_on_startup=false', '-c', 'analytics.enabled=false'],
+    // Its other settings are the session's profile file (below): `-c` is deprecated since 0.175.0.
+    args: ['--sandbox', 'danger-full-access'],
     env: {},
     gitBash: false,
     // ChatGPT sign-in (chatgpt.com, auth.openai.com) or an API key (api.openai.com).
     hosts: ['chatgpt.com:443', 'auth.openai.com:443', 'api.openai.com:443'],
     signIn: 'Choose device sign-in in the session (or run `codex login --device-auth`) and enter the code in the browser.',
-    // The mcp_servers.* and model_providers.* keys aren't in its help; a change there shows as the gateway missing in a session.
-    contract: [{ args: ['--help'], flags: ['--sandbox', '--config', '--model'] }, { args: ['exec', '--help'], flags: ['--skip-git-repo-check'] }],
+    // The profile file's keys aren't in its help; a change there shows as the gateway missing in a session.
+    contract: [{ args: ['--help'], flags: ['--sandbox', '--profile', '--model'] }, { args: ['exec', '--help'], flags: ['--skip-git-repo-check'] }],
     // exec: one prompt and out, never asking (its approval policy is "never"); the options before it carry over, the
     // sandbox among them. A workspace needn't be a git repo; `--` so a prompt starting with - is still the prompt.
     headless: (prompt) => ['exec', '--skip-git-repo-check', '--', prompt],
-    // A provider of its own for the session: Codex speaks only the Responses API now (`wire_api = "chat"` is refused).
-    localModel: {
-      api: 'responses',
-      args: (url, model) => ['model_provider=houston-local', 'model_providers.houston-local.name=Houston local runtime', `model_providers.houston-local.base_url=${url}`,
-        'model_providers.houston-local.env_key=HOUSTON_MCP_TOKEN', 'model_providers.houston-local.wire_api=responses'].flatMap((c) => ['-c', c]).concat(['-m', model]),
-      env: () => ({}),
-    },
+    // The provider is in the session's profile (below); Codex speaks only the Responses API now (`wire_api = "chat"` is refused).
+    localModel: { api: 'responses', args: (url, model) => ['-m', model], env: () => ({}) },
+    profile: ({ mcpUrl, runtimeUrl }) => [
+      // No update check (GitHub) or analytics: the first contained start reached for both and was denied.
+      'check_for_update_on_startup = false',
+      // A provider of its own for the session, keyed by the session's token.
+      ...(runtimeUrl ? ['model_provider = "houston-local"'] : []),
+      '', '[analytics]', 'enabled = false',
+      // The tool timeout covers an approval card's two minutes.
+      ...(mcpUrl ? ['', '[mcp_servers.houston]', `url = ${tomlString(mcpUrl)}`, 'bearer_token_env_var = "HOUSTON_MCP_TOKEN"', 'tool_timeout_sec = 300'] : []),
+      ...(runtimeUrl ? ['', '[model_providers.houston-local]', 'name = "Houston local runtime"', `base_url = ${tomlString(runtimeUrl)}`,
+        'env_key = "HOUSTON_MCP_TOKEN"', 'wire_api = "responses"'] : []),
+      '',
+    ].join('\n'),
   },
 };
+
+/** A TOML basic string: JSON's escapes are TOML's. @param {string} s */
+const tomlString = (s) => JSON.stringify(s);
 
 /** The flags a contract wants that the help texts don't list, in order. @param {Manifest['contract']} contract @param {string[]} helps one per entry */
 export const contractMissing = (contract, helps) =>
@@ -264,12 +278,27 @@ export function gatewayArgs(name, url, dir) {
     fs.writeFileSync(settings, JSON.stringify(commandHookSettings(url)));
     return ['--mcp-config', file, '--settings', settings].map(quote).join(' ');
   }
-  if (name === 'codex') {
-    // A value that isn't TOML is taken as a string. The tool timeout covers an approval card's two minutes.
-    return ['-c', `mcp_servers.houston.url=${url}`, '-c', 'mcp_servers.houston.bearer_token_env_var=HOUSTON_MCP_TOKEN', '-c', 'mcp_servers.houston.tool_timeout_sec=300']
-      .map(quote).join(' ');
-  }
-  return '';
+  return ''; // Codex's way in is its session profile (sessionProfile)
+}
+
+/**
+ * Write a backend's settings for one session (its manifest's `profile`) to `<home>/houston-<session>.config.toml`,
+ * which Codex layers over the identity's own config.toml when started with `-p houston-<session>`. One file a session,
+ * so two sessions of one identity never share one; the runner removes it when the session ends.
+ * @param {string} name a key of BACKENDS
+ * @param {string} home the identity's CLI home (resolveBackend)
+ * @param {string} session the session id: letters, digits and dashes, as Codex wants a profile name
+ * @param {{ mcpUrl: string | null, runtimeUrl: string | null }} s
+ * @returns {{ file: string, args: string } | null} the file and the arguments to add, quoted; null for a backend with none
+ */
+export function sessionProfile(name, home, session, s) {
+  const make = Object.hasOwn(BACKENDS, name) ? BACKENDS[name].profile : undefined;
+  if (!make) return null;
+  if (!/^[A-Za-z0-9-]+$/.test(session)) throw new BackendError(`a session id can't name a profile: ${session}`);
+  const profile = `houston-${session}`;
+  const file = path.win32.join(home, `${profile}.config.toml`);
+  fs.writeFileSync(file, make(s));
+  return { file, args: ['-p', profile].map(quote).join(' ') };
 }
 
 /** What the Control API's `backend.list` shows: the manifests, and whether each program is installed here. @param {Where} where */

@@ -3,7 +3,7 @@
 // methods mixin (sidebar-ui.js) adds to Sidebar, so `this` is the sidebar.
 // Split from sidebar.js (audit 2026-12-09, HOU-ARCH-001).
 import { runLogUrl, runStateText } from './shared/runs.js';
-import { ago, groupTitle, note, q, workRow } from './sidebar-ui.js';
+import { ago, groupTitle, keyRow, note, q, workRow } from './sidebar-ui.js';
 
 const RUN_ICONS = { running: '◌', succeeded: '✓', failed: '✗', cancelled: '■' };
 
@@ -30,10 +30,7 @@ export class McpPanel {
       for (const w of this.work) {
         const row = workRow(w);
         const run = w.run;
-        if (run !== null) {
-          row.addEventListener('click', () => this.openUrl(runLogUrl(run)));
-          row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
-        }
+        if (run !== null) row.addEventListener('click', () => this.openUrl(runLogUrl(run)));
         host.append(row);
       }
     }
@@ -49,7 +46,6 @@ export class McpPanel {
     for (const c of this.calls) {
       const row = document.createElement('div');
       row.className = `row call${c.ok ? '' : ' failed'}${c.note ? ' info' : ''}`;
-      row.tabIndex = 0;
       row.style.paddingLeft = '10px';
       row.innerHTML = '<span class="icon"></span><span class="name"></span><span class="sub"></span>';
       q(row, '.icon').textContent = c.note ? '·' : c.ok ? '✓' : '✗';
@@ -58,6 +54,7 @@ export class McpPanel {
       // Which client made a later call, by the name it gave (self-reported, not proof).
       q(row, '.sub').textContent = `${c.client && !opened ? `${c.client} · ` : ''}${c.status ? String(c.status) : `${c.ms} ms`}`;
       row.title = [new Date(c.at).toLocaleString(), c.tool ? `tools/call ${c.tool}` : c.method, c.client && `from ${c.client}`, c.args, c.note, c.error].filter(Boolean).join('\n');
+      keyRow(row, false);
       host.append(row);
     }
   }
@@ -70,7 +67,6 @@ export class McpPanel {
   runRow(r) {
     const row = document.createElement('div');
     row.className = `row work run ${r.state}`;
-    row.tabIndex = 0;
     row.style.paddingLeft = '10px';
     row.innerHTML = '<span class="icon"></span><span class="name"></span><span class="sub"></span>';
     const files = r.changed?.length ? ` · ${r.changed.length} file${r.changed.length === 1 ? '' : 's'}` : '';
@@ -86,7 +82,7 @@ export class McpPanel {
       r.match && `Output: ${r.match}`,
     ].filter(Boolean).join('\n');
     row.addEventListener('click', () => this.openUrl(runLogUrl(r.run)));
-    row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
+    keyRow(row);
     return row;
   }
 }

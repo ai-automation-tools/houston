@@ -110,8 +110,7 @@ export class FilesPanel {
     row.addEventListener('keydown', (e) => {
       if (e.target !== row) return;
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); }
-      if (e.key === 'ArrowRight' && container && (!kids || kids.hidden)) toggle();
-      if (e.key === 'ArrowLeft' && kids && !kids.hidden) toggle();
+      if ((e.key === 'ArrowRight' && container && (!kids || kids.hidden)) || (e.key === 'ArrowLeft' && kids && !kids.hidden)) { e.preventDefault(); toggle(); }
       // In a search result list (no tree) the arrows move here; a tree's own are in rovingTree().
       if (!tree && e.key === 'ArrowDown') /** @type {HTMLElement | null} */ (nextRow(row, 1))?.focus();
       if (!tree && e.key === 'ArrowUp') /** @type {HTMLElement | null} */ (nextRow(row, -1))?.focus();

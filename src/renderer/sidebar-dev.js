@@ -4,7 +4,7 @@
 // Split from sidebar.js (audit 2026-12-09, HOU-ARCH-001).
 import { diffAreas, gitUrl } from './shared/git.js';
 import { devUrl } from './shared/devservers.js';
-import { chooseWorkspace, errText, note, q, toast } from './sidebar-ui.js';
+import { chooseWorkspace, errText, keyRow, note, q, toast } from './sidebar-ui.js';
 
 export class DevPanel {
   /**
@@ -47,7 +47,6 @@ export class DevPanel {
         for (const f of files) {
           const row = document.createElement('div');
           row.className = `row git-file ${f.kind}`;
-          row.tabIndex = 0;
           row.style.paddingLeft = '10px';
           row.innerHTML = '<span class="icon"></span><span class="name"></span><span class="sub"></span>';
           q(row, '.icon').textContent = area === 'staged' ? f.staged : f.unstaged;
@@ -56,10 +55,8 @@ export class DevPanel {
           row.title = f.from ? `${f.path} (renamed from ${f.from})` : f.path;
           // A conflict has no clean diff to show; git's own working-tree diff of it is still useful.
           const open = diffAreas(f).includes(area) || f.kind === 'conflict';
-          if (open) {
-            row.addEventListener('click', () => this.openUrl(gitUrl(f.path, area)));
-            row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
-          }
+          if (open) row.addEventListener('click', () => this.openUrl(gitUrl(f.path, area)));
+          keyRow(row, open);
           host.append(row);
         }
       }
@@ -117,7 +114,6 @@ export class DevPanel {
     const running = s && (s.state === 'starting' || s.state === 'ready' || s.state === 'stopping');
     const row = document.createElement('div');
     row.className = `row dev-server ${s ? s.state : 'idle'}`;
-    row.tabIndex = 0;
     row.style.paddingLeft = '10px';
     row.innerHTML = '<span class="icon"></span><span class="name"></span><span class="sub"></span><span class="acts"></span>';
     q(row, '.icon').textContent = !s ? '▷' : s.state === 'ready' ? '●' : running ? '◌' : '■';
@@ -145,7 +141,7 @@ export class DevPanel {
       else if (s.state === 'ready' && s.url) this.openUrl(s.url);
       else this.openUrl(devUrl(s.id));
     });
-    row.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === row) { e.preventDefault(); row.click(); } });
+    keyRow(row);
     return row;
   }
 }

@@ -5,7 +5,7 @@
 import { isBrowserSource } from './shared/bookmarks.js';
 import { faviconEntry, faviconUrls, flattenBookmarks } from './shared/tree.js';
 import { dragRow, editInPlace, mk, placesIn, popHead, popRow, sourceOf } from './bookmarks.js';
-import { copy, errText, note, q, rovingTree, toast } from './sidebar-ui.js';
+import { copy, errText, keyRow, note, q, rovingTree, toast } from './sidebar-ui.js';
 
 const FAVICONS_KEY = 'faviconsByOrigin';
 
@@ -49,6 +49,7 @@ export class BookmarksPanel {
       tree.replaceChildren();
       tree.append(note('Read-only: right-click to copy a bookmark or a folder into one of your collections.'));
       for (const r of roots) tree.append(this.bookmarkRow(r, 0, true));
+      rovingTree(tree, 'Bookmarks');
       if (!this.bookmarkIndex.length) tree.append(note('No bookmarks in this source.'));
     } catch (err) {
       tree.replaceChildren();
@@ -245,7 +246,7 @@ export class BookmarksPanel {
     row.addEventListener('keydown', (e) => {
       if (e.target !== row) return;
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); }
-      if (folder && ((e.key === 'ArrowRight' && !open) || (e.key === 'ArrowLeft' && open))) row.click();
+      if (folder && ((e.key === 'ArrowRight' && !open) || (e.key === 'ArrowLeft' && open))) { e.preventDefault(); row.click(); }
       if (e.key === 'F2') rename();
       if (e.key === 'Delete') this.deleteMark(n, place);
     });
@@ -351,21 +352,28 @@ export class BookmarksPanel {
    * @param {{ name: string, url?: string, children?: any[] }} n
    * @param {number} depth
    * @param {boolean} open
+   * @param {{ tree?: boolean }} [opts] a treeitem in the tab; a button in the search results
    */
-  bookmarkRow(n, depth, open) {
+  bookmarkRow(n, depth, open, { tree = true } = {}) {
     const wrap = document.createElement('div');
     const row = document.createElement('div');
     row.className = 'row';
-    row.tabIndex = 0;
     row.style.paddingLeft = `${8 + depth * 14}px`;
     const folder = !n.url;
     row.innerHTML = `<span class="caret">${folder ? (open ? '▾' : '▸') : ''}</span><span class="icon">${folder ? '📁' : '🔖'}</span><span class="name"></span>`;
     q(row, '.name').textContent = n.name || n.url || '';
     row.title = n.url || n.name;
+    if (tree) {
+      row.tabIndex = -1;
+      row.setAttribute('role', 'treeitem');
+      row.setAttribute('aria-level', String(depth + 1));
+      if (folder) row.setAttribute('aria-expanded', String(open));
+    } else keyRow(row);
     if (!folder) q(row, '.icon').replaceWith(this.favicon(n.url || ''));
     wrap.append(row);
     if (folder) {
       const kids = document.createElement('div');
+      kids.setAttribute('role', 'group');
       kids.hidden = !open;
       let built = false;
       const build = () => {
@@ -379,6 +387,7 @@ export class BookmarksPanel {
         build();
         kids.hidden = !kids.hidden;
         q(row, '.caret').textContent = kids.hidden ? '▸' : '▾';
+        row.setAttribute('aria-expanded', String(!kids.hidden));
       });
       row.addEventListener('contextmenu', (e) => this.linkMenu(e, '', n));
     } else {
@@ -386,7 +395,12 @@ export class BookmarksPanel {
       row.addEventListener('auxclick', (e) => { if (e.button === 1) this.openUrl(/** @type {string} */ (n.url), { background: true }); });
       row.addEventListener('contextmenu', (e) => this.linkMenu(e, /** @type {string} */ (n.url), n));
     }
-    row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } });
+    if (tree) {
+      row.addEventListener('keydown', (e) => {
+        const shut = row.getAttribute('aria-expanded') === 'false';
+        if ((e.key === 'Enter' || e.key === ' ') || (folder && e.key === (shut ? 'ArrowRight' : 'ArrowLeft'))) { e.preventDefault(); row.click(); }
+      });
+    }
     return wrap;
   }
 }
