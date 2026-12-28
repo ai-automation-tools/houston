@@ -218,6 +218,50 @@ test('a database edited while the Core was stopped is logged at the next start a
   next.close();
 });
 
+test('a database put back from an older copy is logged at the next start as db.restored: allowed with the restore switch\'s note, an alarm without', (t) => {
+  const dir = path.join(tmp(t), 'core');
+  const db = path.join(dir, 'core.db');
+  const copy = path.join(dir, 'copy.db');
+  const restored = () => events(dir).filter((e) => e.type === 'db.restored');
+  start(dir).close();
+  fs.copyFileSync(db, copy);
+  // The Core runs on after the copy: the log grows past the copy's anchor. Clean restarts say nothing.
+  start(dir).close();
+  start(dir).close();
+  assert.deepEqual(restored(), []);
+
+  // The restore switch: the copy back, with its note.
+  fs.copyFileSync(copy, db);
+  fs.writeFileSync(path.join(dir, 'restore.json'), '\uFEFF{ "backup": "pre-update-2026-01-01T00-00-00-000Z", "at": "2026-01-02T00:00:00Z" }');
+  start(dir).close();
+  assert.equal(restored().length, 1);
+  const [told] = restored();
+  assert.equal(told.decision.result, 'allow');
+  assert.equal(told.backup, 'pre-update-2026-01-01T00-00-00-000Z');
+  assert.ok(told.behind > 0);
+  assert.match(told.decision.reasons[0], /the operator restored the database from the backup pre-update-2026-01-01T00-00-00-000Z .* -RestoreBackup at 2026-01-02T00:00:00Z/);
+  assert.equal(fs.existsSync(path.join(dir, 'restore.json')), false, 'the note is read once');
+  // Told once: the next start is quiet, and the chain has no break.
+  const quiet = start(dir);
+  assert.deepEqual(quiet.audit.breaks, []);
+  quiet.close();
+  assert.equal(restored().length, 1);
+
+  // The same copy back with no note: nobody said so.
+  fs.copyFileSync(copy, db);
+  start(dir).close();
+  assert.equal(restored().length, 2);
+  assert.equal(restored()[1].decision.result, 'deny');
+  assert.match(restored()[1].decision.reasons[0], /older than the audit log and no restore was recorded/);
+
+  // A note nobody can read still says a restore happened.
+  fs.writeFileSync(path.join(dir, 'restore.json'), 'not json');
+  start(dir).close();
+  assert.equal(restored().length, 3);
+  assert.equal(restored()[2].decision.result, 'allow');
+  assert.match(restored()[2].decision.reasons[0], /\(unnamed\)/);
+});
+
 test('after an unclean stop the start says the database could not be checked (db.state_unverified)', (t) => {
   const dir = path.join(tmp(t), 'core');
   start(dir).close();

@@ -62,6 +62,7 @@ module; a new surface adds its entry here in the same PR. Don't weaken any of th
 - Only the operator installs a skill (`core/skills.js`); a session gets one read-only, by grant, and never one whose files changed since install.
 - Only the Core makes a sub-agent (`core/delegate.js`): its grants are what its parent's cover, never wider, plus every parent deny, and it never outlives its parent's session. Change `intersect` only with a test that tries to widen it; AT-10 checks it in containers.
 - Standing grants (`core/standing.js`) are made and changed only through the Control API, and a run is always unattended: every `ask` is a deny. `core/harness.js` sends the Core nothing but the grant's id. A backend's `headless` start (`core/backends.js`) is the only place its CLI's permission prompts are turned off, and only for a standing grant's prompt. Stop All pauses them before it stops sessions; nothing resumes one but `standing.resume`.
+- A restore (`Register-HoustonCore.ps1 -RestoreBackup`) never touches the audit log, the vault's key or `remote.json`, keeps what it replaces, and refuses while a session runs or the window is open. The Core records a database older than its log as `db.restored` at the next start, with or without the script's note; don't add a way to restore that the Core can't see, and never back up or restore the audit log.
 
 ## Integrations and Logs tabs
 
