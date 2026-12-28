@@ -23,8 +23,8 @@ export const CHANNEL_CLASS = Object.freeze({
   'recent:add': 'act', 'recent:clear': 'act',
   // A device may take its own access away, or everyone's, but never give any.
   'remote:revoke': 'act', 'remote:turnOff': 'act',
-  'tabs:activate': 'act', 'tabs:close': 'act', 'tabs:command': 'act', 'tabs:create': 'act', 'tabs:find': 'act', 'tabs:navigate': 'act',
-  'tabs:openExternal': 'act', 'tabs:stopFind': 'act',
+  'tabs:activate': 'act', 'tabs:close': 'act', 'tabs:command': 'act', 'tabs:create': 'act', 'tabs:find': 'act', 'tabs:mute': 'act', 'tabs:navigate': 'act',
+  'tabs:openExternal': 'act', 'tabs:order': 'act', 'tabs:pin': 'act', 'tabs:stopFind': 'act',
   'term:active': 'act', 'term:create': 'act', 'term:kill': 'act', 'term:list': 'act', 'term:resize': 'act', 'term:share': 'act', 'term:write': 'act',
   'workspace:add': 'act', 'workspace:remove': 'act', 'workspace:switch': 'act',
 

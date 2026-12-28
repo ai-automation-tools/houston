@@ -10,7 +10,7 @@ import { createConnections } from './connections.js';
 import { defaultAction, flattenBookmarks, isContainer, search } from './shared/tree.js';
 import { stepSelection, suggestAddresses } from './shared/suggest.js';
 import { docUrl, isDocUrl } from './shared/docs.js';
-import { cycleTab, pickTab, tabMenu } from './shared/session.js';
+import { cycleTab, moveTab, pickTab, placeTab, tabMenu } from './shared/session.js';
 import { isCronsoleUrl } from './shared/cronsole.js';
 import { findUrl, places } from './shared/bookmarks.js';
 import { createBookmarkManager, createMarks, errText as markError } from './bookmarks.js';
@@ -362,10 +362,32 @@ if (customElements.get('browser-action-list')) {
 
 /** @type {Map<number, HTMLElement>} */
 const tabEls = new Map();
-/** @type {Map<number, { url: string, title: string, loading: boolean, canGoBack: boolean, canGoForward: boolean }>} */
+/** @type {Map<number, { url: string, title: string, loading: boolean, canGoBack: boolean, canGoForward: boolean, pinned?: boolean, muted?: boolean }>} */
 const tabState = new Map();
 /** @type {number | null} */
 let activeTab = null;
+/** The tab being dragged along the strip. @type {number | null} */
+let draggedTab = null;
+
+/** Pinned by the user, or by the app (Cronsole's UI). @param {number} id */
+const isPinned = (id) => Boolean(tabEls.get(id)?.classList.contains('pinned'));
+
+/**
+ * Show the strip in `order`, which differs from now by where tab `id` sits, and tell main, so
+ * list_tabs and the saved tabs follow it.
+ * @param {number[]} order @param {number} id
+ */
+function setTabOrder(order, id) {
+  const el = tabEls.get(id);
+  if (!el || order.join() === tabOrder().join()) return;
+  const list = /** @type {any} */ ($('tab-list'));
+  // Before the tab that now follows it, or right after the one before: Settings' tab keeps its own place in the strip.
+  const i = order.indexOf(id);
+  const ref = tabEls.get(order[i + 1]) ?? tabEls.get(order[i - 1])?.nextElementSibling ?? null;
+  // moveBefore keeps the tab's focus and a drag going; insertBefore where a browser lacks it (the demo).
+  (list.moveBefore ?? list.insertBefore).call(list, el, ref);
+  api.tabs.order(order);
+}
 
 /** @param {string} url @param {{ background?: boolean }} [opts] */
 async function openUrl(url, opts = {}) {
@@ -394,7 +416,8 @@ api.tabs.onCreated((/** @type {any} */ t) => {
   el.className = 'tab';
   el.dataset.id = String(t.id);
   el.setAttribute('role', 'tab');
-  el.innerHTML = '<img alt="" hidden><span class="title">New tab</span><button class="close" aria-label="Close tab">×</button>';
+  el.draggable = true;
+  el.innerHTML = '<img alt="" hidden draggable="false"><span class="title">New tab</span><button class="close" aria-label="Close tab">×</button>';
   el.addEventListener('click', (e) => {
     if (/** @type {HTMLElement} */ (e.target).closest('.close')) api.tabs.close(t.id);
     else api.tabs.activate(t.id);
@@ -403,14 +426,33 @@ api.tabs.onCreated((/** @type {any} */ t) => {
   el.addEventListener('contextmenu', async (e) => {
     e.preventDefault();
     const url = tabState.get(t.id)?.url || '';
-    const menu = tabMenu(tabOrder(), t.id, (id) => Boolean(tabEls.get(id)?.classList.contains('pinned')), Boolean(url));
+    const s = tabState.get(t.id);
+    const menu = tabMenu(tabOrder(), t.id, isPinned, Boolean(url), { muted: Boolean(s?.muted), fixed: isCronsoleUrl(url, cron.ui) });
     const picked = await api.menu(menu.items);
+    if (picked === 'pin') api.tabs.pin(t.id, !s?.pinned);
+    if (picked === 'mute') api.tabs.mute(t.id, !s?.muted);
+    if (picked === 'left' && menu.moves.left) setTabOrder(menu.moves.left, t.id);
+    if (picked === 'right-move' && menu.moves.right) setTabOrder(menu.moves.right, t.id);
     if (picked === 'reload') { await api.tabs.activate(t.id); api.tabs.command('reload'); }
     if (picked === 'duplicate') openUrl(url);
     if (picked === 'copy') navigator.clipboard.writeText(url).then(() => toast(`Copied ${url}`), () => toast("Couldn't copy to the clipboard"));
     if (picked === 'close') api.tabs.close(t.id);
     for (const id of picked === 'others' ? menu.others : picked === 'right' ? menu.right : []) api.tabs.close(id);
   });
+  // Drag along the strip: the tab moves as it passes the middle of another, within the pinned ones or the rest.
+  el.addEventListener('dragstart', (e) => {
+    draggedTab = t.id;
+    el.classList.add('dragging');
+    if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', tabState.get(t.id)?.url || ''); }
+  });
+  el.addEventListener('dragover', (e) => {
+    if (draggedTab === null || isPinned(draggedTab) !== isPinned(t.id)) return;
+    e.preventDefault();
+    const r = el.getBoundingClientRect();
+    setTabOrder(moveTab(tabOrder(), draggedTab, t.id, e.clientX > r.left + r.width / 2, isPinned), draggedTab);
+  });
+  el.addEventListener('drop', (e) => { if (draggedTab !== null) e.preventDefault(); });
+  el.addEventListener('dragend', () => { draggedTab = null; el.classList.remove('dragging'); });
   $('tab-list').append(el);
   tabEls.set(t.id, el);
   updateTab(t);
@@ -432,17 +474,20 @@ function openCronsole() {
 function updateTab(t) {
   const el = tabEls.get(t.id);
   if (!el) return;
-  tabState.set(t.id, { ...(tabState.get(t.id) || {}), ...t });
+  const s = { ...(tabState.get(t.id) || {}), ...t };
+  tabState.set(t.id, s);
   const title = t.title || t.url || 'New tab';
   /** @type {HTMLElement} */ (el.querySelector('.title')).textContent = title;
-  el.title = `${title}\n${t.url}${t.agent ? '\nAttached for agents: they can ask to click and type here' : ''}${t.cookieless ? '\nOpened by an agent: none of your cookies or sign-ins, no extensions' : ''}`;
+  el.title = `${title}\n${t.url}${t.agent ? '\nAttached for agents: they can ask to click and type here' : ''}${t.cookieless ? '\nOpened by an agent: none of your cookies or sign-ins, no extensions' : ''}${s.muted ? '\nMuted' : ''}`;
   el.classList.toggle('loading', Boolean(t.loading));
   el.classList.toggle('agent', Boolean(t.agent));
   if (t.cookieless !== undefined) el.classList.toggle('cookieless', Boolean(t.cookieless));
-  // A tab showing Cronsole's UI is the pinned one: first in the strip, no close button.
-  const pinned = Boolean(t.url) && isCronsoleUrl(t.url, cron.ui);
+  el.classList.toggle('muted', Boolean(s.muted));
+  // Pinned tabs come first in the strip, with no close button: the ones the user pinned, and a tab showing Cronsole's UI.
+  const pinned = Boolean(s.pinned) || (Boolean(t.url) && isCronsoleUrl(t.url, cron.ui));
+  const was = el.classList.contains('pinned');
   el.classList.toggle('pinned', pinned);
-  if (pinned && el.parentElement?.firstElementChild !== el) $('tab-list').prepend(el);
+  if (pinned !== was) setTabOrder(placeTab(tabOrder(), t.id, isPinned), t.id);
   if (t.favicon !== undefined) {
     const img = /** @type {HTMLImageElement} */ (el.querySelector('img'));
     img.hidden = !t.favicon;
@@ -479,8 +524,8 @@ api.tabs.onClosed((/** @type {number} */ id) => {
   if (!tabEls.size) showHome();
 });
 
-/** Tab ids in the order the strip shows them (the pinned tab first). */
-const tabOrder = () => [...$('tab-list').querySelectorAll('.tab')].map((el) => Number(/** @type {HTMLElement} */ (el).dataset.id));
+/** Browser tab ids in the order the strip shows them (pinned tabs first); Settings' own tab isn't one. */
+const tabOrder = () => [...$('tab-list').querySelectorAll('.tab[data-id]')].map((el) => Number(/** @type {HTMLElement} */ (el).dataset.id));
 
 function syncNavbar() {
   const s = activeTab !== null ? tabState.get(activeTab) : null;

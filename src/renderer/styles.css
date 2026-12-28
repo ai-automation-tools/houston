@@ -309,6 +309,8 @@ details.fold > summary:focus-visible { outline: 1px solid var(--accent); outline
 .tab .close:hover { color: var(--text); background: var(--line); }
 .tab.pinned { min-width: 0; max-width: 140px; border-top: 2px solid var(--accent); }
 .tab.pinned .close { display: none; }
+.tab.dragging { opacity: .5; }
+.tab.muted .title::before { content: '🔇 '; }
 .tab.settings-tab svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 /* The tab the user attached for agents' clicks and typing. */
 .tab.agent .title::before { content: '🤖 '; }

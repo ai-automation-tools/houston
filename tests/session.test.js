@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SAVED_TABS_MAX, chromeUserAgent, cleanSavedTabs, cycleTab, pickTab, savedActiveIndex, tabMenu } from '../src/shared/session.js';
+import { SAVED_TABS_MAX, chromeUserAgent, cleanSavedTabs, cycleTab, moveTab, orderTabs, pickTab, placeTab, savedActiveIndex, tabMenu } from '../src/shared/session.js';
 
 test('cleanSavedTabs keeps allowed URLs in order and drops the rest', () => {
   assert.deepEqual(
@@ -60,10 +60,46 @@ test('tabMenu closes others and to the right, never the pinned tab', () => {
   const pinned = (/** @type {number} */ id) => id === 1;
   const ids = (/** @type {any[]} */ items) => items.map((i) => (i === '-' ? '-' : i.id));
   const mid = tabMenu([1, 2, 3, 4], 3, pinned, true);
-  assert.deepEqual(ids(mid.items), ['reload', 'duplicate', 'copy', '-', 'close', 'others', 'right']);
+  assert.deepEqual(ids(mid.items), ['reload', 'duplicate', 'copy', '-', 'pin', 'mute', 'left', 'right-move', '-', 'close', 'others', 'right']);
   assert.deepEqual(mid.others, [2, 4]);
   assert.deepEqual(mid.right, [4]);
   const pin = tabMenu([1, 2], 1, pinned, true);
-  assert.deepEqual(ids(pin.items), ['reload', 'duplicate', 'copy', '-', 'others', 'right']);
-  assert.deepEqual(ids(tabMenu([1], 1, pinned, false).items), ['reload']);
+  assert.deepEqual(ids(pin.items), ['reload', 'duplicate', 'copy', '-', 'pin', 'mute', '-', 'others', 'right']);
+  assert.deepEqual(ids(tabMenu([1], 1, pinned, false).items), ['reload', '-', 'pin']);
+});
+
+test('tabMenu pins, mutes and moves a tab, within the pinned tabs or the rest', () => {
+  const pinned = (/** @type {number} */ id) => id <= 2;
+  const labels = (/** @type {any[]} */ items) => items.filter((i) => i !== '-').map((i) => i.label);
+  // The first unpinned tab can't move left past the pinned ones; a muted one offers Unmute.
+  const first = tabMenu([1, 2, 3, 4], 3, pinned, true, { muted: true });
+  assert.deepEqual(labels(first.items).slice(3, 6), ['Pin tab', 'Unmute tab', 'Move right']);
+  assert.deepEqual(first.moves, { left: null, right: [1, 2, 4, 3] });
+  // A pinned tab unpins and moves among the pinned; no Close for it.
+  const pin = tabMenu([1, 2, 3, 4], 2, pinned, true);
+  assert.deepEqual(labels(pin.items), ['Reload', 'Duplicate', 'Copy address', 'Unpin tab', 'Mute tab', 'Move left', 'Close other tabs', 'Close tabs to the right']);
+  assert.deepEqual(pin.moves, { left: [2, 1, 3, 4], right: null });
+  // The app's own pinned tab (Cronsole's) has no Unpin, and a tab with no address nothing to mute.
+  assert.deepEqual(labels(tabMenu([1, 3], 1, pinned, false, { fixed: true }).items), ['Reload', 'Close other tabs', 'Close tabs to the right']);
+});
+
+test('moveTab drops a tab before or after another, never across the pinned line', () => {
+  const pinned = (/** @type {number} */ id) => id === 1;
+  assert.deepEqual(moveTab([1, 2, 3, 4], 4, 2, false, pinned), [1, 4, 2, 3]);
+  assert.deepEqual(moveTab([1, 2, 3, 4], 2, 4, true, pinned), [1, 3, 4, 2]);
+  assert.deepEqual(moveTab([1, 2, 3, 4], 2, 3, false, pinned), [1, 2, 3, 4]);
+  const order = [1, 2, 3];
+  for (const [id, target] of [[2, 1], [1, 2], [2, 2], [9, 2], [2, 9]]) assert.equal(moveTab(order, id, target, true, pinned), order);
+});
+
+test('placeTab puts a tab just pinned last of the pinned, and one just unpinned first of the rest', () => {
+  assert.deepEqual(placeTab([1, 2, 3, 4], 4, (id) => id === 1 || id === 4), [1, 4, 2, 3]);
+  assert.deepEqual(placeTab([1, 2, 3, 4], 1, (id) => id === 2), [2, 1, 3, 4]);
+  assert.deepEqual(placeTab([1, 2, 3], 3, (id) => id === 3), [3, 1, 2]);
+});
+
+test('orderTabs follows the ids asked for and keeps every open tab exactly once', () => {
+  assert.deepEqual(orderTabs([1, 2, 3], [3, 1, 2]), [3, 1, 2]);
+  assert.deepEqual(orderTabs([1, 2, 3], [3, 3, 9, '1', null]), [3, 1, 2]);
+  for (const bad of [undefined, 'x', {}, 5]) assert.deepEqual(orderTabs([1, 2], bad), [1, 2]);
 });

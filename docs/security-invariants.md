@@ -12,6 +12,7 @@ module; a new surface adds its entry here in the same PR. Don't weaken any of th
 - Pages get no permission that isn't in `src/shared/permissions.js` (fullscreen, pointer lock, sanitized clipboard writes). Don't add media, location, notifications or devices to that list without an ADR.
 - Tabs refuse navigation outside `isAllowedNavigation()` (`src/shared/url.js`). A `file:` URL reaches a tab only as a path on a drive of this machine (`isLocalFileUrl()`), and the browse session's `file:` handler refuses one with a host for every request, a page's image included: on Windows that host gets an SMB sign-in carrying the user's NTLM hash.
 - The shell view runs with `sandbox: false` only because its preload loads the extensions toolbar (owner's call 2026-11-27, ADR-004). That's acceptable only while it loads nothing but `acc://shell` files with `script-src 'self'`: don't load remote scripts or pages into it, and don't give its preload more than `contextBridge` and `ipcRenderer`.
+- The tab strip's own calls (`tabs:mute`, `tabs:pin`, `tabs:order`) take a tab id and a yes or no, or the open tabs' ids in a new order (`orderTabs()` drops any id that isn't open and keeps every tab that is). None opens, closes or navigates a tab, and none names a URL.
 
 ## IPC
 

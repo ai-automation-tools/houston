@@ -980,6 +980,43 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         && ['Open in new tab', 'Copy address'].every((l) => recentMenu?.includes(l))
         && plain(editMenu).join() === 'cut,copy,paste,-,selectAll', menus);
 
+    // The tab strip: a drag moves a tab past another, Pin puts it with the pinned ones and saves it so,
+    // Mute silences its page; main's order (list_tabs, the saved tabs) follows the strip each time.
+    const strip = (/** @type {string} */ step) => wc.executeJavaScript(`(async () => {
+      const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+      const ids = () => [...document.querySelectorAll('#tab-list .tab[data-id]')].map((el) => Number(el.dataset.id));
+      const [a, b] = window.smokeStrip ??= [...document.querySelectorAll('#tab-list .tab:not(.pinned)')].slice(0, 2);
+      if (!b) return { ids: ids() };
+      const id = Number(a.dataset.id);
+      const drag = (after) => {
+        const r = b.getBoundingClientRect();
+        a.dispatchEvent(new DragEvent('dragstart', { bubbles: true }));
+        b.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, clientX: after ? r.right - 2 : r.left + 2 }));
+        a.dispatchEvent(new DragEvent('dragend', { bubbles: true }));
+      };
+      if (${JSON.stringify(step)} === 'drag') drag(true);
+      if (${JSON.stringify(step)} === 'back') drag(false);
+      if (${JSON.stringify(step)} === 'pin') { await window.acc.tabs.pin(id, true); await window.acc.tabs.mute(id, true); }
+      if (${JSON.stringify(step)} === 'unpin') { await window.acc.tabs.pin(id, false); await window.acc.tabs.mute(id, false); }
+      await pause(300);
+      return { id, other: Number(b.dataset.id), ids: ids(), pinned: a.classList.contains('pinned'), muted: a.classList.contains('muted'), close: getComputedStyle(a.querySelector('.close')).display };
+    })()`);
+    const mainTabs = () => tabs.list().map((t) => t.id).join();
+    const stripStart = await strip('');
+    const stripDrag = await strip('drag');
+    const dragOrder = mainTabs();
+    await strip('back');
+    const stripPin = await strip('pin');
+    const pinTab = tabs.tabs.get(stripPin.id);
+    const pinState = { order: mainTabs(), muted: pinTab?.view.webContents.isAudioMuted(), saved: pinTab ? tabs.snapshot().pinned.includes(pinTab.view.webContents.getURL()) : false };
+    const stripEnd = await strip('unpin');
+    console.log(`[smoke] strip=${JSON.stringify({ stripStart, stripDrag, dragOrder, stripPin, pinState, stripEnd })}`);
+    check('the tab strip: a drag moves a tab past the next, Pin and Mute mark it, save it pinned and silence it, and main keeps the strip\'s order',
+      stripDrag.ids?.indexOf(stripDrag.id) === stripDrag.ids?.indexOf(stripDrag.other) + 1 && dragOrder === stripDrag.ids.join()
+        && stripPin.pinned && stripPin.muted && stripPin.close === 'none' && stripPin.ids.join() === stripStart.ids.join() && pinState.order === stripPin.ids.join() && pinState.muted === true && pinState.saved
+        && !stripEnd.pinned && !stripEnd.muted && stripEnd.ids.join() === stripStart.ids.join() && pinTab?.view.webContents.isAudioMuted() === false,
+      { stripStart, stripDrag, dragOrder, stripPin, pinState, stripEnd });
+
     // A terminal tab renamed in place: double-click, type, Enter; its own menu offers Rename… and the shell's title back.
     smokeMenus.length = 0;
     const termRename = await wc.executeJavaScript(`(async () => {
