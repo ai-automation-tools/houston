@@ -15,6 +15,7 @@ Entries tagged with a phase in italics came off the [roadmap](ROADMAP.md).
 
 ## Unreleased
 
+- **Houston has its own icon.** The window, the taskbar, the tray, the installed `Houston.exe` and the installer show a window with a terminal prompt, the icon the site already uses, instead of Electron's. *Distribution, HOU-RELEASE-004.*
 - **Tabs can be dragged, pinned and muted.** Drag a tab along the strip to reorder it, or use **Move left** and **Move right** on its right-click menu. **Pin tab** keeps it at the front with the other pinned tabs, without a close button, and it comes back pinned after a restart; **Mute tab** silences its page and marks it 🔇. `list_tabs` and the reopened tabs now follow the strip's order instead of the order the tabs were opened in. Along the way, Ctrl+Tab and Ctrl+1 to Ctrl+9 no longer count Settings' own tab as a browser tab. *Daily use, round 2.*
 - **Memory per browser tab is measured.** Ten public pages take about 1.7 GB in all, and closing the nine background ones gives back about 1.05 GB, so the recommendation is not to build tab suspending now ([result](decisions/spikes/2026-12-27-tab-memory.md)). *Daily use, round 2.*
 - **The 🧭 button no longer says "default" when the Core is slow or down.** Without the Core's answer the default profile is known only by its id, which the button showed as if it were another profile's name.

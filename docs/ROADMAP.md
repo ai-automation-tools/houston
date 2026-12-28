@@ -509,7 +509,7 @@ From the comprehensive review; decisions in [OPEN-QUESTIONS.md](OPEN-QUESTIONS.m
 
 ### Distribution and promotion
 
-- [ ] Windows installer with electron-builder, published as a GitHub release, with a profile backup before an upgrade and a way back — built 2026-12-10 and attached by the release workflow with its SHA-256 (HOU-RELEASE-004); open: the profile backup and the way back, a clean-machine install and uninstall, an app icon, then Scoop and winget
+- [ ] Windows installer with electron-builder, published as a GitHub release, with a profile backup before an upgrade and a way back — built 2026-12-10 and attached by the release workflow with its SHA-256 (HOU-RELEASE-004); an app icon since 2026-12-28 (`build/icon.ico`, the site favicon's window with a terminal prompt, on Houston.exe, the installer, the window and the tray); open: the profile backup and the way back, a clean-machine install and uninstall, then Scoop and winget
 - [ ] Code-signing certificate (costs money) 🔒 Needs owner
 - [ ] Electron upgrade drill done once, following ADR-001's checklist
 - [ ] Launch post for the ai-automation-tools.dev landing page
