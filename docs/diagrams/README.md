@@ -22,7 +22,8 @@ tabs, fetches files and bookmarks from Project Hub, starts Cronsole's MCP server
 process, keeps its JSON files in userData, spawns the PowerShell terminals and runs the chat panel,
 whose API key never leaves it. The MCP server on `127.0.0.1` takes calls from the chat panel and
 from Claude Code (or any MCP client) with the per-launch token, and its acting tools wait on the
-confirm bar before anything is typed into a terminal or run in Cronsole.
+confirm bar before anything is typed into a terminal or run in Cronsole. The remote window, off until
+you turn it on, serves the same UI to a paired phone over your tailnet and calls the same handlers.
 
 Below the window sits the Core, the harness's own Node process. The main process reaches it only
 through its Control API, a named pipe with a token, to start and stop agent sessions, list and answer
@@ -53,8 +54,9 @@ tracing, search, light/dark, and SVG/PNG export.
 
 Every component cites code by path and line range, pinned to the commit in `meta.repository.revision`.
 The cited files are `main.js`, `tabs.js`, `hub.js`, `docs.js`, `cronsole.js`, `store.js`,
-`chat.js`, `terminal.js`, `mcp.js`, `devservers.js`, `kill.js`, `git.js`, `core.js`, `agents.js`
-and `approvals.js` in `src/main/`; `chat.js`, `cronsole.js`, `mcp.js`, `confirm.js`, `tools.js`,
+`chat.js`, `terminal.js`, `mcp.js`, `devservers.js`, `kill.js`, `git.js`, `core.js`, `agents.js`,
+`approvals.js`, `appmcp.js`, `conversations.js`, `ipc/chat.js`, `mcp-sources.js`, `remote.js`,
+`sessions.js`, `shellview.js`, `stopall.js` and `projecthub/engine.js` in `src/main/`; `chat.js`, `cronsole.js`, `mcp.js`, `confirm.js`, `tools.js`,
 `shells.js` and `runs.js` in `src/shared/`; `src/preload/shell.cjs`; `src/renderer/app.js`; and
 `control.js`, `runner.js`, `policy.js`, `launch.js`, `backends.js`, `approvals.js`, `egress.js`,
 `gateway.js`, `vault.js`, `audit.js` and `transcripts.js` in `core/`. When one changes, the diagram may describe logic that moved or no longer

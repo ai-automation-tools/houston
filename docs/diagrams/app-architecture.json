@@ -10,7 +10,7 @@
       "url": "https://github.com/ai-automation-tools/houston.git",
       "provider": "github",
       "link_mode": "web",
-      "revision": "50ab6b1831cf8e097aa77bf5d1cc54e6023d3a7c"
+      "revision": "f611e8db278139ca0f364d8ae7a96f724bbc6ea5"
     }
   },
   "components": [
@@ -45,21 +45,21 @@
       ],
       "sources": [
         {
-          "path": "src/main/main.js",
-          "line": 458,
-          "end_line": 483,
+          "path": "src/main/shellview.js",
+          "line": 8,
+          "end_line": 55,
           "label": "shell WebContentsView"
         },
         {
           "path": "src/preload/shell.cjs",
           "line": 22,
-          "end_line": 224,
+          "end_line": 243,
           "label": "window.acc preload"
         },
         {
           "path": "src/renderer/app.js",
-          "line": 180,
-          "end_line": 311,
+          "line": 187,
+          "end_line": 348,
           "label": "confirm bar, approval inbox, run tabs"
         }
       ]
@@ -81,20 +81,20 @@
       "sources": [
         {
           "path": "src/main/main.js",
-          "line": 287,
-          "end_line": 312,
+          "line": 142,
+          "end_line": 150,
           "label": "handle() refuses other senders"
         },
         {
           "path": "src/main/main.js",
-          "line": 906,
-          "end_line": 1064,
-          "label": "IPC channels"
+          "line": 231,
+          "end_line": 294,
+          "label": "IPC channels, by module"
         },
         {
-          "path": "src/main/main.js",
-          "line": 212,
-          "end_line": 264,
+          "path": "src/main/stopall.js",
+          "line": 31,
+          "end_line": 75,
           "label": "Stop All, and ending a Core that is silent"
         }
       ]
@@ -116,8 +116,8 @@
       "sources": [
         {
           "path": "src/main/tabs.js",
-          "line": 92,
-          "end_line": 112,
+          "line": 102,
+          "end_line": 120,
           "label": "sandboxed view"
         },
         {
@@ -127,9 +127,9 @@
           "label": "navigation guard"
         },
         {
-          "path": "src/main/main.js",
-          "line": 495,
-          "end_line": 512,
+          "path": "src/main/sessions.js",
+          "line": 35,
+          "end_line": 40,
           "label": "deny-by-default permissions, file: guard"
         }
       ]
@@ -150,14 +150,14 @@
       "sources": [
         {
           "path": "src/main/hub.js",
-          "line": 49,
-          "end_line": 117,
+          "line": 52,
+          "end_line": 120,
           "label": "scan, webmarks, favorites"
         },
         {
           "path": "src/main/hub.js",
-          "line": 162,
-          "end_line": 172,
+          "line": 165,
+          "end_line": 175,
           "label": "change events"
         },
         {
@@ -184,14 +184,14 @@
       "sources": [
         {
           "path": "src/main/cronsole.js",
-          "line": 14,
-          "end_line": 71,
+          "line": 15,
+          "end_line": 62,
           "label": "spawn on Electron as Node"
         },
         {
           "path": "src/shared/cronsole.js",
-          "line": 127,
-          "end_line": 165,
+          "line": 74,
+          "end_line": 102,
           "label": "list_tasks, run_task"
         }
       ]
@@ -246,14 +246,20 @@
       "sources": [
         {
           "path": "src/main/chat.js",
-          "line": 19,
-          "end_line": 57,
+          "line": 20,
+          "end_line": 68,
           "label": "the open conversation"
         },
         {
-          "path": "src/main/main.js",
-          "line": 786,
-          "end_line": 805,
+          "path": "src/main/conversations.js",
+          "line": 20,
+          "end_line": 71,
+          "label": "one set per workspace"
+        },
+        {
+          "path": "src/main/ipc/chat.js",
+          "line": 15,
+          "end_line": 25,
           "label": "chat IPC"
         }
       ]
@@ -274,14 +280,14 @@
       "sources": [
         {
           "path": "src/shared/chat.js",
-          "line": 215,
-          "end_line": 240,
+          "line": 225,
+          "end_line": 242,
           "label": "messagesApi"
         },
         {
           "path": "src/shared/chat.js",
-          "line": 55,
-          "end_line": 68,
+          "line": 57,
+          "end_line": 70,
           "label": "key and model from env"
         }
       ]
@@ -303,8 +309,8 @@
       "sources": [
         {
           "path": "src/main/terminal.js",
-          "line": 89,
-          "end_line": 118,
+          "line": 91,
+          "end_line": 120,
           "label": "pty.spawn: a shell or a run"
         },
         {
@@ -349,9 +355,9 @@
           "label": "host and token check"
         },
         {
-          "path": "src/main/main.js",
-          "line": 648,
-          "end_line": 755,
+          "path": "src/main/mcp-sources.js",
+          "line": 65,
+          "end_line": 168,
           "label": "tools over app sources"
         }
       ]
@@ -371,9 +377,9 @@
       ],
       "sources": [
         {
-          "path": "src/main/main.js",
-          "line": 745,
-          "end_line": 750,
+          "path": "src/main/appmcp.js",
+          "line": 31,
+          "end_line": 32,
           "label": "MCP address and token in terminal env"
         }
       ]
@@ -400,16 +406,51 @@
           "label": "settles once, or null"
         },
         {
-          "path": "src/main/main.js",
-          "line": 665,
-          "end_line": 736,
-          "label": "open_tab, terminal_run, cron_run, tab_*"
+          "path": "src/main/mcp-sources.js",
+          "line": 41,
+          "end_line": 167,
+          "label": "read_tab, open_tab, runs, tasks, tab_*"
         },
         {
           "path": "src/shared/tools.js",
-          "line": 345,
-          "end_line": 436,
+          "line": 366,
+          "end_line": 457,
           "label": "terminal_run, run_status, tab_click, tab_fill"
+        }
+      ]
+    },
+    {
+      "id": "remote",
+      "type": "security",
+      "label": "Remote window",
+      "sublabel": "your phone, over tailnet",
+      "tag": "passkey, off by default",
+      "pos": [
+        590,
+        560
+      ],
+      "size": [
+        150,
+        72
+      ],
+      "sources": [
+        {
+          "path": "src/main/remote.js",
+          "line": 516,
+          "end_line": 531,
+          "label": "listens on 127.0.0.1 only"
+        },
+        {
+          "path": "src/main/remote.js",
+          "line": 449,
+          "end_line": 502,
+          "label": "Host, login, cookie, unlock"
+        },
+        {
+          "path": "src/main/remote.js",
+          "line": 398,
+          "end_line": 436,
+          "label": "channel class, passkey step-up"
         }
       ]
     },
@@ -430,8 +471,8 @@
       "sources": [
         {
           "path": "src/main/devservers.js",
-          "line": 38,
-          "end_line": 110,
+          "line": 37,
+          "end_line": 111,
           "label": "start, stop, restart"
         },
         {
@@ -443,7 +484,7 @@
         {
           "path": "src/main/kill.js",
           "line": 1,
-          "end_line": 24,
+          "end_line": 34,
           "label": "kill a tree by its pid"
         }
       ]
@@ -465,7 +506,7 @@
         {
           "path": "src/main/git.js",
           "line": 27,
-          "end_line": 74,
+          "end_line": 75,
           "label": "execFile, status, diff page"
         }
       ]
@@ -488,19 +529,19 @@
         {
           "path": "core/control.js",
           "line": 1,
-          "end_line": 11,
-          "label": "random pipe, token in control.json"
+          "end_line": 21,
+          "label": "token per start; a window key for admin"
         },
         {
           "path": "core/control.js",
-          "line": 376,
-          "end_line": 395,
+          "line": 483,
+          "end_line": 502,
           "label": "bad token: audited, closed"
         },
         {
           "path": "src/main/core.js",
           "line": 1,
-          "end_line": 14,
+          "end_line": 22,
           "label": "the window is a client"
         }
       ]
@@ -523,7 +564,7 @@
         {
           "path": "core/runner.js",
           "line": 235,
-          "end_line": 303,
+          "end_line": 308,
           "label": "refuses before anything starts"
         },
         {
@@ -534,8 +575,8 @@
         },
         {
           "path": "src/main/agents.js",
-          "line": 237,
-          "end_line": 251,
+          "line": 271,
+          "end_line": 285,
           "label": "Agents tab asks session.start"
         }
       ]
@@ -557,20 +598,20 @@
       "sources": [
         {
           "path": "core/backends.js",
-          "line": 51,
-          "end_line": 103,
+          "line": 61,
+          "end_line": 112,
           "label": "Claude Code and Codex manifests"
         },
         {
           "path": "core/launch.js",
-          "line": 147,
-          "end_line": 166,
+          "line": 194,
+          "end_line": 213,
           "label": "container request, no user env"
         },
         {
           "path": "core/runner.js",
-          "line": 498,
-          "end_line": 509,
+          "line": 505,
+          "end_line": 519,
           "label": "spawnWithPty in the container"
         }
       ]
@@ -592,20 +633,20 @@
       "sources": [
         {
           "path": "core/approvals.js",
-          "line": 82,
-          "end_line": 133,
+          "line": 89,
+          "end_line": 121,
           "label": "an ask waits; timeout denies"
         },
         {
           "path": "src/main/approvals.js",
-          "line": 8,
-          "end_line": 48,
+          "line": 14,
+          "end_line": 50,
           "label": "window lists and answers"
         },
         {
           "path": "src/renderer/app.js",
-          "line": 227,
-          "end_line": 285,
+          "line": 241,
+          "end_line": 304,
           "label": "approval bar, Deny has focus"
         }
       ]
@@ -627,20 +668,20 @@
       "sources": [
         {
           "path": "core/egress.js",
-          "line": 95,
-          "end_line": 125,
+          "line": 124,
+          "end_line": 154,
           "label": "allowed, public hosts only"
         },
         {
           "path": "core/gateway.js",
-          "line": 633,
-          "end_line": 661,
+          "line": 649,
+          "end_line": 677,
           "label": "policy check, then the server"
         },
         {
           "path": "core/gateway.js",
-          "line": 696,
-          "end_line": 717,
+          "line": 766,
+          "end_line": 788,
           "label": "Host, Origin, session token"
         }
       ]
@@ -667,8 +708,8 @@
         },
         {
           "path": "core/audit.js",
-          "line": 265,
-          "end_line": 276,
+          "line": 267,
+          "end_line": 278,
           "label": "append: hash, write, fsync"
         },
         {
@@ -707,8 +748,8 @@
         },
         {
           "path": "core/gateway.js",
-          "line": 300,
-          "end_line": 316,
+          "line": 308,
+          "end_line": 324,
           "label": "use grant, then into server env"
         }
       ]
@@ -723,7 +764,8 @@
         "chat",
         "terms",
         "mcp",
-        "confirm"
+        "confirm",
+        "remote"
       ]
     },
     {
@@ -904,6 +946,15 @@
       "from": "inbox",
       "to": "audit",
       "label": "asks, answers"
+    },
+    {
+      "id": "remote-main",
+      "from": "remote",
+      "to": "main",
+      "label": "same handlers",
+      "variant": "security",
+      "fromSide": "top",
+      "toSide": "bottom"
     }
   ],
   "cards": [
@@ -912,6 +963,7 @@
       "title": "What keeps pages out",
       "items": [
         "Browser tabs are sandboxed, get only the extension-API and ad-block preloads and are denied every permission but fullscreen, pointer lock and clipboard writes",
+        "A tab an MCP client opens is in an in-memory partition of its own, with none of your cookies, extensions or app pages",
         "Every IPC channel refuses any sender but the shell view's main frame on acc://shell",
         "acc:// pages (documents, Cronsole runs, Git diffs, dev server logs, terminal_run run logs, agent session transcripts, Settings, Health, the Identity Center) run no scripts; only documents may link to documents, the rest open from the app only",
         "A file: request that names a host is refused, so no page can make Windows send an SMB sign-in"
@@ -921,8 +973,8 @@
       "dot": "violet",
       "title": "What an MCP client can do",
       "items": [
-        "Look with no click: list_tabs, read_tab, sidebar_search, recent, list_terminals, terminal_read, run_status, cron_tasks, and tab_elements, tab_screenshot on the tab the user attached",
-        "Navigate: open_tab (a host's first tab waits for Run, which allows that host until Houston restarts), and open_file by Hub node id (VS Code or Explorer, never the default app)",
+        "Look with no click: list_tabs, sidebar_search, recent, list_terminals, terminal_read, run_status, cron_tasks, read_tab on a tab it opened or the attached one, and tab_elements, tab_screenshot on the attached tab. It sees only terminal_run's runs and terminals you shared",
+        "Ask first: read_tab of any other tab of yours waits for Run, once per page; open_tab waits for Run on every new address; open_file takes a Hub node id (VS Code or Explorer, never the default app)",
         "Act only after Run: terminal_run starts a managed run in its own PowerShell, whose exit code is the result; cron_run asks Cronsole's run_task; tab_click and tab_fill click or type on the attached tab"
       ]
     },
@@ -953,6 +1005,7 @@
       "title": "The window only asks",
       "items": [
         "Houston calls the Control API on a named pipe whose name and token change at every Core start; both sit in control.json in the Core's data folder, which sessions are denied. A bad token is audited and the connection closed",
+        "Answering an approval or loosening policy also takes the window's own key, sealed by Windows in its profile; any other caller holding the token gets a card in the window and runs only on its Run",
         "The approval bar shows what the Core holds and sends back once, session or deny. Deny has the focus, and the Core denies an ask nobody answers in 2 minutes",
         "Stop All, on the navbar, its hotkey (Ctrl+Shift+Backspace) and the tray, runs in the main process with no confirm: the Core pauses every standing grant, then stops every session; if the Core does not answer in 5 s, the app ends the Core process and its tree",
         "The audit log is hash-chained JSON lines: every start, refusal, call and answer. Transcripts are redacted before they are written. The Logs tab only reads them"
@@ -962,6 +1015,7 @@
       "dot": "amber",
       "title": "Optional parts",
       "items": [
+        "The remote window is off until Settings › Remote turns it on. tailscale serve puts it on your tailnet: a paired device unlocks with a passkey, each elevated call needs a passkey check and notifies the PC, and pairing and its settings stay at the PC",
         "Project Hub's engine runs on a worker thread in the app (ADR-005), from the profile's own config; a new profile starts with no folders, and Settings › Sources adds them or imports a separate Hub's config once",
         "The chat needs HOUSTON_CHAT_API_KEY and HOUSTON_CHAT_MODEL; there is no default model",
         "Cronsole starts only when HOUSTON_CRONSOLE_MCP names its server script",
