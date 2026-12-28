@@ -89,6 +89,23 @@ Moved from 44.9.3 to **45.0.0** (Chromium 156, Node 24.22). `npm run spike:exten
 
 Keep the profile path short when spiking with a scratch profile: past Windows' 260-character limit, IndexedDB fails to open, and LastPass reports "No available storage method found".
 
+## Update 2026-12-28: the upgrade drill
+
+The roadmap asked for one upgrade done by the book, so the steps are known before a major needs them. Done on a minor, since 46 is still beta: the checkout's `node_modules` held **45.7.0** and the lockfile **45.8.2** (Chromium 156.0.8078.159, Node 24.24.0).
+
+**The checklist**, as run:
+
+1. Close Houston and stop the Core, which holds `koffi.node` open: `Get-ScheduledTask -TaskName Houston-Core | Stop-ScheduledTask`. The task sits in a task folder, so a bare `Stop-ScheduledTask -TaskName Houston-Core` finds nothing and stops nothing. Check that no `core\main.js` process is left.
+2. `npm ci` (for a major: bump `electron` in `package.json` first, then `npm install`).
+3. Start the Core again (`Get-ScheduledTask -TaskName Houston-Core | Start-ScheduledTask`) and ask it for `core.status`.
+4. `npm test`, `npm run smoke`, `npm run spike:extensions`.
+5. For a major, `npm run gate` needs a fresh abuse run: its record names the Electron it ran on.
+6. Write the result here, and bring the Electron row in [UPSTREAMS.md](../UPSTREAMS.md) up to date.
+
+**What happened.** Step 1 was first run with the bare command, so the Core kept running and `npm ci` stopped part way on `koffi.node` with half of `node_modules` gone, Electron included. The Core kept working from what it had loaded. Stopping the task by its path and running `npm ci` again repaired it; nothing else was lost.
+
+**Result.** `npm test`: 816 of 816 (the notices test had been failing on the stale install). `npm run smoke`: 79 of 79; the run right after `npm ci` had four Files checks fail on an empty tree, and the next run passed with nothing changed. `npm run spike:extensions` on a fresh profile: LastPass 4.159.0 and Rakuten 26.25.0 install from the Web Store, both workers start and call the library's APIs, with no `document is not defined`, no `Failed to start service worker` and no storage error; Rakuten's `action.setIcon` with `imageData` is still unsupported. Two of the spike run's 71 other checks failed, neither about extensions: the Home check that also fails now and then on 45.7.0, and `read_tab`'s ask-once check, which the spike runs against a live shop page instead of example.com.
+
 ## Update 2026-12-14: if electron-chrome-extensions stalls
 
 electron-chrome-extensions and electron-chrome-web-store are one author's monorepo (audit HOU-ARCH-003). If they stop keeping up with Electron, in this order:

@@ -511,7 +511,8 @@ From the comprehensive review; decisions in [OPEN-QUESTIONS.md](OPEN-QUESTIONS.m
 
 - [ ] Windows installer with electron-builder, published as a GitHub release, with a profile backup before an upgrade and a way back — built 2026-12-10 and attached by the release workflow with its SHA-256 (HOU-RELEASE-004); an app icon since 2026-12-28 (`build/icon.ico`, the site favicon's window with a terminal prompt, on Houston.exe, the installer, the window and the tray); open: the profile backup and the way back, a clean-machine install and uninstall, then Scoop and winget
 - [ ] Code-signing certificate (costs money) 🔒 Needs owner
-- [ ] Electron upgrade drill done once, following ADR-001's checklist
+- [x] Electron upgrade drill done once, following ADR-001's checklist — done 2026-12-28 on a minor (46 is beta only): the checkout went from 45.7.0 to the lockfile's 45.8.2 with the Core stopped for `npm ci`; `npm test` 816 of 816, `npm run smoke` 79 of 79, and `npm run spike:extensions` installed LastPass and Rakuten with both workers running. The steps, the result and what went wrong on the way (the Core's task is in a task folder, so a stop by bare name stops nothing and `npm ci` then fails part way) are in [ADR-001](decisions/adr-001-electron-shell.md#update-2026-12-28-the-upgrade-drill)
+- [ ] `npm run smoke`'s Home check fails about one run in four on this machine, on 45.7.0 and 45.8.2 alike (`shown` and `back` both false after the new-tab click): find what hides Home there, or poll instead of waiting 300 ms. Found in the 2026-12-28 runs
 - [ ] Launch post for the ai-automation-tools.dev landing page
 
 ---
