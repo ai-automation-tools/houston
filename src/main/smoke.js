@@ -670,7 +670,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
         && homePrefs.button && homePrefs.open && homePrefs.first === 'Start and new tab' && homePrefs.off === true && !homePrefs.saved?.includes('runs')
         && homePrefs.back && homePrefs.runsHidden === true && homePrefs.restored, homePrefs);
     // The MCP calls above, in the sidebar's MCP panel and at the end of mcp.log.
-    const panel = await wc.executeJavaScript(`[...document.querySelectorAll('#panel-mcp .row .name')].map((n) => n.textContent.split(' ')[0]).slice(0, 20)`);
+    const panel = await wc.executeJavaScript(`[...document.querySelectorAll('#panel-mcp .row.call .name')].map((n) => n.textContent.split(' ')[0])`);
     const logged = fs.readFileSync(path.join(app.getPath('userData'), 'logs', 'mcp.log'), 'utf8').trim().split('\n').slice(-20)
       .map((l) => { const e = JSON.parse(l); return `${e.tool || e.method}:${e.ok ? 'ok' : e.status || 'err'}`; });
     console.log(`[smoke] mcp log panel=${JSON.stringify(panel)} file=${JSON.stringify(logged)}`);
@@ -1241,7 +1241,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           for (let i = 0; i < 100 && !own(); i++) await pause(100);
           const row = own();
           const before = { name: row?.querySelector('.name').textContent, sub: row?.querySelector('.sub').textContent, buttons: [...(row?.querySelectorAll('.acts button') ?? [])].map((b) => b.textContent),
-            // Without hover or focus, Start is in view and the rest wait (HOU-UX-006).
+            // Without hover or focus: Start, Suspend and the … menu are all in view (HOU-UX-005, HOU-UX-006).
             shown: [...(row?.querySelectorAll('.acts button') ?? [])].filter((b) => b.offsetParent).map((b) => b.textContent) };
           [...(row?.querySelectorAll('.acts button') ?? [])].find((b) => b.textContent === 'Start')?.click();
           let tab = null;
@@ -1351,8 +1351,9 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
           const denied = await settle(all.join());
           const deniedClasses = [...document.querySelectorAll('#logs-list .row.log')].map((r) => r.className);
           // Why? on the denied example.org connect: the decision and the grant that would open it (HOU-AIMCP-006).
-          const whyRow = [...document.querySelectorAll('#logs-list .row.log')].find((r) => /example\.org:443/.test(r.querySelector('.name')?.textContent ?? '') && r.querySelector('.acts button')?.textContent === 'Why?');
-          whyRow?.querySelector('.acts button')?.click();
+          const whyOf = (r) => [...r.querySelectorAll('.acts button')].find((b) => b.textContent === 'Why?');
+          const whyRow = [...document.querySelectorAll('#logs-list .row.log')].find((r) => /example\.org:443/.test(r.querySelector('.name')?.textContent ?? '') && whyOf(r));
+          if (whyRow) whyOf(whyRow).click();
           for (let i = 0; i < 50 && !document.querySelector('#logs-list .log-why'); i++) await new Promise((r) => setTimeout(r, 100));
           const why = document.querySelector('#logs-list .log-why')?.textContent ?? '';
           sel('result').value = '';
@@ -1616,7 +1617,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       }
       console.log(`[smoke] agents=${JSON.stringify(agentRun)}`);
       check('the Agents tab starts a contained shell for an identity in the workspace folder, types into it, and Stop ends it',
-        Boolean(agentRun?.before?.name === 'Smoke shell' && agentRun.before.buttons.includes('Start') && agentRun.before.shown?.join() === 'Start' && /Smoke shell/.test(agentRun.tab ?? '')
+        Boolean(agentRun?.before?.name === 'Smoke shell' && agentRun.before.buttons.includes('Start') && agentRun.before.shown?.join() === 'Start,Suspend,…' && /Smoke shell/.test(agentRun.tab ?? '')
           && agentRun.prompt && agentRun.wrote === 'agent-smoke-ok' && agentRun.cwd?.toLowerCase() === ws.toLowerCase()
           && agentRun.after?.sessions === 0 && agentRun.after.exited && agentRun.ended?.includes('stopped')), agentRun);
       check('the approval bar shows the exact request, identity and workspace; Deny refuses it, Allow for this session lets the same request through again without asking',
@@ -1686,7 +1687,7 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       const lc = agentRun?.lifecycle;
       const due = lc?.core?.reviewBy ? Math.round((Date.parse(lc.core.reviewBy) - Date.now()) / 86_400_000) : null;
       check('the Agents tab keeps Start and Suspend in sight, marks an identity reviewed from its … menu, suspends and activates it in the Core, and opens the Identity Center with its grants and reach',
-        Boolean(lc?.before?.join() === 'Start,Suspend,…' && /^Mark reviewed,Open in the Identity Center,-,Retire…/.test(lc.menu?.join() ?? '') && lc.suspended.buttons[0] === 'Activate' && /suspended/.test(lc.suspended.sub)
+        Boolean(lc?.before?.join() === 'Start,Suspend,…' && /^Mark reviewed: due again in 90 days \(now: [^)]+\),Open in the Identity Center,-,Retire…/.test(lc.menu?.join() ?? '') && lc.suspended.buttons[0] === 'Activate' && /suspended/.test(lc.suspended.sub)
           && lc.core.status === 'active' && due === 90 && lc.core.actions.slice(-3).join() === 'identity.review,identity.suspend,identity.activate'
           && lc.page?.h1 === 'Identity Center' && lc.page.scripts === 0 && lc.page.h2.includes('Smoke shell')
           && lc.page.h3.includes('What it can reach') && lc.page.text.includes('due in 90 days')), lc && { ...lc, page: lc.page && { ...lc.page, text: lc.page.text.slice(0, 400) } });

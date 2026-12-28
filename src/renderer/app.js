@@ -38,7 +38,7 @@ let space = firstSpace;
 // The active profile's name, on the 🧭 button when it isn't the default (H5). Read once: switching restarts the app.
 // It asks the Core, which may be slow or hung, so the window doesn't wait for it: the name joins the button when it comes (HOU-PERF-001).
 let profileName = '';
-api.profile.info().then((/** @type {any} */ p) => { profileName = p.name; spaceLabel(space); }, () => {});
+api.profile.info().then((/** @type {any} */ p) => { profileName = p.active === 'default' ? '' : p.name; spaceLabel(space); }, () => {});
 const layout = info.layout;
 // Settings › Startup: start with the terminal panel closed, for this launch, without saving it as closed.
 if (layout.startTerminal === false) layout.terminalOpen = false;
@@ -851,7 +851,7 @@ const spaceBtn = $('workspace');
 /** The 🧭 button's text and title for a workspace. @param {SpaceInfo} w */
 function spaceLabel(w) {
   const cur = w.list.find((x) => x.id === w.active);
-  spaceBtn.textContent = `🧭 ${profileName && profileName !== 'Default' ? `${profileName} · ` : ''}${cur && w.active !== 'default' ? cur.name : 'Houston'}`;
+  spaceBtn.textContent = `🧭 ${profileName ? `${profileName} · ` : ''}${cur && w.active !== 'default' ? cur.name : 'Houston'}`;
   spaceBtn.title = `Workspace: ${cur?.name || 'Default'}${w.folder ? ` (${w.folder})` : ''}. Click to switch, add or remove a workspace.`;
   return cur;
 }
