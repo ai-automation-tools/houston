@@ -68,26 +68,81 @@ export function chromeUserAgent(ua) {
 }
 
 /**
- * A browser tab's right-click menu, and the tabs Close other tabs and Close tabs to the
- * right would close. The pinned tab (Cronsole's) is never closed from here.
+ * The strip's order with one tab moved beside another: before it, or after. Pinned tabs stay
+ * ahead of the rest, so a move across that line (or one that names no tab) changes nothing.
+ * @param {number[]} order tab ids as the strip shows them
+ * @param {number} id the tab to move
+ * @param {number} target the tab it lands beside
+ * @param {boolean} after
+ * @param {(id: number) => boolean} pinned
+ * @returns {number[]}
+ */
+export function moveTab(order, id, target, after, pinned) {
+  if (id === target || !order.includes(id) || !order.includes(target) || pinned(id) !== pinned(target)) return order;
+  const rest = order.filter((t) => t !== id);
+  rest.splice(rest.indexOf(target) + (after ? 1 : 0), 0, id);
+  return rest;
+}
+
+/**
+ * Where a tab goes when it's pinned or unpinned: right after the last pinned tab, which is the
+ * end of the pinned ones for a tab just pinned and the first of the rest for one just unpinned.
+ * @param {number[]} order
+ * @param {number} id
+ * @param {(id: number) => boolean} pinned
+ * @returns {number[]}
+ */
+export function placeTab(order, id, pinned) {
+  const rest = order.filter((t) => t !== id);
+  rest.splice(rest.findLastIndex((t) => pinned(t)) + 1, 0, id);
+  return rest;
+}
+
+/**
+ * The open tabs in the order the shell asks for: the ids it names that are open, each once,
+ * then any it left out, as they were. The list comes from the renderer, so trust nothing.
+ * @param {number[]} have
+ * @param {unknown} want
+ * @returns {number[]}
+ */
+export function orderTabs(have, want) {
+  const first = [...new Set(Array.isArray(want) ? want : [])].filter((id) => have.includes(id));
+  return [...first, ...have.filter((id) => !first.includes(id))];
+}
+
+/**
+ * A browser tab's right-click menu, the tabs Close other tabs and Close tabs to the right
+ * would close, and the strip's order after Move left or Move right. A pinned tab is never
+ * closed from here: Cronsole's is pinned by the app (`fixed`), any other is unpinned first.
  * @param {number[]} order tab ids as the strip shows them
  * @param {number} id the tab right-clicked
  * @param {(id: number) => boolean} pinned
  * @param {boolean} hasUrl
+ * @param {{ muted?: boolean, fixed?: boolean }} [state]
  */
-export function tabMenu(order, id, pinned, hasUrl) {
+export function tabMenu(order, id, pinned, hasUrl, { muted = false, fixed = false } = {}) {
   const others = order.filter((t) => t !== id && !pinned(t));
   const right = order.slice(order.indexOf(id) + 1).filter((t) => !pinned(t));
+  const i = order.indexOf(id);
+  /** @param {number | undefined} to @param {boolean} after */
+  const move = (to, after) => (to !== undefined && pinned(to) === pinned(id) ? moveTab(order, id, to, after, pinned) : null);
+  const moves = { left: move(order[i - 1], false), right: move(order[i + 1], true) };
   /** @type {({ id: string, label: string } | '-')[]} */
   const items = [
     { id: 'reload', label: 'Reload' },
     ...(hasUrl ? [{ id: 'duplicate', label: 'Duplicate' }, { id: 'copy', label: 'Copy address' }] : []),
+    '-',
+    ...(fixed ? [] : [{ id: 'pin', label: pinned(id) ? 'Unpin tab' : 'Pin tab' }]),
+    ...(hasUrl ? [{ id: 'mute', label: muted ? 'Unmute tab' : 'Mute tab' }] : []),
+    ...(moves.left ? [{ id: 'left', label: 'Move left' }] : []),
+    ...(moves.right ? [{ id: 'right-move', label: 'Move right' }] : []),
   ];
+  if (items.at(-1) === '-') items.pop();
   const closing = [
     ...(pinned(id) ? [] : [{ id: 'close', label: 'Close' }]),
     ...(others.length ? [{ id: 'others', label: 'Close other tabs' }] : []),
     ...(right.length ? [{ id: 'right', label: 'Close tabs to the right' }] : []),
   ];
   if (closing.length) items.push('-', ...closing);
-  return { items, others, right };
+  return { items, others, right, moves };
 }

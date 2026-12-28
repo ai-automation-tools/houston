@@ -10,7 +10,7 @@ export const WORKSPACES_MAX = 30;
 export const TERMINALS_MAX = 8;
 
 /**
- * @typedef {{ id: string, name: string, folder: string, hubId: string, tabs: string[], activeTab: number, terminals: string[] }} Workspace
+ * @typedef {{ id: string, name: string, folder: string, hubId: string, tabs: string[], activeTab: number, pinned: string[], terminals: string[] }} Workspace
  * @typedef {{ version: number, active: string, list: Workspace[] }} Workspaces
  */
 
@@ -27,7 +27,7 @@ const text = (v, max) => (typeof v === 'string' ? v.replace(HIDDEN_CHARS, '').tr
 
 /** @param {Partial<Workspace>} w @returns {Workspace} */
 function blank(w) {
-  return { id: DEFAULT_ID, name: 'Default', folder: '', hubId: '', tabs: [], activeTab: -1, terminals: [], ...w };
+  return { id: DEFAULT_ID, name: 'Default', folder: '', hubId: '', tabs: [], activeTab: -1, pinned: [], terminals: [], ...w };
 }
 
 /**
@@ -55,6 +55,7 @@ export function cleanWorkspaces(raw, legacy = {}) {
       hubId: id === DEFAULT_ID ? '' : text(item.hubId, 1000),
       tabs: cleanSavedTabs(item.tabs),
       activeTab: Number.isInteger(item.activeTab) ? item.activeTab : -1,
+      pinned: cleanSavedTabs(item.pinned),
       terminals: cleanFolders(item.terminals),
     }));
   }
@@ -118,7 +119,7 @@ export function removeWorkspace(state, id) {
  * Replace one workspace's saved tabs and terminal folders, leaving the rest alone.
  * @param {Workspaces} state
  * @param {string} id
- * @param {{ tabs?: string[], activeTab?: number, terminals?: string[] }} patch
+ * @param {{ tabs?: string[], activeTab?: number, pinned?: string[], terminals?: string[] }} patch
  * @returns {Workspaces}
  */
 export function saveWorkspace(state, id, patch) {
@@ -126,7 +127,7 @@ export function saveWorkspace(state, id, patch) {
     ...state,
     list: state.list.map((w) => (w.id !== id ? w : {
       ...w,
-      ...(patch.tabs ? { tabs: cleanSavedTabs(patch.tabs), activeTab: patch.activeTab ?? -1 } : {}),
+      ...(patch.tabs ? { tabs: cleanSavedTabs(patch.tabs), activeTab: patch.activeTab ?? -1, pinned: cleanSavedTabs(patch.pinned) } : {}),
       ...(patch.terminals ? { terminals: cleanFolders([...new Set(patch.terminals)]) } : {}),
     })),
   };

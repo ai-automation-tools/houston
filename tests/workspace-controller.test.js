@@ -25,7 +25,8 @@ function rig({ busy = false, saved = /** @type {unknown} */ (null) } = {}) {
   /** @type {Record<string, string[]>} */
   const live = {};
   const tabs = {
-    snapshot: () => ({ urls: open.map((t) => t.url), active: open.findIndex((t) => t.id === activeTab) }),
+    snapshot: () => ({ urls: open.map((t) => t.url), active: open.findIndex((t) => t.id === activeTab), pinned: open.filter((t) => t.pinned).map((t) => t.url) }),
+    setPinned: (/** @type {number} */ id, /** @type {boolean} */ on) => { const t = open.find((x) => x.id === id); if (t) t.pinned = on; },
     create: (/** @type {string} */ url) => { const t = { id: nextId++, url }; open.push(t); return t; },
     activate: (/** @type {number} */ id) => { activeTab = id; },
     closeAll: () => { open = []; activeTab = -1; },
@@ -63,6 +64,16 @@ test('restore reopens the saved tabs and their active one; Home opens none and k
   h.ws.saveNow();
   assert.deepEqual(h.open(), []);
   assert.deepEqual(h.writes.at(-1).list[0].tabs, ['https://a.example/'], 'left on Home, the unopened tabs are kept');
+});
+
+test('a pinned tab is saved by its address and comes back pinned, one tab for each pin', () => {
+  const page = 'https://a.example/';
+  const r = rig({ saved: { list: [{ id: 'default', tabs: [page, page, 'https://b.example/'], pinned: [page, 'javascript:alert(1)'], activeTab: 0 }] } });
+  r.ws.restore(false);
+  assert.deepEqual(r.open().map((t) => Boolean(t.pinned)), [true, false, false]);
+  r.tabs.setPinned(r.open()[2].id, true);
+  r.ws.saveNow();
+  assert.deepEqual(r.writes.at(-1).list[0].pinned, [page, 'https://b.example/']);
 });
 
 test('switching snapshots the tabs and live terminals, then opens the other workspace', { skip: !win }, () => {

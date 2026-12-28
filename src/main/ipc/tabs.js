@@ -25,6 +25,10 @@ export function registerTabIpc({ handle, on, tabs, terminals, tracker, store, wo
   handle('tabs:close', (id) => tabs.close(Number(id)));
   handle('tabs:navigate', (input) => tabs.navigate(toUrl(String(input))));
   handle('tabs:command', (action) => tabs.command(action));
+  // The strip's own menu and drags: a tab id and yes or no, or the ids in their new order.
+  handle('tabs:mute', (id, on) => tabs.setMuted(Number(id), on === true));
+  handle('tabs:pin', (id, on) => tabs.setPinned(Number(id), on === true));
+  handle('tabs:order', (ids) => tabs.setOrder(ids));
   // Electron's findNext means "start a new session": true as the text changes, false to step.
   handle('tabs:find', (text, forward, newSession) => tabs.find(String(text).slice(0, 1000), { forward: forward !== false, findNext: Boolean(newSession) }));
   handle('tabs:stopFind', () => tabs.stopFind());

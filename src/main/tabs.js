@@ -6,7 +6,7 @@ import { Menu, WebContentsView, clipboard, shell } from 'electron';
 import { appPageKey, isAllowedNavigation, unaskedAppLoad } from '../shared/url.js';
 import { savePage } from './downloads.js';
 import { logError } from './applog.js';
-import { cleanSavedTabs } from '../shared/session.js';
+import { cleanSavedTabs, orderTabs } from '../shared/session.js';
 import { AGENT_WORLD, ELEMENTS_MAX, cleanElements, listScript, prepareScript } from '../shared/pageactions.js';
 
 const MAX_CLOSED = 10;
@@ -49,7 +49,7 @@ function guardPage(wc, openTab, reached = new Set()) {
 }
 
 /**
- * @typedef {{ id: number, view: WebContentsView, reached: Set<string>, cookieless: boolean }} Tab
+ * @typedef {{ id: number, view: WebContentsView, reached: Set<string>, cookieless: boolean, pinned: boolean }} Tab
  * @typedef {{ x: number, y: number, width: number, height: number }} Rect
  */
 
@@ -110,7 +110,7 @@ export class Tabs {
       },
     });
     const wc = view.webContents;
-    const tab = { id: wc.id, view, reached: new Set([appPageKey(url)].filter(Boolean)), cookieless };
+    const tab = { id: wc.id, view, reached: new Set([appPageKey(url)].filter(Boolean)), cookieless, pinned: false };
     this.tabs.set(tab.id, tab);
     view.setVisible(false);
     this.window.contentView.addChildView(view);
@@ -149,11 +149,13 @@ export class Tabs {
   /** @param {Tab} tab */
   describe(tab) {
     const wc = tab.view.webContents;
-    if (!wc || wc.isDestroyed()) return { id: tab.id, url: '', title: '', loading: false, canGoBack: false, canGoForward: false, agent: false, cookieless: tab.cookieless };
+    if (!wc || wc.isDestroyed()) return { id: tab.id, url: '', title: '', loading: false, canGoBack: false, canGoForward: false, agent: false, cookieless: tab.cookieless, pinned: tab.pinned, muted: false };
     return {
       id: tab.id,
       agent: tab.id === this.agentId,
       cookieless: tab.cookieless,
+      pinned: tab.pinned,
+      muted: wc.isAudioMuted(),
       url: wc.getURL(),
       title: wc.getTitle(),
       loading: wc.isLoading(),
@@ -162,7 +164,7 @@ export class Tabs {
     };
   }
 
-  /** Every open tab, oldest first, for the `list_tabs` MCP tool. */
+  /** Every open tab, in the strip's order, for the `list_tabs` MCP tool. */
   list() {
     return [...this.tabs.values()].map((t) => {
       const { id, url, title, loading, agent, cookieless } = this.describe(t);
@@ -180,6 +182,32 @@ export class Tabs {
     // A cookieless tab was never added to the extensions (create), which throw on one they don't know.
     if (!tab.cookieless) this.extensions?.selectTab(tab.view.webContents);
     this.send('tab:activated', id);
+  }
+
+  /** The tab strip's Mute tab: the page plays on, silently. @param {number} id @param {boolean} on */
+  setMuted(id, on) {
+    const tab = this.tabs.get(id);
+    const wc = tab?.view.webContents;
+    if (!tab || !wc || wc.isDestroyed()) return;
+    wc.setAudioMuted(on);
+    this.send('tab:update', this.describe(tab));
+  }
+
+  /** The tab strip's Pin tab: the strip keeps it first and without a close button, and it is saved pinned. @param {number} id @param {boolean} on */
+  setPinned(id, on) {
+    const tab = this.tabs.get(id);
+    if (!tab) return;
+    tab.pinned = on;
+    this.send('tab:update', this.describe(tab));
+  }
+
+  /** The strip's order after a drag or a pin, so list_tabs and the saved tabs follow it. @param {unknown} ids */
+  setOrder(ids) {
+    for (const id of orderTabs([...this.tabs.keys()], ids)) {
+      const tab = /** @type {Tab} */ (this.tabs.get(id));
+      this.tabs.delete(id);
+      this.tabs.set(id, tab);
+    }
   }
 
   /** Close every tab without adding them to Reopen closed tab: a workspace switch. */
@@ -257,11 +285,13 @@ export class Tabs {
     tab?.view.setVisible(!hidden);
   }
 
-  /** URLs of the open tabs in creation order, and the index of the active one. */
+  /** URLs of the open tabs in the strip's order, the index of the active one, and the pinned ones' URLs. */
   snapshot() {
     const tabs = [...this.tabs.values()];
+    const urls = tabs.map((t) => (t.view.webContents && !t.view.webContents.isDestroyed() ? t.view.webContents.getURL() : ''));
     return {
-      urls: tabs.map((t) => (t.view.webContents && !t.view.webContents.isDestroyed() ? t.view.webContents.getURL() : '')),
+      urls,
+      pinned: urls.filter((_u, i) => tabs[i].pinned),
       active: tabs.findIndex((t) => t.id === this.activeId),
     };
   }

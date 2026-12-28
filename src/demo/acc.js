@@ -496,6 +496,10 @@ export function demoApi({ now = Date.now, onTab = () => {}, notify = () => {}, a
         }
       },
       navigate: async (/** @type {string} */ input) => { if (active !== null) go(active, toUrl(String(input))); },
+      // No sound and no saved tabs here: the strip only shows the mark and keeps its own order.
+      mute: async (/** @type {number} */ id, /** @type {boolean} */ on) => { const t = /** @type {any} */ (tabs.get(id)); if (t) { t.muted = on === true; update(id); } },
+      pin: async (/** @type {number} */ id, /** @type {boolean} */ on) => { const t = /** @type {any} */ (tabs.get(id)); if (t) { t.pinned = on === true; update(id); } },
+      order: async () => {},
       command: async (/** @type {string} */ action) => {
         const t = active !== null ? tabs.get(active) : null;
         if (action === 'reopen' && closed.length) return void create(/** @type {string} */ (closed.pop()));

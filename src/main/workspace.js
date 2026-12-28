@@ -36,21 +36,28 @@ export function createWorkspaces({ store, tabs, terminals, send, chatBusy, onSwi
 
   /** Fold the open tabs and this run's terminal folders into the saved state. */
   const snapshot = () => {
-    const { urls, active } = tabs.snapshot();
+    const { urls, active, pinned } = tabs.snapshot();
     const kept = cleanSavedTabs(urls);
     // Left on Home, the workspace keeps the tabs it never reopened, as every other one does.
     // ponytail: a tab opened and closed again between snapshots still counts as never opened.
     if (kept.length) unopened = '';
     const keep = spaces.active === unopened;
     // Dropped entries (blank pages) shift the index; point it at the same URL if kept.
-    if (!keep) spaces = saveWorkspace(spaces, spaces.active, { tabs: kept, activeTab: active >= 0 ? kept.indexOf(urls[active]) : -1 });
+    if (!keep) spaces = saveWorkspace(spaces, spaces.active, { tabs: kept, activeTab: active >= 0 ? kept.indexOf(urls[active]) : -1, pinned });
     for (const id of visited) spaces = saveWorkspace(spaces, id, { terminals: terminals.folders(id) });
   };
 
   /** @param {Workspace} w */
   const openTabs = (w) => {
     // acc://start/ was the start page until Home replaced it (2026-12-03): a saved one isn't reopened.
-    const created = w.tabs.filter((url) => !/^acc:\/\/start\//i.test(url)).map((url) => tabs.create(url, { activate: false }));
+    // Each saved pin goes to one tab at its address, so two tabs on a page don't both come back pinned.
+    const pins = [...w.pinned];
+    const created = w.tabs.filter((url) => !/^acc:\/\/start\//i.test(url)).map((url) => {
+      const tab = tabs.create(url, { activate: false });
+      const i = pins.indexOf(url);
+      if (i >= 0) { pins.splice(i, 1); tabs.setPinned(tab.id, true); }
+      return tab;
+    });
     const i = savedActiveIndex(w.activeTab, created.length);
     if (i >= 0) tabs.activate(created[i].id);
   };
