@@ -630,6 +630,9 @@ export function smoke(dir, wc, tabs, terminals, browseSession, saveDiagnostics =
       && Boolean(projects.link) && projects.after === projects.link, projects);
     // A new tab shows Home, as a tab in the strip; its ⚙ opens Settings at Start and new tab, its first
     // section; a section turned off there leaves Home when Settings closes, and comes back when turned on.
+    // The close above told the window which tab is active now, on another channel than the click below:
+    // a click that overtakes it shows Home, and the late 'tab:activated' hides it again. So wait for the strip.
+    for (let i = 0; i < 40 && !(await wc.executeJavaScript(`document.querySelector('#tab-list .tab.active')?.dataset.id === '${tabs.activeId}'`)); i++) await wait(50);
     await wc.executeJavaScript(`document.getElementById('new-tab')?.click()`);
     await wait(300);
     const homePrefs = await wc.executeJavaScript(`(async () => {
