@@ -63,6 +63,7 @@
       "src/**/*",
       "!src/demo/**",
       "core/**/*",
+      "build/icon.ico",
       "scripts/Register-HoustonCore.ps1",
       "scripts/mcp-stdio.js"
     ],

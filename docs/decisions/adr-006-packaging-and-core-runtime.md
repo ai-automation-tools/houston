@@ -62,7 +62,8 @@ What A costs: the Core can't use a Node feature until Electron ships it, and an 
 - **The logon task** runs `conhost --headless cmd /c "set ELECTRON_RUN_AS_NODE=1&& Houston.exe core\main.js --exit-with-parent"`. A task can't set an environment variable, so `cmd` does, and because `cmd` outlives a killed conhost, the Core watches `cmd`'s parent (conhost) instead (`core/main.js`, `processInfo`). Checked: ending the task stops the Core with `core.stop` "its parent process ended".
 - **The installer** is electron-builder's one-click NSIS (`npm run dist`, `scripts/dist.mjs`), with `build/installer.nsh` calling `Register-HoustonCore.ps1`: `-StopForUpdate` before an update (exit 2 and a message while a session runs; a Core it can't ask is treated as busy), `-StartNow` after install, `-Unregister` and an offer to delete the data on uninstall. electron-builder is pinned in `dist.mjs` and fetched by `npx`, not kept in the lockfile: it never ships, and its dependency tree would fail `npm audit` for code no user runs.
 - **`asar` is off and native modules aren't rebuilt.** The Core reads its own files and loads `koffi` and `node-pty` from disk on Electron's Node; both ship prebuilt binaries for it.
-- **Not yet:** a code-signing certificate (the owner's), an app icon, and an install and uninstall on a clean machine (the uninstaller's *delete data* answer is untested here, because on the build machine it would delete real data).
+- **The icon** (2026-12-28) is `build/icon.ico`, which electron-builder puts on `Houston.exe` and the installer; it ships in the package too, for the window and the tray.
+- **Not yet:** a code-signing certificate (the owner's), and an install and uninstall on a clean machine (the uninstaller's *delete data* answer is untested here, because on the build machine it would delete real data).
 
 ## Consequences
 

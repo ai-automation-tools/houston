@@ -61,6 +61,8 @@ import { CONTROL_SESSION, describeAsk } from '../shared/approvals.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
+/** The app's icon: the window's, the tray's, and (through electron-builder) the installed Houston.exe's. */
+const ICON = path.join(ROOT, 'build', 'icon.ico');
 
 // acc://shell/... serves the shell UI from these folders only (shellguard.js).
 const SERVE = shellRoutes(ROOT);
@@ -114,8 +116,7 @@ const { showWindow, nudge, setCloseToTray, applyMenuBar, createTray, hidesOnClos
   buildMenu: (t) => Menu.buildFromTemplate(t),
   appMenuItem: (id) => Menu.getApplicationMenu()?.getMenuItemById(id),
   notification: (o) => (Notification.isSupported() ? new Notification(o) : null),
-  // ponytail: the tray borrows the Electron binary's own icon; ship an .ico when the app gets one.
-  tray: async () => new Tray(await app.getFileIcon(process.execPath, { size: 'small' })),
+  tray: async () => new Tray(ICON),
 });
 
 // Stop All (stopall.js): the hotkey, the tray and the toolbar button. With the window hidden, a notification says what it did.
@@ -160,7 +161,7 @@ function buildMenu(extensions) {
 
 async function createWindow() {
   const layout = store.layout();
-  win = new BaseWindow({ width: 1500, height: 950, minWidth: 800, minHeight: 480, title: 'Houston', autoHideMenuBar: layout.menuBar === 'alt', backgroundColor: '#0b0d10' });
+  win = new BaseWindow({ width: 1500, height: 950, minWidth: 800, minHeight: 480, title: 'Houston', icon: ICON, autoHideMenuBar: layout.menuBar === 'alt', backgroundColor: '#0b0d10' });
 
   // The menu bar first, so the shell's first fit sees the content size it leaves.
   applyMenuBar(layout.menuBar);
